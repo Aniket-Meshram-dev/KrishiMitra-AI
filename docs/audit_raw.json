@@ -1,0 +1,848 @@
+{
+  ".\\lighthouse-report.json": [
+    [
+      110,
+      "\"data\": \"data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsj"
+    ],
+    [
+      9379,
+      "\"name\": \"lh:computed:TraceEngineResult:parse:Samples:finalize\","
+    ]
+  ],
+  ".\\client\\app\\admin\\advisories\\page.tsx": [
+    [
+      79,
+      "placeholder=\"\u0909\u0926\u093e. \u091f\u094b\u092e\u0945\u091f\u094b \u0915\u0930\u092a\u093e \u0930\u094b\u0917\u093e\u091a\u093e \u092a\u094d\u0930\u093e\u0926\u0941\u0930\u094d\u092d\u093e\u0935 \u091f\u093e\u0933\u0923\u094d\u092f\u093e\u0938\u093e\u0920\u0940 \u0938\u0932\u094d\u0932\u093e\""
+    ],
+    [
+      86,
+      "<Input value={district} onChange={(e) => setDistrict(e.target.value)} placeholder=\"Nashik, Pune\" />"
+    ],
+    [
+      90,
+      "<Input value={crop} onChange={(e) => setCrop(e.target.value)} placeholder=\"Tomato, Grape\" />"
+    ],
+    [
+      98,
+      "placeholder=\"\u0938\u0935\u093f\u0938\u094d\u0924\u0930 \u0936\u093f\u092b\u093e\u0930\u0938, \u0914\u0937\u0927\u093e\u0902\u091a\u0947 \u092a\u094d\u0930\u092e\u093e\u0923 \u0935 \u0909\u092a\u093e\u092f \u0932\u093f\u0939\u093e...\""
+    ]
+  ],
+  ".\\client\\app\\admin\\farmers\\page.tsx": [
+    [
+      11,
+      "const DEMO_FARMERS = ["
+    ],
+    [
+      12,
+      "{ id: 1, name: \"Ramesh Patil\", phone: \"9876543210\", district: \"Nashik\", taluka: \"Niphad\", land: \"4.5 Acres\", crops: [\"Gr"
+    ],
+    [
+      22,
+      "const filteredFarmers = DEMO_FARMERS.filter(f =>"
+    ],
+    [
+      57,
+      "placeholder=\"Search by name, district, phone...\""
+    ]
+  ],
+  ".\\client\\app\\admin\\queries\\page.tsx": [
+    [
+      13,
+      "const DEMO_QUERIES_BY_LANG: Record<string, Array<{ id: string; farmer: string; crop: string; subject: string; date: stri"
+    ],
+    [
+      42,
+      "const demoQueries = DEMO_QUERIES_BY_LANG[lang] || DEMO_QUERIES_BY_LANG.mr"
+    ],
+    [
+      43,
+      "const filteredQueries = demoQueries.filter(q => {"
+    ],
+    [
+      73,
+      "{t(\"common.all\")} ({demoQueries.length})"
+    ],
+    [
+      95,
+      "placeholder={t(\"consult.newQueryTitle\")}"
+    ]
+  ],
+  ".\\client\\app\\admin\\settings\\page.tsx": [
+    [
+      57,
+      "placeholder=\"0.90\""
+    ],
+    [
+      66,
+      "placeholder=\"2.80\""
+    ]
+  ],
+  ".\\client\\app\\dashboard\\chatbot\\page.tsx": [
+    [
+      430,
+      "placeholder={t(\"chatbot.askPlaceholder\")}"
+    ]
+  ],
+  ".\\client\\app\\dashboard\\disease-detection\\page.tsx": [
+    [
+      224,
+      "alt=\"Sample leaf\""
+    ]
+  ],
+  ".\\client\\app\\dashboard\\expert-consult\\page.tsx": [
+    [
+      154,
+      "<Input value={crop} onChange={(e) => setCrop(e.target.value)} placeholder=\"Tomato, Grape...\" required />"
+    ],
+    [
+      158,
+      "<Input value={district} onChange={(e) => setDistrict(e.target.value)} placeholder=\"Nashik, Pune...\" required />"
+    ],
+    [
+      164,
+      "<Input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder={t(\"consult.subjectPlaceholder\")} requir"
+    ],
+    [
+      172,
+      "placeholder={t(\"consult.descPlaceholder\")}"
+    ],
+    [
+      242,
+      "placeholder={t(\"consult.reviewPlaceholder\")}"
+    ]
+  ],
+  ".\\client\\app\\dashboard\\schemes\\page.tsx": [
+    [
+      83,
+      "placeholder={t(\"schemes.searchPrompt\")}"
+    ]
+  ],
+  ".\\client\\app\\dashboard\\soil-health\\page.tsx": [
+    [
+      258,
+      "<Input value={manualN} onChange={(e) => setManualN(e.target.value)} placeholder=\"210.0\" className=\"h-8 text-xs\" />"
+    ],
+    [
+      262,
+      "<Input value={manualP} onChange={(e) => setManualP(e.target.value)} placeholder=\"16.5\" className=\"h-8 text-xs\" />"
+    ],
+    [
+      266,
+      "<Input value={manualK} onChange={(e) => setManualK(e.target.value)} placeholder=\"295.0\" className=\"h-8 text-xs\" />"
+    ],
+    [
+      270,
+      "<Input value={manualPh} onChange={(e) => setManualPh(e.target.value)} placeholder=\"7.6\" className=\"h-8 text-xs\" />"
+    ],
+    [
+      274,
+      "<Input value={manualOc} onChange={(e) => setManualOc(e.target.value)} placeholder=\"0.48\" className=\"h-8 text-xs\" />"
+    ]
+  ],
+  ".\\client\\app\\dashboard\\weather\\page.tsx": [
+    [
+      175,
+      "{liveWeather?.is_live ? t(\"weather.liveBadge\") : t(\"weather.demoBadge\")}"
+    ],
+    [
+      333,
+      "{t(\"weather.marketSample\")}"
+    ]
+  ],
+  ".\\client\\app\\login\\page.tsx": [
+    [
+      84,
+      "const fillDemoAccount = (demoPhone: string, demoPass: string, role: \"farmer\" | \"admin\" | \"officer\") => {"
+    ],
+    [
+      85,
+      "setPhone(demoPhone)"
+    ],
+    [
+      86,
+      "setPassword(demoPass)"
+    ],
+    [
+      201,
+      "placeholder={t(\"auth.phonePlaceholder\")}"
+    ],
+    [
+      219,
+      "placeholder={t(\"auth.passwordPlaceholder\")}"
+    ],
+    [
+      255,
+      "{/* Quick Demo Credentials Autofill */}"
+    ],
+    [
+      259,
+      "{t(\"auth.demoAccounts\")}"
+    ],
+    [
+      267,
+      "onClick={() => fillDemoAccount(\"9876543210\", \"FarmerPassword123!\", \"farmer\")}"
+    ],
+    [
+      269,
+      "\ud83c\udf31 {t(\"auth.demoFarmer\")}"
+    ],
+    [
+      276,
+      "onClick={() => fillDemoAccount(\"9876543211\", \"OfficerPassword123!\", \"officer\")}"
+    ],
+    [
+      278,
+      "\ud83d\udc68\u200d\ud83c\udf3e {t(\"auth.demoOfficer\")}"
+    ],
+    [
+      285,
+      "onClick={() => fillDemoAccount(\"9876543212\", \"AdminPassword123!\", \"admin\")}"
+    ],
+    [
+      287,
+      "\ud83d\udee1\ufe0f {t(\"auth.demoAdmin\")}"
+    ]
+  ],
+  ".\\client\\app\\register\\page.tsx": [
+    [
+      237,
+      "placeholder={t(\"auth.namePlaceholder\")}"
+    ],
+    [
+      253,
+      "placeholder={t(\"auth.phonePlaceholder\")}"
+    ],
+    [
+      269,
+      "placeholder={t(\"auth.passwordPlaceholder\")}"
+    ],
+    [
+      292,
+      "placeholder={t(\"auth.confirmPassword\")}"
+    ],
+    [
+      331,
+      "placeholder={t(\"auth.talukaPlaceholder\")}"
+    ]
+  ],
+  ".\\client\\components\\dashboard\\dashboard-layout.tsx": [
+    [
+      244,
+      "<p className=\"text-[11px] text-muted-foreground\">{currentUser?.phone || \"+91 9876543210\"}</p>"
+    ]
+  ],
+  ".\\client\\components\\dashboard\\farmer-dashboard-content.tsx": [
+    [
+      98,
+      "question: t(\"chatbot.chatSampleQuestion\"),"
+    ],
+    [
+      99,
+      "answer: t(\"chatbot.chatSampleAnswer\"),"
+    ]
+  ],
+  ".\\client\\components\\landing\\contact-footer.tsx": [
+    [
+      76,
+      "<Input id=\"contact-name\" placeholder={t(\"landing.namePlaceholder\")} className=\"bg-background\" required />"
+    ],
+    [
+      80,
+      "<Input id=\"contact-phone\" placeholder={t(\"landing.phonePlaceholder\")} className=\"bg-background\" required />"
+    ],
+    [
+      85,
+      "<Input id=\"contact-email\" type=\"email\" placeholder=\"name@example.com\" className=\"bg-background\" />"
+    ],
+    [
+      91,
+      "placeholder={t(\"landing.messagePlaceholder\")}"
+    ]
+  ],
+  ".\\client\\components\\landing\\hero-section.tsx": [
+    [
+      325,
+      "{/* Glassmorphism Dashboard Mockup - Top Right */}"
+    ],
+    [
+      396,
+      "<p className=\"text-sm text-muted-foreground\">{t(\"chatbot.chatSampleQuestion\")}</p>"
+    ],
+    [
+      404,
+      "<p className=\"text-sm text-foreground\">{t(\"chatbot.chatSampleAnswer\")}</p>"
+    ],
+    [
+      409,
+      "<div className=\"flex-1 bg-muted/50 rounded-xl px-3 py-2 text-sm text-muted-foreground\">{t(\"chatbot.askPlaceholder\")}</di"
+    ]
+  ],
+  ".\\client\\components\\ui\\command.tsx": [
+    [
+      76,
+      "'placeholder:text-muted-foreground flex h-10 w-full rounded-md bg-transparent py-3 text-sm outline-hidden disabled:curso"
+    ]
+  ],
+  ".\\client\\components\\ui\\input.tsx": [
+    [
+      11,
+      "'file:text-foreground placeholder:text-muted-foreground selection:bg-primary selection:text-primary-foreground dark:bg-i"
+    ]
+  ],
+  ".\\client\\components\\ui\\select.tsx": [
+    [
+      40,
+      "\"border-input data-[placeholder]:text-muted-foreground [&_svg:not([class*='text-'])]:text-muted-foreground focus-visible"
+    ]
+  ],
+  ".\\client\\components\\ui\\textarea.tsx": [
+    [
+      10,
+      "'border-input placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-d"
+    ]
+  ],
+  ".\\client\\e2e\\multilingual.spec.ts": [
+    [
+      40,
+      "localStorage.setItem(\"krishimitra_token\", \"mock_farmer_token_123\")"
+    ],
+    [
+      46,
+      "phone: \"9876543210\","
+    ],
+    [
+      55,
+      "localStorage.setItem(\"krishimitra_token\", \"mock_admin_token_123\")"
+    ]
+  ],
+  ".\\client\\e2e\\smoke.spec.ts": [
+    [
+      5,
+      "localStorage.setItem(\"krishimitra_token\", \"mock_farmer_token_123\");"
+    ],
+    [
+      11,
+      "phone: \"9876543210\","
+    ],
+    [
+      29,
+      "// Click quick demo login for farmer"
+    ],
+    [
+      30,
+      "const demoFarmerBtn = page.getByRole('button', { name: /\u0936\u0947\u0924\u0915\u0930\u0940 \u0921\u0947\u092e\u094b|Farmer Demo|\u0915\u093f\u0938\u093e\u0928 \u0921\u0947\u092e\u094b/i });"
+    ],
+    [
+      31,
+      "await expect(demoFarmerBtn).toBeVisible();"
+    ],
+    [
+      32,
+      "await demoFarmerBtn.scrollIntoViewIfNeeded();"
+    ],
+    [
+      33,
+      "await demoFarmerBtn.click();"
+    ],
+    [
+      49,
+      "const queryInput = page.getByPlaceholder(/\u0936\u0947\u0924\u0940\u0935\u093f\u0937\u092f\u0915 \u092a\u094d\u0930\u0936\u094d\u0928 \u0935\u093f\u091a\u093e\u0930\u093e|\u0916\u0947\u0924\u0940 \u0938\u0947 \u091c\u0941\u0921\u093c\u0947 \u092a\u094d\u0930\u0936\u094d\u0928|Ask any farming question/i).first"
+    ]
+  ],
+  ".\\client\\lib\\i18n.ts": [
+    [
+      127,
+      "\"namePlaceholder\": \"\u0906\u092a\u0932\u0947 \u092a\u0942\u0930\u094d\u0923 \u0928\u093e\u0935\","
+    ],
+    [
+      128,
+      "\"phonePlaceholder\": \"\u092e\u094b\u092c\u093e\u0908\u0932 \u0915\u094d\u0930\u092e\u093e\u0902\u0915\","
+    ],
+    [
+      129,
+      "\"districtPlaceholder\": \"\u091c\u093f\u0932\u094d\u0939\u093e\","
+    ],
+    [
+      130,
+      "\"messagePlaceholder\": \"\u0906\u092a\u0932\u093e \u0938\u0902\u0926\u0947\u0936 \u092f\u0947\u0925\u0947 \u0932\u093f\u0939\u093e...\","
+    ],
+    [
+      193,
+      "\"phonePlaceholder\": \"\u0967\u0966 \u0905\u0902\u0915\u0940 \u092e\u094b\u092c\u093e\u0908\u0932 \u0915\u094d\u0930\u092e\u093e\u0902\u0915\","
+    ],
+    [
+      195,
+      "\"passwordPlaceholder\": \"\u092a\u093e\u0938\u0935\u0930\u094d\u0921 \u091f\u093e\u0915\u093e\","
+    ],
+    [
+      197,
+      "\"confirmPasswordPlaceholder\": \"\u092a\u093e\u0938\u0935\u0930\u094d\u0921 \u092a\u0941\u0928\u094d\u0939\u093e \u091f\u093e\u0915\u093e\","
+    ],
+    [
+      199,
+      "\"namePlaceholder\": \"\u0909\u0926\u093e. \u0930\u092e\u0947\u0936 \u092c\u093e\u092c\u0941\u0930\u093e\u0935 \u092a\u093e\u091f\u0940\u0932\","
+    ],
+    [
+      219,
+      "\"demoAccounts\": \"\u091a\u093e\u091a\u0923\u0940\u0938\u093e\u0920\u0940 \u0925\u0947\u091f \u0921\u0947\u092e\u094b \u0916\u093e\u0924\u0940:\","
+    ],
+    [
+      220,
+      "\"demoFarmer\": \"\u0936\u0947\u0924\u0915\u0930\u0940 \u0921\u0947\u092e\u094b\","
+    ],
+    [
+      221,
+      "\"demoOfficer\": \"\u0915\u0943\u0937\u0940 \u0905\u0927\u093f\u0915\u093e\u0930\u0940 \u0921\u0947\u092e\u094b\","
+    ],
+    [
+      222,
+      "\"demoAdmin\": \"\u092a\u094d\u0930\u0936\u093e\u0938\u0915 \u0921\u0947\u092e\u094b\","
+    ],
+    [
+      258,
+      "\"chatSampleQuestion\": \"\u092e\u093e\u091d\u094d\u092f\u093e \u091f\u094b\u092e\u0945\u091f\u094b\u091a\u0940 \u092a\u093e\u0928\u0947 \u092a\u093f\u0935\u0933\u0940 \u092a\u0921\u0924 \u0906\u0939\u0947\u0924 \ud83c\udf45\","
+    ],
+    [
+      259,
+      "\"chatSampleAnswer\": \"\u0939\u0940 \u0928\u0924\u094d\u0930\u093e\u091a\u0940 \u0915\u092e\u0924\u0930\u0924\u093e \u0905\u0938\u0942 \u0936\u0915\u0924\u0947. \u0968% \u092f\u0941\u0930\u093f\u092f\u093e\u091a\u0940 \u092b\u0935\u093e\u0930\u0923\u0940 \u0915\u0930\u093e. \u2705\","
+    ],
+    [
+      260,
+      "\"askPlaceholder\": \"\u0936\u0947\u0924\u0940\u0935\u093f\u0937\u092f\u0915 \u092a\u094d\u0930\u0936\u094d\u0928 \u0935\u093f\u091a\u093e\u0930\u093e \u0915\u093f\u0902\u0935\u093e \u092c\u094b\u0932\u093e...\","
+    ],
+    [
+      401,
+      "\"demoBadge\": \"\u092e\u0939\u093e\u0930\u093e\u0937\u094d\u091f\u094d\u0930 APMC \u0928\u092e\u0941\u0928\u093e \u092e\u093e\u0939\u093f\u0924\u0940\","
+    ],
+    [
+      427,
+      "\"marketSample\": \"\u092e\u0939\u093e\u0930\u093e\u0937\u094d\u091f\u094d\u0930 APMC \u092c\u093e\u091c\u093e\u0930\u092d\u093e\u0935 (\u0928\u092e\u0941\u0928\u093e)\","
+    ],
+    [
+      447,
+      "\"searchPlaceholder\": \"\u092a\u093f\u0915\u093e\u0928\u0941\u0938\u093e\u0930 \u0915\u093f\u0902\u0935\u093e \u092f\u094b\u091c\u0928\u0947\u091a\u094d\u092f\u093e \u0928\u093e\u0935\u093e\u0928\u0947 \u0936\u094b\u0927\u093e...\","
+    ],
+    [
+      472,
+      "\"subjectPlaceholder\": \"\u0909\u0926\u093e. \u0926\u094d\u0930\u093e\u0915\u094d\u0937\u093e\u091a\u094d\u092f\u093e \u092a\u093e\u0928\u093e\u0902\u0935\u0930\u0940\u0932 \u0915\u0930\u092a\u093e \u0915\u093f\u0902\u0935\u093e \u092a\u093f\u0935\u0933\u0947\u092a\u0923\u093e\","
+    ],
+    [
+      474,
+      "\"descPlaceholder\": \"\u0930\u094b\u0917\u093e\u091a\u093e \u092a\u094d\u0930\u093e\u0926\u0941\u0930\u094d\u092d\u093e\u0935 \u0915\u0927\u0940\u092a\u093e\u0938\u0942\u0928 \u0906\u0939\u0947? \u092a\u0942\u0930\u094d\u0935\u0940 \u0915\u094b\u0923\u0924\u0940 \u092b\u0935\u093e\u0930\u0923\u0940 \u0915\u0947\u0932\u0940 \u0906\u0939\u0947? \u0907\u0924\u094d\u092f\u093e\u0926\u0940 \u0938\u0935\u093f\u0938\u094d\u0924\u0930 \u092e\u093e\u0939\u093f\u0924\u0940 \u0932\u093f\u0939\u093e...\","
+    ],
+    [
+      484,
+      "\"reviewPlaceholder\": \"\u0936\u0947\u0924\u0915\u0931\u094d\u092f\u093e\u0932\u093e \u0936\u093f\u092b\u093e\u0930\u0938, \u0914\u0937\u0927\u093e\u091a\u0947 \u0928\u093e\u0935, \u092a\u094d\u0930\u092e\u093e\u0923 (ml/L) \u0935 \u0909\u092a\u093e\u092f \u0932\u093f\u0939\u093e...\","
+    ],
+    [
+      680,
+      "\"namePlaceholder\": \"\u0906\u092a\u0915\u093e \u092a\u0942\u0930\u093e \u0928\u093e\u092e\","
+    ],
+    [
+      681,
+      "\"phonePlaceholder\": \"\u092e\u094b\u092c\u093e\u0907\u0932 \u0928\u0902\u092c\u0930\","
+    ],
+    [
+      682,
+      "\"districtPlaceholder\": \"\u091c\u093c\u093f\u0932\u093e\","
+    ],
+    [
+      683,
+      "\"messagePlaceholder\": \"\u0905\u092a\u0928\u093e \u0938\u0902\u0926\u0947\u0936 \u092f\u0939\u093e\u0901 \u0932\u093f\u0916\u0947\u0902...\","
+    ],
+    [
+      746,
+      "\"phonePlaceholder\": \"\u0967\u0966 \u0905\u0902\u0915\u094b\u0902 \u0915\u093e \u092e\u094b\u092c\u093e\u0907\u0932 \u0928\u0902\u092c\u0930\","
+    ],
+    [
+      748,
+      "\"passwordPlaceholder\": \"\u092a\u093e\u0938\u0935\u0930\u094d\u0921 \u0926\u0930\u094d\u091c \u0915\u0930\u0947\u0902\","
+    ],
+    [
+      750,
+      "\"confirmPasswordPlaceholder\": \"\u092a\u093e\u0938\u0935\u0930\u094d\u0921 \u092a\u0941\u0928\u0903 \u0926\u0930\u094d\u091c \u0915\u0930\u0947\u0902\","
+    ],
+    [
+      752,
+      "\"namePlaceholder\": \"\u0909\u0926\u093e. \u0930\u092e\u0947\u0936 \u092c\u093e\u092c\u0942\u0930\u093e\u0935 \u092a\u093e\u091f\u093f\u0932\","
+    ],
+    [
+      772,
+      "\"demoAccounts\": \"\u092a\u0930\u0940\u0915\u094d\u0937\u0923 \u0939\u0947\u0924\u0941 \u0938\u0940\u0927\u0947 \u0921\u0947\u092e\u094b \u0916\u093e\u0924\u0947:\","
+    ],
+    [
+      773,
+      "\"demoFarmer\": \"\u0915\u093f\u0938\u093e\u0928 \u0921\u0947\u092e\u094b\","
+    ],
+    [
+      774,
+      "\"demoOfficer\": \"\u0915\u0943\u0937\u093f \u0905\u0927\u093f\u0915\u093e\u0930\u0940 \u0921\u0947\u092e\u094b\","
+    ],
+    [
+      775,
+      "\"demoAdmin\": \"\u092a\u094d\u0930\u0936\u093e\u0938\u0915 \u0921\u0947\u092e\u094b\","
+    ],
+    [
+      811,
+      "\"chatSampleQuestion\": \"\u092e\u0947\u0930\u0947 \u091f\u092e\u093e\u091f\u0930 \u0915\u0947 \u092a\u0924\u094d\u0924\u0947 \u092a\u0940\u0932\u0947 \u092a\u0921\u093c \u0930\u0939\u0947 \u0939\u0948\u0902 \ud83c\udf45\","
+    ],
+    [
+      812,
+      "\"chatSampleAnswer\": \"\u092f\u0939 \u0928\u093e\u0907\u091f\u094d\u0930\u094b\u091c\u0928 \u0915\u0940 \u0915\u092e\u0940 \u0939\u094b \u0938\u0915\u0924\u0940 \u0939\u0948\u0964 2% \u092f\u0942\u0930\u093f\u092f\u093e \u0915\u093e \u0938\u094d\u092a\u094d\u0930\u0947 \u0915\u0930\u0947\u0902\u0964 \u2705\","
+    ],
+    [
+      813,
+      "\"askPlaceholder\": \"\u0916\u0947\u0924\u0940 \u0938\u0902\u092c\u0902\u0927\u093f\u0924 \u092a\u094d\u0930\u0936\u094d\u0928 \u092a\u0942\u091b\u0947\u0902 \u092f\u093e \u092c\u094b\u0932\u0947\u0902...\","
+    ],
+    [
+      954,
+      "\"demoBadge\": \"\u092e\u0939\u093e\u0930\u093e\u0937\u094d\u091f\u094d\u0930 APMC \u0928\u092e\u0942\u0928\u093e \u0906\u0902\u0915\u0921\u093c\u0947\","
+    ],
+    [
+      980,
+      "\"marketSample\": \"\u092e\u0939\u093e\u0930\u093e\u0937\u094d\u091f\u094d\u0930 APMC \u092c\u093e\u091c\u093e\u0930 \u092d\u093e\u0935 (\u0928\u092e\u0942\u0928\u093e)\","
+    ],
+    [
+      1000,
+      "\"searchPlaceholder\": \"\u092b\u0938\u0932 \u092f\u093e \u092f\u094b\u091c\u0928\u093e \u0915\u0947 \u0928\u093e\u092e \u0938\u0947 \u0916\u094b\u091c\u0947\u0902...\","
+    ],
+    [
+      1025,
+      "\"subjectPlaceholder\": \"\u0909\u0926\u093e. \u0905\u0902\u0917\u0942\u0930 \u0915\u0940 \u092a\u0924\u094d\u0924\u093f\u092f\u094b\u0902 \u092a\u0930 \u091d\u0941\u0932\u0938\u093e \u092f\u093e \u092a\u0940\u0932\u093e\u092a\u0928\","
+    ],
+    [
+      1027,
+      "\"descPlaceholder\": \"\u0938\u092e\u0938\u094d\u092f\u093e \u0915\u092c \u0938\u0947 \u0939\u0948? \u092a\u0939\u0932\u0947 \u0915\u094c\u0928 \u0938\u093e \u091b\u093f\u0921\u093c\u0915\u093e\u0935 \u0915\u093f\u092f\u093e \u0939\u0948? \u0915\u0943\u092a\u092f\u093e \u092a\u0942\u0930\u0940 \u091c\u093e\u0928\u0915\u093e\u0930\u0940 \u0932\u093f\u0916\u0947\u0902...\","
+    ],
+    [
+      1037,
+      "\"reviewPlaceholder\": \"\u0915\u093f\u0938\u093e\u0928 \u0915\u094b \u0905\u0928\u0941\u0936\u0902\u0938\u093e, \u0926\u0935\u093e \u0915\u093e \u0928\u093e\u092e, \u092e\u093e\u0924\u094d\u0930\u093e (ml/L) \u0935 \u0909\u092a\u093e\u092f \u0932\u093f\u0916\u0947\u0902...\","
+    ],
+    [
+      1233,
+      "\"namePlaceholder\": \"Full Name\","
+    ],
+    [
+      1234,
+      "\"phonePlaceholder\": \"Mobile Number\","
+    ],
+    [
+      1235,
+      "\"districtPlaceholder\": \"District\","
+    ],
+    [
+      1236,
+      "\"messagePlaceholder\": \"Write your message here...\","
+    ],
+    [
+      1299,
+      "\"phonePlaceholder\": \"10-digit mobile number\","
+    ],
+    [
+      1301,
+      "\"passwordPlaceholder\": \"Enter your password\","
+    ],
+    [
+      1303,
+      "\"confirmPasswordPlaceholder\": \"Re-enter your password\","
+    ],
+    [
+      1305,
+      "\"namePlaceholder\": \"e.g. Ramesh Baburao Patil\","
+    ],
+    [
+      1325,
+      "\"demoAccounts\": \"Direct Test Demo Accounts:\","
+    ],
+    [
+      1326,
+      "\"demoFarmer\": \"Farmer Demo\","
+    ],
+    [
+      1327,
+      "\"demoOfficer\": \"Officer Demo\","
+    ],
+    [
+      1328,
+      "\"demoAdmin\": \"Admin Demo\","
+    ],
+    [
+      1364,
+      "\"chatSampleQuestion\": \"My tomato leaves are turning yellow \ud83c\udf45\","
+    ],
+    [
+      1365,
+      "\"chatSampleAnswer\": \"This could be nitrogen deficiency. Spray 2% urea solution. \u2705\","
+    ],
+    [
+      1366,
+      "\"askPlaceholder\": \"Ask any farming question or speak...\","
+    ],
+    [
+      1424,
+      "\"presetsTitle\": \"Maharashtra Agricultural Zones (Sample Presets):\","
+    ],
+    [
+      1455,
+      "\"unreadableDesc\": \"The image is illegible or Tesseract OCR is unavailable. To ensure safety and honesty, no baseline val"
+    ],
+    [
+      1457,
+      "\"btnLoadExamples\": \"Load Sample Values\","
+    ],
+    [
+      1466,
+      "\"exampleBadge\": \"Sample Demonstration Values\","
+    ],
+    [
+      1486,
+      "\"badgeExample\": \"Example Values (Demo Mode)\","
+    ],
+    [
+      1507,
+      "\"demoBadge\": \"Curated Maharashtra APMC Sample Data\","
+    ],
+    [
+      1533,
+      "\"marketSample\": \"Maharashtra APMC Market Prices (Sample)\","
+    ],
+    [
+      1553,
+      "\"searchPlaceholder\": \"Search by crop, keyword, or scheme title...\","
+    ],
+    [
+      1578,
+      "\"subjectPlaceholder\": \"e.g. Leaf spots or yellowing observed on grape canopy\","
+    ],
+    [
+      1580,
+      "\"descPlaceholder\": \"Describe when symptoms started, previous fertilizers or sprays applied, and soil condition...\","
+    ],
+    [
+      1590,
+      "\"reviewPlaceholder\": \"Enter diagnosis, certified chemical or bio-agent, dosage (ml/L), and application timing...\","
+    ]
+  ],
+  ".\\server\\app\\api\\v1\\consultation.py": [
+    [
+      25,
+      "DEMO_TICKET_LOCALIZATIONS = {"
+    ],
+    [
+      102,
+      "if t.id in DEMO_TICKET_LOCALIZATIONS and resolved_lang in DEMO_TICKET_LOCALIZATIONS[t.id]:"
+    ],
+    [
+      103,
+      "loc = DEMO_TICKET_LOCALIZATIONS[t.id][resolved_lang]"
+    ]
+  ],
+  ".\\server\\app\\api\\v1\\soil_card.py": [
+    [
+      72,
+      "card_label = \"\u0909\u0926\u093e\u0939\u0930\u0923\u093e\u0924\u094d\u092e\u0915 \u092e\u0942\u0932\u094d\u092f\u0947 (\u0921\u0947\u092e\u094b)\" if resolved_lang == \"mr\" else (\"\u0909\u0926\u093e\u0939\u0930\u0923 \u092e\u093e\u0928 (\u0921\u0947\u092e\u094b)\" if resolved_lang == \"hi\" els"
+    ]
+  ],
+  ".\\server\\app\\api\\v1\\weather_mandi.py": [
+    [
+      453,
+      "last_updated=\"Demo APMC Data\","
+    ],
+    [
+      455,
+      "data_source=\"Demo data (APMC)\","
+    ]
+  ],
+  ".\\server\\app\\schemas\\auth.py": [
+    [
+      6,
+      "phone: str = Field(..., example=\"9876543210\")"
+    ],
+    [
+      16,
+      "phone: str = Field(..., example=\"9876543210\")"
+    ]
+  ],
+  ".\\server\\app\\schemas\\weather_mandi.py": [
+    [
+      40,
+      "data_source: str = \"Demo data (Curated APMC Sample)\""
+    ]
+  ],
+  ".\\server\\ml_engine\\crop_recommender\\train.py": [
+    [
+      18,
+      "print(f\"Loaded {len(X)} samples across {len(classes)} Maharashtra crops.\")"
+    ],
+    [
+      70,
+      "\"total_samples\": int(len(X)),"
+    ],
+    [
+      71,
+      "\"train_samples\": int(len(X_train)),"
+    ],
+    [
+      72,
+      "\"test_samples\": int(len(X_test)),"
+    ]
+  ],
+  ".\\server\\ml_engine\\ocr_engine\\parser.py": [
+    [
+      11,
+      "status='unreadable' with manual_entry_required=True. Does NOT return baseline/sample"
+    ]
+  ],
+  ".\\server\\ml_engine\\reports\\crop_recommendation_report.json": [
+    [
+      3,
+      "\"total_samples\": 1200,"
+    ],
+    [
+      4,
+      "\"train_samples\": 960,"
+    ],
+    [
+      5,
+      "\"test_samples\": 240,"
+    ]
+  ],
+  ".\\server\\scripts\\seed_demo_users.py": [
+    [
+      2,
+      "Development-Only Demo User Seeding Script \u2014 KrishiMitra AI"
+    ],
+    [
+      3,
+      "Creates one Farmer, one Agricultural Extension Officer, and one Administrator for development & viva demo."
+    ],
+    [
+      7,
+      "These credentials are development/demo only and are never invoked during app startup."
+    ],
+    [
+      26,
+      "DEMO_USERS = ["
+    ],
+    [
+      28,
+      "\"phone\": \"9876543210\","
+    ],
+    [
+      60,
+      "def seed_demo_users():"
+    ],
+    [
+      64,
+      "print(\"[ABORT] Refusing to run seed_demo_users.py in PRODUCTION environment.\")"
+    ],
+    [
+      65,
+      "print(\"Demo seeding is restricted strictly to local development and viva test environments.\")"
+    ],
+    [
+      69,
+      "print(f\"KrishiMitra AI: Seeding Local Demo Users (Environment: {env_mode})\")"
+    ],
+    [
+      80,
+      "for u_data in DEMO_USERS:"
+    ],
+    [
+      114,
+      "print(f\" -> Created new demo user: {u_data['phone']} | Role: {u_data['role']} | Name: {u_data['name']}\")"
+    ],
+    [
+      121,
+      "print(\"  1. Farmer:  Phone=9876543210  Password=FarmerPassword123!   Role=farmer\")"
+    ],
+    [
+      135,
+      "seed_demo_users()"
+    ]
+  ],
+  ".\\server\\tests\\test_api.py": [
+    [
+      86,
+      "assert \"Demo data\" in m_data[\"data_source\"]"
+    ]
+  ],
+  ".\\server\\tests\\test_api_advanced.py": [
+    [
+      55,
+      "farmer_token = create_access_token(data={\"sub\": \"9876543210\", \"role\": \"farmer\", \"name\": \"Ramesh Patil\"})"
+    ],
+    [
+      86,
+      "# Create a dummy payload simulating oversized upload"
+    ],
+    [
+      98,
+      "\"\"\"Verify that seed_demo_users.py strictly aborts with code 1 when ENV=production.\"\"\""
+    ],
+    [
+      102,
+      "script_path = os.path.join(os.path.dirname(__file__), \"..\", \"scripts\", \"seed_demo_users.py\")"
+    ],
+    [
+      106,
+      "assert \"Refusing to run seed_demo_users.py in PRODUCTION environment\" in res.stdout"
+    ]
+  ],
+  ".\\server\\tests\\test_disease_model.py": [
+    [
+      13,
+      "def _create_dummy_image_bytes(color=(128, 128, 128), size=(224, 224)) -> bytes:"
+    ],
+    [
+      30,
+      "dummy_path = os.path.join(tempfile.gettempdir(), \"non_existent_disease_model.pth\")"
+    ],
+    [
+      31,
+      "if os.path.exists(dummy_path):"
+    ],
+    [
+      32,
+      "os.remove(dummy_path)"
+    ],
+    [
+      34,
+      "predictor = DiseasePredictor(model_path=dummy_path)"
+    ],
+    [
+      38,
+      "img_bytes = _create_dummy_image_bytes()"
+    ],
+    [
+      58,
+      "img_bytes = _create_dummy_image_bytes()"
+    ],
+    [
+      73,
+      "dummy_checkpoint = {"
+    ],
+    [
+      78,
+      "torch.save(dummy_checkpoint, f.name)"
+    ],
+    [
+      127,
+      "gray_bytes = _create_dummy_image_bytes(color=(128, 128, 128))"
+    ],
+    [
+      135,
+      "blue_bytes = _create_dummy_image_bytes(color=(0, 0, 255))"
+    ],
+    [
+      143,
+      "red_bytes = _create_dummy_image_bytes(color=(255, 0, 0))"
+    ]
+  ],
+  ".\\server\\tests\\test_i18n_multilingual.py": [
+    [
+      9,
+      "def _create_sample_leaf():"
+    ]
+  ]
+}

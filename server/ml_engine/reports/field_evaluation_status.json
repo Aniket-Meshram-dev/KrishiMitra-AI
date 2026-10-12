@@ -1,0 +1,7 @@
+{
+  "status": "unverified_no_field_images",
+  "reason": "directory_does_not_exist",
+  "details": "Directory 'C:\\Users\\ANIKET\\Downloads\\krishi-mitra-ai\\server\\ml_engine\\disease_detector\\field_test_data' does not exist. Cannot evaluate field images.",
+  "note": "PlantVillage test accuracy (99.8% unverified student report / 99.50% verified val) represents lab images only. Field accuracy is not fabricated without actual labelled farmer field images.",
+  "timestamp": "2026-10-11T20:24:01.142883"
+}

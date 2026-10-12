@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="mr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title id="page-title">इंटरनेट कनेक्शन उपलब्ध नाही — KrishiMitra</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background-color: #f8fafc;
+      color: #1e293b;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      text-align: center;
+    }
+    .card {
+      background: white;
+      max-width: 480px;
+      margin: 20px;
+      padding: 40px 24px;
+      border-radius: 24px;
+      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.05), 0 8px 10px -6px rgba(0, 0, 0, 0.05);
+      border: 1px solid #e2e8f0;
+    }
+    .icon {
+      width: 64px;
+      height: 64px;
+      background-color: #dcfce7;
+      color: #16a34a;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 0 auto 20px;
+      font-size: 32px;
+    }
+    h1 {
+      font-size: 22px;
+      font-weight: 700;
+      color: #0f172a;
+      margin-bottom: 8px;
+    }
+    p {
+      font-size: 14px;
+      line-height: 1.6;
+      color: #64748b;
+      margin-bottom: 24px;
+    }
+    .badge {
+      display: inline-block;
+      padding: 4px 12px;
+      background-color: #fef3c7;
+      color: #92400e;
+      border-radius: 9999px;
+      font-size: 12px;
+      font-weight: 600;
+      margin-bottom: 16px;
+    }
+    button {
+      background-color: #15803d;
+      color: white;
+      border: none;
+      padding: 12px 28px;
+      border-radius: 12px;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    button:hover {
+      background-color: #166534;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="icon">🌱</div>
+    <div class="badge" id="offline-badge">ऑफलाइन मोड</div>
+    <h1 id="offline-title">इंटरनेट कनेक्शन उपलब्ध नाही</h1>
+    <p id="offline-desc">
+      आपले इंटरनेट कनेक्शन बंद आहे किंवा शेतात नेटवर्क उपलब्ध नाही. कृपया मोबाइल डेटा किंवा वाय-फाय सुरू असल्याची खात्री करा आणि पुन्हा प्रयत्न करा.
+    </p>
+    <button id="offline-btn" onclick="window.location.reload()">पुन्हा प्रयत्न करा</button>
+  </div>
+
+  <script>
+    (function() {
+      var lang = 'mr';
+      try {
+        lang = localStorage.getItem('krishimitra_lang') || 'mr';
+      } catch (e) {}
+
+      var dict = {
+        mr: {
+          title: "इंटरनेट कनेक्शन उपलब्ध नाही — KrishiMitra",
+          badge: "ऑफलाइन मोड",
+          heading: "इंटरनेट कनेक्शन उपलब्ध नाही",
+          desc: "आपले इंटरनेट कनेक्शन बंद आहे किंवा शेतात नेटवर्क उपलब्ध नाही. कृपया मोबाइल डेटा किंवा वाय-फाय सुरू असल्याची खात्री करा आणि पुन्हा प्रयत्न करा.",
+          btn: "पुन्हा प्रयत्न करा"
+        },
+        hi: {
+          title: "इंटरनेट कनेक्शन उपलब्ध नहीं है — KrishiMitra",
+          badge: "ऑफलाइन मोड",
+          heading: "इंटरनेट कनेक्शन उपलब्ध नहीं है",
+          desc: "आपका इंटरनेट कनेक्शन बंद है या खेत में नेटवर्क उपलब्ध नहीं है। कृपया मोबाइल डेटा या वाई-फाई चालू करें और पुनः प्रयास करें।",
+          btn: "पुनः प्रयास करें"
+        },
+        en: {
+          title: "No Internet Connection — KrishiMitra",
+          badge: "Offline Mode",
+          heading: "No Internet Connection",
+          desc: "You are currently offline or network is unavailable in your area. Please check your mobile data or Wi-Fi connection and retry.",
+          btn: "Retry"
+        }
+      };
+
+      var t = dict[lang] || dict.mr;
+      document.documentElement.lang = lang;
+      document.getElementById('page-title').innerText = t.title;
+      document.getElementById('offline-badge').innerText = t.badge;
+      document.getElementById('offline-title').innerText = t.heading;
+      document.getElementById('offline-desc').innerText = t.desc;
+      document.getElementById('offline-btn').innerText = t.btn;
+    })();
+  </script>
+</body>
+</html>
