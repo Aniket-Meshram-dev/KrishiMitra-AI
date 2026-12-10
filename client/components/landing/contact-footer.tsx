@@ -32,15 +32,21 @@ const socialLinks = [
 export function ContactSection() {
   const { t } = useLanguage()
   const [sent, setSent] = useState(false)
-  const [loading, setLoading] = useState(false)
+  const [contactName, setContactName] = useState("")
+  const [contactPhone, setContactPhone] = useState("")
+  const [contactEmail, setContactEmail] = useState("")
+  const [contactMessage, setContactMessage] = useState("")
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    setLoading(true)
-    setTimeout(() => {
-      setLoading(false)
-      setSent(true)
-    }, 600)
+    const subject = encodeURIComponent(`KrishiMitra AI Inquiry from ${contactName.trim() || "Farmer"}`)
+    const body = encodeURIComponent(
+      `Name: ${contactName}\nPhone: ${contactPhone}\nEmail: ${contactEmail}\n\nMessage:\n${contactMessage}`
+    )
+    if (typeof window !== "undefined") {
+      window.location.href = `mailto:support@krishimitra.ai?subject=${subject}&body=${body}`
+    }
+    setSent(true)
   }
 
   return (
@@ -73,29 +79,52 @@ export function ContactSection() {
                   <div className="grid sm:grid-cols-2 gap-4">
                     <div className="space-y-2">
                       <label htmlFor="contact-name" className="text-sm font-medium text-foreground">{t("landing.contactNameLabel")}</label>
-                      <Input id="contact-name" placeholder={t("landing.namePlaceholder")} className="bg-background" required />
+                      <Input
+                        id="contact-name"
+                        value={contactName}
+                        onChange={(e) => setContactName(e.target.value)}
+                        placeholder={t("landing.namePlaceholder")}
+                        className="bg-background"
+                        required
+                      />
                     </div>
                     <div className="space-y-2">
                       <label htmlFor="contact-phone" className="text-sm font-medium text-foreground">{t("landing.contactPhoneLabel")}</label>
-                      <Input id="contact-phone" placeholder={t("landing.phonePlaceholder")} className="bg-background" required />
+                      <Input
+                        id="contact-phone"
+                        value={contactPhone}
+                        onChange={(e) => setContactPhone(e.target.value)}
+                        placeholder={t("landing.phonePlaceholder")}
+                        className="bg-background"
+                        required
+                      />
                     </div>
                   </div>
                   <div className="space-y-2">
                     <label htmlFor="contact-email" className="text-sm font-medium text-foreground">{t("landing.contactEmailLabel")}</label>
-                    <Input id="contact-email" type="email" placeholder="name@example.com" className="bg-background" />
+                    <Input
+                      id="contact-email"
+                      type="email"
+                      value={contactEmail}
+                      onChange={(e) => setContactEmail(e.target.value)}
+                      placeholder="name@example.com"
+                      className="bg-background"
+                    />
                   </div>
                   <div className="space-y-2">
                     <label htmlFor="contact-message" className="text-sm font-medium text-foreground">{t("landing.contactMessageLabel")}</label>
                     <Textarea 
                       id="contact-message"
+                      value={contactMessage}
+                      onChange={(e) => setContactMessage(e.target.value)}
                       placeholder={t("landing.messagePlaceholder")} 
                       rows={5}
                       className="bg-background resize-none"
                       required
                     />
                   </div>
-                  <Button className="w-full bg-primary hover:bg-primary/90" disabled={loading}>
-                    {loading ? "..." : t("landing.sendMessage")}
+                  <Button className="w-full bg-primary hover:bg-primary/90">
+                    {t("landing.sendMessage")}
                     <Send className="ml-2 w-4 h-4" />
                   </Button>
                 </form>
@@ -113,7 +142,7 @@ export function ContactSection() {
                   </div>
                   <div>
                     <h3 className="font-semibold text-card-foreground mb-1">{t("landing.contactEmailLabel")}</h3>
-                    <p className="text-muted-foreground">support@krishimitra.gov.in</p>
+                    <p className="text-muted-foreground">support@krishimitra.ai</p>
                   </div>
                 </div>
               </CardContent>

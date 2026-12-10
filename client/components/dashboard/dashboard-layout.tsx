@@ -16,67 +16,58 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { 
-  Leaf, 
-  LayoutDashboard, 
-  Bot, 
-  Camera, 
-  Cloud, 
-  Settings, 
+import {
+  Leaf,
+  LayoutDashboard,
+  Camera,
+  Cloud,
+  TrendingUp,
   LogOut,
   Menu,
   ChevronRight,
   Sprout,
   FileSpreadsheet,
-  Landmark,
-  UserCheck,
-  Globe
+  Globe,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useLanguage } from "@/lib/language-context"
 import { LOCALES, Language } from "@/lib/i18n"
 
+// Focused 5 Core Pillars + Overview Dashboard
 const sidebarItems = [
-  { 
-    href: "/dashboard", 
-    id: "dashboard", 
+  {
+    href: "/dashboard",
+    id: "dashboard",
     icon: LayoutDashboard,
   },
-  { 
-    href: "/dashboard/chatbot", 
-    id: "chatbot", 
-    icon: Bot,
-    badge: "RAG"
-  },
-  { 
-    href: "/dashboard/disease-detection", 
-    id: "diseaseDetection", 
+  {
+    href: "/dashboard/disease-detection",
+    id: "diseaseDetection",
     icon: Camera,
+    badge: "AI",
   },
-  { 
-    href: "/dashboard/crop-recommendation", 
-    id: "cropRecommendation", 
+  {
+    href: "/dashboard/crop-recommendation",
+    id: "cropRecommendation",
     icon: Sprout,
+    badge: "ML",
   },
-  { 
-    href: "/dashboard/soil-health", 
-    id: "soilHealth", 
+  {
+    href: "/dashboard/soil-health",
+    id: "soilHealth",
     icon: FileSpreadsheet,
+    badge: "OCR",
   },
-  { 
-    href: "/dashboard/weather", 
-    id: "weatherMandi", 
+  {
+    href: "/dashboard/weather",
+    id: "weather",
     icon: Cloud,
   },
-  { 
-    href: "/dashboard/schemes", 
-    id: "schemes", 
-    icon: Landmark,
-  },
-  { 
-    href: "/dashboard/expert-consult", 
-    id: "expertConsult", 
-    icon: UserCheck,
+  {
+    href: "/dashboard/weather?tab=mandi",
+    id: "mandi",
+    icon: TrendingUp,
+    badge: "APMC",
   },
 ]
 
@@ -112,13 +103,31 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
     router.push("/login")
   }
 
-  // Clean initials and display name (strip any historical parentheses if stored in db)
   const cleanName = currentUser?.name?.replace(/\s*\([^)]*\)/g, "") || t("roles.farmer")
   const userInitials = cleanName
     ? cleanName.split(" ").map((n: string) => n[0]).slice(0, 2).join("").toUpperCase()
     : "KM"
-
   const roleLabel = t(`roles.${currentUser?.role || "farmer"}`)
+
+  const getPillarLabel = (id: string) => {
+    if (id === "weather") {
+      return lang === "mr" ? "हवामान अंदाज" : lang === "hi" ? "मौसम पूर्वानुमान" : "Weather Forecast"
+    }
+    if (id === "mandi") {
+      return lang === "mr" ? "APMC बाजारभाव" : lang === "hi" ? "APMC मंडी भाव" : "Mandi Prices"
+    }
+    return t(`sidebar.${id}`)
+  }
+
+  const getPillarDesc = (id: string) => {
+    if (id === "weather") {
+      return lang === "mr" ? "७ दिवसांचा अंदाज व फवारणी सल्ला" : lang === "hi" ? "7-दिन पूर्वानुमान व छिड़काव सलाह" : "7-day forecast & spray window"
+    }
+    if (id === "mandi") {
+      return lang === "mr" ? "थेट बाजारभाव व दर चार्ट" : lang === "hi" ? "लाइव मंडी दरें और रुझान" : "Live APMC rates & price trends"
+    }
+    return t(`sidebar.${id}Desc`)
+  }
 
   const LanguageSwitcher = () => (
     <DropdownMenu>
@@ -160,11 +169,15 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
 
       {/* Navigation */}
       <ScrollArea className="flex-1 py-4">
-        <nav className="px-3 space-y-1">
+        <nav className="px-3 space-y-1.5">
           {sidebarItems.map((link) => {
-            const isActive = pathname === link.href
-            const label = t(`sidebar.${link.id}`)
-            const desc = t(`sidebar.${link.id}Desc`)
+            const basePath = link.href.split("?")[0]
+            const isActive =
+              link.id === "mandi"
+                ? false
+                : pathname === basePath
+            const label = getPillarLabel(link.id)
+            const desc = getPillarDesc(link.id)
 
             return (
               <Link
@@ -172,22 +185,26 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
                 href={link.href}
                 onClick={() => setIsMobileOpen(false)}
                 className={cn(
-                  "flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all group",
-                  isActive 
-                    ? "bg-sidebar-primary text-sidebar-primary-foreground shadow-sm" 
+                  "flex items-center gap-3 px-3 py-3 rounded-xl text-sm font-medium transition-all group",
+                  isActive
+                    ? "bg-sidebar-primary text-sidebar-primary-foreground shadow-sm"
                     : "text-sidebar-foreground hover:bg-sidebar-accent"
                 )}
               >
-                <link.icon className={cn(
-                  "w-5 h-5 flex-shrink-0",
-                  isActive ? "text-sidebar-primary-foreground" : "text-muted-foreground group-hover:text-sidebar-foreground"
-                )} />
+                <link.icon
+                  className={cn(
+                    "w-5 h-5 flex-shrink-0",
+                    isActive
+                      ? "text-sidebar-primary-foreground"
+                      : "text-muted-foreground group-hover:text-sidebar-foreground"
+                  )}
+                />
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2">
-                    <span>{label}</span>
+                    <span className="truncate">{label}</span>
                     {link.badge && (
-                      <Badge 
-                        variant={isActive ? "secondary" : "outline"} 
+                      <Badge
+                        variant={isActive ? "secondary" : "outline"}
                         className={cn(
                           "text-[10px] px-1.5 py-0",
                           isActive && "bg-sidebar-primary-foreground/20 text-sidebar-primary-foreground border-0"
@@ -197,17 +214,21 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
                       </Badge>
                     )}
                   </div>
-                  <p className={cn(
-                    "text-xs truncate",
-                    isActive ? "text-sidebar-primary-foreground/70" : "text-muted-foreground"
-                  )}>
+                  <p
+                    className={cn(
+                      "text-xs truncate",
+                      isActive ? "text-sidebar-primary-foreground/75" : "text-muted-foreground"
+                    )}
+                  >
                     {desc}
                   </p>
                 </div>
-                <ChevronRight className={cn(
-                  "w-4 h-4 opacity-0 -translate-x-2 transition-all",
-                  isActive && "opacity-100 translate-x-0"
-                )} />
+                <ChevronRight
+                  className={cn(
+                    "w-4 h-4 opacity-0 -translate-x-2 transition-all",
+                    isActive && "opacity-100 translate-x-0"
+                  )}
+                />
               </Link>
             )
           })}
@@ -223,16 +244,14 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
                 <AvatarFallback className="bg-primary/10 text-primary font-bold">{userInitials}</AvatarFallback>
               </Avatar>
               <div className="flex-1 text-left min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <p className="text-sm font-semibold text-sidebar-foreground truncate">
-                    {cleanName}
-                  </p>
-                </div>
+                <p className="text-sm font-semibold text-sidebar-foreground truncate">{cleanName}</p>
                 <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
                   <Badge variant="outline" className="text-[10px] py-0 px-1 capitalize">
                     {roleLabel}
                   </Badge>
-                  <span className="truncate">{currentUser?.district ? t(`districts.${currentUser.district}`) || currentUser.district : t("districts.Nashik")}</span>
+                  <span className="truncate">
+                    {currentUser?.district ? t(`districts.${currentUser.district}`, currentUser.district) : t("districts.Nashik")}
+                  </span>
                 </div>
               </div>
             </Button>
@@ -244,17 +263,6 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
                 {currentUser?.phone && <p className="text-[11px] text-muted-foreground">{currentUser.phone}</p>}
               </div>
             </DropdownMenuLabel>
-            <DropdownMenuSeparator />
-            {currentUser?.role === "admin" && (
-              <DropdownMenuItem onClick={() => router.push("/admin")}>
-                <Settings className="mr-2 h-4 w-4" />
-                {t("sidebar.admin")}
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuItem onClick={() => router.push("/dashboard/expert-consult")}>
-              <UserCheck className="mr-2 h-4 w-4" />
-              {t("sidebar.expertConsult")}
-            </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem className="text-destructive font-medium cursor-pointer" onClick={handleLogout}>
               <LogOut className="mr-2 h-4 w-4" />
@@ -281,7 +289,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
           </div>
           <span className="text-lg font-bold">KrishiMitra AI</span>
         </Link>
-        
+
         <div className="flex items-center gap-2">
           <LanguageSwitcher />
           <Sheet open={isMobileOpen} onOpenChange={setIsMobileOpen}>
@@ -300,9 +308,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
       </header>
 
       {/* Main Content */}
-      <main className="lg:pl-72 pt-16 lg:pt-0 min-h-screen">
-        {children}
-      </main>
+      <main className="lg:pl-72 pt-16 lg:pt-0 min-h-screen">{children}</main>
     </div>
   )
 }

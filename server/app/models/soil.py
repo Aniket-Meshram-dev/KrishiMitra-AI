@@ -3,6 +3,7 @@ from sqlalchemy.orm import relationship
 from datetime import datetime, timezone
 from server.app.core.database import Base
 
+
 class SoilHealthRecord(Base):
     __tablename__ = "soil_health_records"
 
@@ -15,6 +16,12 @@ class SoilHealthRecord(Base):
     ph_level = Column(Float, nullable=True)
     organic_carbon_pct = Column(Float, nullable=True)
     electrical_conductivity = Column(Float, nullable=True)
+    sulphur_ppm = Column(Float, nullable=True)
+    zinc_ppm = Column(Float, nullable=True)
+    iron_ppm = Column(Float, nullable=True)
+    boron_ppm = Column(Float, nullable=True)
+    soil_health_score = Column(Integer, nullable=True)
+    image_url = Column(String(500), nullable=True)
     recommendation_notes = Column(Text, nullable=True)
     recorded_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 

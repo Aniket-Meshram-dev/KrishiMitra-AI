@@ -141,7 +141,7 @@ class RAGEngine:
                 f"Farmer Query: {query}\n"
                 f"Grounded Response:"
             )
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={settings.GEMINI_API_KEY}"
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{settings.GEMINI_MODEL}:generateContent?key={settings.GEMINI_API_KEY}"
             resp = httpx.post(url, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=10.0)
             if resp.status_code == 200:
                 data = resp.json()

@@ -7,6 +7,8 @@ from server.app.models.user import User, Farm
 from server.app.models.disease import DiseaseScan
 from server.app.models.soil import SoilHealthRecord
 from server.app.models.consultation import ConsultationTicket
+from server.app.core.maharashtra_districts import MAHARASHTRA_DISTRICTS
+from server.ml_engine.crop_recommender.dataset import SUPPORTED_CROPS
 
 router = APIRouter(tags=["Admin & Dashboard Statistics"])
 
@@ -23,8 +25,8 @@ def get_public_stats(db: Session = Depends(get_db)):
         "scans_count": scan_count,
         "tickets_count": ticket_count,
         "soil_records_count": soil_count,
-        "districts_covered": 36,  # Full Maharashtra state coverage
-        "supported_crops": 12,    # Maharashtra targeted crop scope
+        "districts_covered": len(MAHARASHTRA_DISTRICTS),
+        "supported_crops": len(SUPPORTED_CROPS),
         "regional_languages": 3   # Marathi, Hindi, English
     }
 
@@ -95,6 +97,16 @@ def get_admin_farmers(
         farm = db.query(Farm).filter(Farm.user_id == f.id).first()
         land_area = f"{farm.land_area_acres} Acres" if farm and farm.land_area_acres else "Registered"
 
+        crops_list = ["Maharashtra Crops"]
+        if farm and farm.active_crops_json:
+            try:
+                import ast
+                parsed_crops = ast.literal_eval(farm.active_crops_json)
+                if isinstance(parsed_crops, list) and parsed_crops:
+                    crops_list = [str(c) for c in parsed_crops]
+            except Exception:
+                pass
+
         results.append({
             "id": f.id,
             "name": f.name,
@@ -102,7 +114,7 @@ def get_admin_farmers(
             "district": f.district or "Maharashtra",
             "taluka": f.taluka or "-",
             "land": land_area,
-            "crops": ["Tomato", "Grape", "Onion"] if farm else ["Maharashtra Crops"],
+            "crops": crops_list,
             "kyc": "Verified",
             "scans_count": scans_count,
             "tickets_count": tickets_count,

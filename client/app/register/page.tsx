@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
@@ -33,10 +33,10 @@ import { apiClient } from "@/lib/api-client"
 import { useLanguage } from "@/lib/language-context"
 import { Language } from "@/lib/i18n"
 
-const MAHARASHTRA_DISTRICTS = [
+const FALLBACK_DISTRICTS = [
   "Nashik",
   "Pune",
-  "Ahmednagar",
+  "Ahilyanagar (Ahmednagar)",
   "Solapur",
   "Satara",
   "Sangli",
@@ -49,14 +49,19 @@ const MAHARASHTRA_DISTRICTS = [
 ]
 
 const MAHARASHTRA_CROPS = [
-  "Grape",
-  "Tomato",
-  "Potato",
-  "Maize",
+  "Cotton",
+  "Soybean",
   "Onion",
   "Sugarcane",
-  "Cotton",
-  "Soybean"
+  "Wheat",
+  "Rice",
+  "Jowar",
+  "Bajra",
+  "Groundnut",
+  "Tomato",
+  "Grape",
+  "Maize",
+  "Potato"
 ]
 
 export default function RegisterPage() {
@@ -64,6 +69,13 @@ export default function RegisterPage() {
   const { t, language, setLanguage } = useLanguage()
   const [showPassword, setShowPassword] = useState(false)
   const [step, setStep] = useState(1)
+  const [apiDistricts, setApiDistricts] = useState<any[]>([])
+
+  useEffect(() => {
+    apiClient.getDistricts().then((res) => {
+      if (res?.districts?.length) setApiDistricts(res.districts)
+    }).catch(() => {})
+  }, [])
 
   // Form states
   const [name, setName] = useState("")
@@ -177,9 +189,9 @@ export default function RegisterPage() {
           <div className="space-y-4">
             {[
               t("sidebar.diseaseDetection"),
-              t("sidebar.weatherMandi"),
               t("sidebar.cropRecommendation"),
-              t("sidebar.schemes")
+              t("sidebar.soilHealth"),
+              t("sidebar.weatherMandi")
             ].map((feature, index) => (
               <div key={index} className="flex items-center gap-3">
                 <div className="w-6 h-6 rounded-full bg-white/20 flex items-center justify-center flex-shrink-0">
@@ -211,7 +223,7 @@ export default function RegisterPage() {
                 <span className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold ${step === 2 ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'}`}>2</span>
               </div>
               <CardTitle className="text-2xl">
-                {step === 1 ? t("auth.step1Title") : t("auth.step2Title")}
+                <span>{step === 1 ? t("auth.step1Title") : t("auth.step2Title")}</span>
               </CardTitle>
               <CardDescription>
                 {t("auth.registerSubtitle")}
@@ -225,7 +237,7 @@ export default function RegisterPage() {
                 </div>
               )}
 
-              {step === 1 ? (
+              <div key="register-step-1" className={step === 1 ? "block" : "hidden"}>
                 <form onSubmit={handleNextStep} className="space-y-4">
                   <div className="space-y-2">
                     <Label htmlFor="name">{t("auth.fullName")}</Label>
@@ -299,11 +311,13 @@ export default function RegisterPage() {
                   </div>
 
                   <Button type="submit" className="w-full bg-primary hover:bg-primary/90">
-                    {t("auth.continueBtn")}
+                    <span>{t("auth.continueBtn")}</span>
                     <ArrowRight className="w-4 h-4 ml-2" />
                   </Button>
                 </form>
-              ) : (
+              </div>
+
+              <div key="register-step-2" className={step === 2 ? "block" : "hidden"}>
                 <form onSubmit={handleRegister} className="space-y-4">
                   <div className="space-y-2">
                     <Label htmlFor="district">{t("auth.districtLabel")}</Label>
@@ -312,9 +326,12 @@ export default function RegisterPage() {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        {MAHARASHTRA_DISTRICTS.map((d) => (
-                          <SelectItem key={d} value={d}>
-                            {t("districts." + d, d)}
+                        {(apiDistricts.length > 0
+                          ? apiDistricts
+                          : FALLBACK_DISTRICTS.map((d) => ({ key: d, name: d, mr: d, hi: d, en: d }))
+                        ).map((d: any) => (
+                          <SelectItem key={d.key} value={d.name}>
+                            <span>{language === "mr" ? d.mr : language === "hi" ? d.hi : d.en}</span>
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -346,7 +363,7 @@ export default function RegisterPage() {
                       <SelectContent>
                         {MAHARASHTRA_CROPS.map((c) => (
                           <SelectItem key={c} value={c}>
-                            {t("crops." + c, c)}
+                            <span>{t("crops." + c, c)}</span>
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -369,21 +386,21 @@ export default function RegisterPage() {
 
                   <div className="flex gap-2">
                     <Button type="button" variant="outline" className="flex-1" onClick={() => setStep(1)} disabled={isLoading}>
-                      {t("auth.backBtn")}
+                      <span>{t("auth.backBtn")}</span>
                     </Button>
                     <Button type="submit" className="flex-1 bg-primary hover:bg-primary/90" disabled={isLoading}>
                       {isLoading ? (
-                        <>
+                        <span className="inline-flex items-center">
                           <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                          {t("auth.creatingAccount")}
-                        </>
+                          <span>{t("auth.creatingAccount")}</span>
+                        </span>
                       ) : (
-                        t("auth.registerBtn")
+                        <span>{t("auth.registerBtn")}</span>
                       )}
                     </Button>
                   </div>
                 </form>
-              )}
+              </div>
 
               <div className="relative my-4">
                 <Separator />

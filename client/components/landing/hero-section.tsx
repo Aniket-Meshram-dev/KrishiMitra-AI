@@ -94,21 +94,29 @@ export function HeroSection() {
   const ref = useRef(null)
   const isInView = useInView(ref, { once: true })
   const controls = useAnimation()
-  const [liveStats, setLiveStats] = useState({
+  const [liveStats, setLiveStats] = useState<{
+    districts: number
+    crops: number
+    farmers: number | null
+    scans: number | null
+  }>({
     districts: 36,
-    crops: 12,
-    farmers: 2
+    crops: 30,
+    farmers: null,
+    scans: null,
   })
 
   useEffect(() => {
-    fetch("http://127.0.0.1:8000/api/v1/public/stats")
+    const base = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1"
+    fetch(`${base}/public/stats`)
       .then(res => res.json())
       .then(data => {
         if (data) {
           setLiveStats({
-            districts: data.districts_covered || 36,
-            crops: data.supported_crops || 12,
-            farmers: data.farmers_count || 2
+            districts: data.districts_covered ?? 36,
+            crops: data.supported_crops ?? 30,
+            farmers: data.farmers_count ?? null,
+            scans: data.scans_count ?? null,
           })
         }
       })
@@ -134,7 +142,7 @@ export function HeroSection() {
     visible: { 
       opacity: 1, 
       y: 0,
-      transition: { duration: 0.6, ease: "easeOut" }
+      transition: { duration: 0.6, ease: "easeOut" as const }
     }
   }
 
@@ -271,7 +279,7 @@ export function HeroSection() {
                   whileHover={{ scale: 1.05 }}
                 >
                   <div className="text-3xl font-bold bg-gradient-to-r from-cyan-600 to-primary bg-clip-text text-transparent">
-                    {liveStats.farmers}
+                    {liveStats.farmers !== null ? liveStats.farmers : "Live"}
                   </div>
                   <div className="text-sm text-muted-foreground">{t("landing.statFarmers")}</div>
                 </motion.div>
@@ -381,12 +389,16 @@ export function HeroSection() {
                 
                 <div className="grid grid-cols-2 gap-2">
                   <div className="bg-primary/10 rounded-lg p-2 text-center">
-                    <div className="text-lg font-bold text-primary">247</div>
-                    <div className="text-xs text-muted-foreground">{t("landing.statQueries")}</div>
+                    <div className="text-base font-bold text-primary">
+                      {liveStats.scans !== null ? liveStats.scans : "ConvNeXt"}
+                    </div>
+                    <div className="text-[11px] text-muted-foreground">
+                      {liveStats.scans !== null ? t("landing.statQueries") : "Vision AI"}
+                    </div>
                   </div>
                   <div className="bg-emerald-500/10 rounded-lg p-2 text-center">
-                    <div className="text-lg font-bold text-emerald-600">98%</div>
-                    <div className="text-xs text-muted-foreground">{t("statuses.resolved")}</div>
+                    <div className="text-base font-bold text-emerald-600">66</div>
+                    <div className="text-[11px] text-muted-foreground">Disease Classes</div>
                   </div>
                 </div>
               </GlassCard>
@@ -457,14 +469,14 @@ export function HeroSection() {
                     <div className="text-xs text-muted-foreground">{t("landing.weatherCardSubtitle")}</div>
                   </div>
                 </div>
-                <div className="flex items-center justify-between">
-                  <div className="text-3xl font-bold text-foreground">28°C</div>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-sm font-bold text-foreground">Open-Meteo</div>
                   <div className="text-right">
-                    <div className="flex items-center gap-1 text-xs text-muted-foreground">
-                      <Droplets className="w-3 h-3 text-blue-500" /> 65%
+                    <div className="flex items-center justify-end gap-1 text-xs text-muted-foreground">
+                      <Droplets className="w-3 h-3 text-blue-500" /> UV & ET₀
                     </div>
-                    <div className="flex items-center gap-1 text-xs text-muted-foreground">
-                      <Wind className="w-3 h-3 text-cyan-500" /> 12 km/h
+                    <div className="flex items-center justify-end gap-1 text-xs text-muted-foreground">
+                      <Wind className="w-3 h-3 text-cyan-500" /> 7-Day Live
                     </div>
                   </div>
                 </div>
@@ -504,9 +516,9 @@ export function HeroSection() {
                 </div>
                 <div className="flex items-center justify-between">
                   <Badge className="bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400">
-                    {t("landing.diseaseCardHealthy")}
+                    Dual-AI Gate
                   </Badge>
-                  <span className="text-xs font-medium text-primary">98% {t("landing.diseaseCardConfidence")}</span>
+                  <span className="text-xs font-medium text-primary">≥90% {t("landing.diseaseCardConfidence")}</span>
                 </div>
               </GlassCard>
             </FloatingCard>
@@ -528,18 +540,18 @@ export function HeroSection() {
                     <div className="text-xs text-muted-foreground">{t("landing.mandiCardSubtitle")}</div>
                   </div>
                 </div>
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between text-sm">
-                    <span className="text-muted-foreground">{t("crops.Tomato")}</span>
-                    <span className="font-semibold text-green-600">₹45/kg</span>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-muted-foreground">Data Source</span>
+                    <span className="font-semibold text-green-600">Agmarknet API</span>
                   </div>
-                  <div className="flex items-center justify-between text-sm">
-                    <span className="text-muted-foreground">{t("crops.Onion")}</span>
-                    <span className="font-semibold text-green-600">₹32/kg</span>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-muted-foreground">Coverage</span>
+                    <span className="font-semibold text-foreground">36 Districts</span>
                   </div>
-                  <div className="flex items-center justify-between text-sm">
-                    <span className="text-muted-foreground">{t("crops.Potato")}</span>
-                    <span className="font-semibold text-amber-600">₹28/kg</span>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-muted-foreground">Unit & Spread</span>
+                    <span className="font-semibold text-amber-600">₹ / Quintal</span>
                   </div>
                 </div>
               </GlassCard>

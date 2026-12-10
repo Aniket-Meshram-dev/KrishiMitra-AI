@@ -1,32 +1,37 @@
 # Production Dockerfile for KrishiMitra AI FastAPI Backend
-# Lightweight Python 3.11 with CPU-only PyTorch (optimal for free-tier 512MB RAM hosting)
+# Compatible with Hugging Face Spaces (Docker, port 7860) and Render/Railway
 FROM python:3.11-slim
 
-# Install system dependencies
+# Install minimal system dependencies for OpenCV/ONNX & healthcheck
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
+    libglib2.0-0 \
+    libgl1 \
     && rm -rf /var/lib/apt/lists/*
 
+# Create non-root user for Hugging Face Spaces compatibility
+RUN useradd -m -u 1000 user
 WORKDIR /app
 
-# Copy dependency specifications
 COPY requirements.txt .
 
-# Install CPU-only PyTorch first (saves ~2.5GB over GPU wheels) then remaining requirements
+# Install CPU-only PyTorch wheels first (much smaller image) then remaining deps
 RUN pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu torch torchvision \
     && pip install --no-cache-dir -r requirements.txt
 
-# Copy server code and ML models
-COPY . /app/server
+COPY --chown=user:user . /app/server
+
+USER user
 
 ENV PYTHONUNBUFFERED=1 \
-    PORT=8000 \
+    PORT=7860 \
     ENV=production \
-    PYTHONPATH=/app
+    PYTHONPATH=/app \
+    HOME=/home/user
 
-EXPOSE 8000
+EXPOSE 7860
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-    CMD curl -f http://localhost:8000/health || exit 1
+HEALTHCHECK --interval=30s --timeout=8s --start-period=20s --retries=3 \
+    CMD curl -f http://localhost:${PORT}/health || exit 1
 
-CMD ["uvicorn", "server.app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["sh", "-c", "uvicorn server.app.main:app --host 0.0.0.0 --port ${PORT:-7860}"]

@@ -18,10 +18,10 @@ def _create_dummy_image_bytes(color=(128, 128, 128), size=(224, 224)) -> bytes:
 
 
 def test_successful_loading():
-    """Verify that the real trained model checkpoint loads correctly with 21 classes."""
+    """Verify that the real trained ConvNeXt-Tiny model checkpoint loads correctly with 66 classes."""
     assert disease_predictor.torch_model is not None, "Trained PyTorch model must be loaded"
     assert disease_predictor.model_status == "trained_pytorch_model_loaded"
-    assert len(disease_predictor.class_names) == 21
+    assert len(disease_predictor.class_names) == 66
     assert disease_predictor.class_names == DISEASE_CLASSES
 
 
@@ -103,22 +103,29 @@ def _create_synthetic_leaf_bytes(size=(224, 224)) -> bytes:
 
 def test_threshold_uncertain_behavior():
     """Verify that predictions below the safety threshold return uncertain status with expert escalation."""
-    # A synthetic leaf image passes leaf sanity check but has <90% confidence
+    # 1. Verify _format_response safety gate for < 0.90 confidence
+    res_low = disease_predictor._format_response(
+        pred_label=DISEASE_CLASSES[0],
+        confidence=0.72,
+        threshold=0.90,
+        model_type="PyTorch-timm_convnext_tiny",
+        lang="en",
+    )
+    assert res_low["is_uncertain"] is True
+    assert res_low["status"] == "uncertain"
+    assert res_low["escalation_available"] is True
+    assert res_low["threshold_applied"] == 0.90
+    assert (
+        "expert" in str(res_low["prevention"]).lower()
+        or "expert" in str(res_low["organic_treatment"]).lower()
+        or "threshold" in str(res_low["symptoms"]).lower()
+    )
+
+    # 2. Verify synthetic random noise never produces a false high-confidence diagnosis
     img_bytes = _create_synthetic_leaf_bytes()
     res = disease_predictor.predict_image(img_bytes)
-
-    # If confidence < 0.90, it must be marked uncertain
-    if res["confidence"] < 0.90:
-        assert res["is_uncertain"] is True
-        assert res["status"] == "uncertain"
-        assert res["escalation_available"] is True
-        assert res["threshold_applied"] == 0.90
-        assert (
-            "expert" in str(res["prevention"]).lower()
-            or "expert" in str(res["organic_treatment"]).lower()
-            or "safety" in str(res["symptoms"]).lower()
-            or "threshold" in str(res["symptoms"]).lower()
-        )
+    assert res["is_uncertain"] is True
+    assert res["status"] in ("uncertain", "rejected")
 
 
 def test_out_of_distribution_guard_flat_and_non_leaf():
@@ -163,8 +170,13 @@ def test_out_of_distribution_guard_diffuse_distribution():
 
 
 def test_class_mapping():
-    """Verify that all 21 classes map correctly to valid Maharashtra crops and detailed descriptions."""
-    expected_crops = {"Tomato", "Potato", "Grape", "Corn / Maize"}
+    """Verify that all 66 classes map correctly to valid crops and detailed descriptions."""
+    expected_crops = {
+        "Apple", "Blueberry", "Cherry", "Corn / Maize", "Cotton", "Grape",
+        "Onion", "Orange / Citrus", "Peach", "Chilli / Bell Pepper", "Potato",
+        "Raspberry", "Rice", "Soybean", "Squash / Cucurbit", "Strawberry",
+        "Sugarcane", "Tomato", "Wheat",
+    }
     found_crops = set()
 
     for cls_name in DISEASE_CLASSES:

@@ -1,7 +1,8 @@
-from fastapi import APIRouter, UploadFile, File, Depends, HTTPException, Header, Query
+from fastapi import APIRouter, UploadFile, File, Form, Depends, HTTPException, Header, Query
 from sqlalchemy.orm import Session
 from typing import Optional
 from server.app.core.database import get_db
+from server.app.core.storage import upload_image_to_cloud
 from server.app.api.v1.auth import get_current_user
 from server.app.models.user import User
 from server.app.models.soil import SoilHealthRecord
@@ -9,6 +10,7 @@ from server.app.schemas.soil_card import SoilCardParseResponse, SoilCardCalculat
 from server.ml_engine.ocr_engine.parser import soil_card_parser
 
 router = APIRouter(prefix="/soil-card", tags=["Soil Health Card OCR"])
+
 
 def _resolve_lang(accept_language: Optional[str] = None, lang: Optional[str] = None) -> str:
     if lang in ("mr", "hi", "en"):
@@ -23,27 +25,38 @@ def _resolve_lang(accept_language: Optional[str] = None, lang: Optional[str] = N
             return "en"
     return "en"
 
+
 @router.post("/parse", response_model=SoilCardParseResponse)
 async def parse_soil_health_card(
     file: UploadFile = File(...),
+    district: Optional[str] = Form("Nashik"),
     accept_language: Optional[str] = Header(None),
     lang: Optional[str] = Query(None),
     current_user: Optional[User] = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
 ):
-    if not file.content_type.startswith("image/"):
-        raise HTTPException(status_code=400, detail="Uploaded file must be a valid image (.jpg, .png)")
+    if not file.content_type or not file.content_type.startswith("image/"):
+        raise HTTPException(status_code=400, detail="Uploaded file must be a valid image (.jpg, .png, .webp)")
 
     image_bytes = await file.read()
     if len(image_bytes) == 0:
         raise HTTPException(status_code=400, detail="Empty image received")
 
+    if len(image_bytes) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Image too large. Max 10MB allowed.")
+
     resolved_lang = _resolve_lang(accept_language, lang)
-    result = soil_card_parser.parse_image(image_bytes, lang=resolved_lang)
+    result = soil_card_parser.parse_image(image_bytes, lang=resolved_lang, district=district or "Nashik")
     vals = result.get("extracted_values") or {}
 
-    # Only persist record if successfully read with nutrients
+    cloud_url = None
     if result.get("status") == "success" and vals:
+        ext = (file.filename.rsplit(".", 1)[-1] if file.filename and "." in file.filename else "jpg")
+        cloud_url = upload_image_to_cloud(
+            image_bytes, folder="soil-cards", extension=ext, content_type=file.content_type
+        )
+        result["image_url"] = cloud_url
+
         record = SoilHealthRecord(
             user_id=current_user.id if current_user else None,
             card_identifier=result["card_number"],
@@ -52,12 +65,20 @@ async def parse_soil_health_card(
             potassium_kg_ha=vals.get("potassium_kg_ha"),
             ph_level=vals.get("ph"),
             organic_carbon_pct=vals.get("organic_carbon_percent"),
-            recommendation_notes="; ".join(result.get("recommended_amendments", []))
+            electrical_conductivity=vals.get("ec"),
+            sulphur_ppm=vals.get("sulphur_ppm"),
+            zinc_ppm=vals.get("zinc_ppm"),
+            iron_ppm=vals.get("iron_ppm"),
+            boron_ppm=vals.get("boron_ppm"),
+            soil_health_score=result.get("soil_health_score"),
+            image_url=cloud_url,
+            recommendation_notes="; ".join(result.get("recommended_amendments", [])),
         )
         db.add(record)
         db.commit()
 
     return result
+
 
 @router.post("/calculate", response_model=SoilCardParseResponse)
 def calculate_manual_soil_card(
@@ -65,13 +86,22 @@ def calculate_manual_soil_card(
     accept_language: Optional[str] = Header(None),
     lang: Optional[str] = Query(None),
     current_user: Optional[User] = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
 ):
     resolved_lang = _resolve_lang(accept_language, lang)
-    card_label = "शेतकऱ्याने भरलेली माहिती" if resolved_lang == "mr" else ("किसान द्वारा दर्ज विवरण" if resolved_lang == "hi" else "Manual Farmer Entry")
+    card_label = (
+        "शेतकऱ्याने भरलेली माहिती"
+        if resolved_lang == "mr"
+        else ("किसान द्वारा दर्ज विवरण" if resolved_lang == "hi" else "Manual Farmer Entry")
+    )
 
-    result = soil_card_parser.calculate_analysis(payload.model_dump(), card_number=card_label, lang=resolved_lang)
-    
+    result = soil_card_parser.calculate_analysis(
+        payload.model_dump(),
+        card_number=card_label,
+        lang=resolved_lang,
+        district=payload.district or "Nashik",
+    )
+
     vals = result.get("extracted_values") or {}
     record = SoilHealthRecord(
         user_id=current_user.id if current_user else None,
@@ -81,7 +111,13 @@ def calculate_manual_soil_card(
         potassium_kg_ha=vals.get("potassium_kg_ha"),
         ph_level=vals.get("ph"),
         organic_carbon_pct=vals.get("organic_carbon_percent"),
-        recommendation_notes="; ".join(result.get("recommended_amendments", []))
+        electrical_conductivity=vals.get("ec"),
+        sulphur_ppm=vals.get("sulphur_ppm"),
+        zinc_ppm=vals.get("zinc_ppm"),
+        iron_ppm=vals.get("iron_ppm"),
+        boron_ppm=vals.get("boron_ppm"),
+        soil_health_score=result.get("soil_health_score"),
+        recommendation_notes="; ".join(result.get("recommended_amendments", [])),
     )
     db.add(record)
     db.commit()
