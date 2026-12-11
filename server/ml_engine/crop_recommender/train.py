@@ -10,7 +10,7 @@ from server.ml_engine.crop_recommender.dataset import load_filtered_maharashtra_
 
 def train_and_benchmark_models():
     print("=" * 60)
-    print("KrishiMitra AI: Training 30-Crop Maharashtra Recommendation Model")
+    print("KrishiMitra AI: Training 39-Crop Maharashtra Recommendation Model")
     print("=" * 60)
 
     X, y, classes = load_filtered_maharashtra_dataset()
@@ -64,7 +64,7 @@ def train_and_benchmark_models():
     report_file = os.path.join(reports_dir, "crop_recommendation_report.json")
 
     full_report = {
-        "dataset_scope": f"30 Crops (22 Kaggle CSV + 8 MPKV/ICAR Maharashtra crops): {', '.join(classes)}",
+        "dataset_scope": f"{len(classes)} Crops & Fruits (22 Kaggle CSV + 17 MPKV/ICAR/NRC-Citrus Maharashtra crops): {', '.join(classes)}",
         "total_samples": int(len(X)),
         "train_samples": int(len(X_train)),
         "test_samples": int(len(X_test)),

@@ -1,14 +1,44 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from collections import defaultdict, deque
+import os
+import threading
+import time
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 from server.app.core.database import get_db
 from server.app.core.security import verify_password, get_password_hash, create_access_token, decode_access_token
 from server.app.models.user import User, Farm
 from server.app.schemas.auth import UserRegister, UserLogin, TokenResponse, UserResponse
 from fastapi.security import OAuth2PasswordBearer
-from typing import Optional
+from typing import Deque, Dict, Optional
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login", auto_error=False)
+
+_AUTH_RATE_LOCK = threading.Lock()
+_AUTH_RATE_BUCKETS: Dict[str, Deque[float]] = defaultdict(deque)
+AUTH_RATE_LIMIT = 25
+AUTH_RATE_WINDOW_SECONDS = 60.0
+
+
+def _enforce_rate_limit(request: Request, action: str, max_attempts: int = AUTH_RATE_LIMIT) -> None:
+    """Sliding-window IP rate limiter against login/registration brute force."""
+    if "PYTEST_CURRENT_TEST" in os.environ and os.environ.get("ENFORCE_RATE_LIMIT_IN_TESTS") != "1":
+        return
+    forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+    client_ip = forwarded or (request.client.host if request.client else "unknown")
+    bucket_key = f"{action}:{client_ip}"
+    now = time.monotonic()
+    with _AUTH_RATE_LOCK:
+        dq = _AUTH_RATE_BUCKETS[bucket_key]
+        while dq and (now - dq[0]) > AUTH_RATE_WINDOW_SECONDS:
+            dq.popleft()
+        if len(dq) >= max_attempts:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many authentication attempts. Please wait a minute before retrying.",
+                headers={"Retry-After": "60"},
+            )
+        dq.append(now)
 
 def get_current_user(token: Optional[str] = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> Optional[User]:
     if not token:
@@ -31,7 +61,8 @@ def require_current_user(user: Optional[User] = Depends(get_current_user)) -> Us
     return user
 
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
-def register(user_in: UserRegister, db: Session = Depends(get_db)):
+def register(user_in: UserRegister, request: Request, db: Session = Depends(get_db)):
+    _enforce_rate_limit(request, "register")
     existing_user = db.query(User).filter(User.phone == user_in.phone).first()
     if existing_user:
         raise HTTPException(
@@ -69,7 +100,8 @@ def register(user_in: UserRegister, db: Session = Depends(get_db)):
     }
 
 @router.post("/login", response_model=TokenResponse)
-def login(user_in: UserLogin, db: Session = Depends(get_db)):
+def login(user_in: UserLogin, request: Request, db: Session = Depends(get_db)):
+    _enforce_rate_limit(request, "login")
     user = db.query(User).filter(User.phone == user_in.phone).first()
     if not user or not verify_password(user_in.password, user.hashed_password):
         raise HTTPException(

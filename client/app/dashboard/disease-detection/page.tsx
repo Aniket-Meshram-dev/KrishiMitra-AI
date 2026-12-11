@@ -22,6 +22,8 @@ import {
   Sprout,
   Sparkles,
   Microscope,
+  SwitchCamera,
+  Video,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { apiClient } from "@/lib/api-client"
@@ -60,21 +62,30 @@ interface DiseaseResult {
 
 const CROP_OPTIONS = [
   { key: "Auto", mr: "स्वयंचलित ओळख", hi: "स्वतः पहचानें", en: "Auto Detect" },
-  { key: "Tomato", mr: "टोमॅटो", hi: "टमाटर", en: "Tomato" },
-  { key: "Potato", mr: "बटाटा", hi: "आलू", en: "Potato" },
+  { key: "Orange", mr: "संत्रा / मोसंबी", hi: "संतरा / मौसंबी", en: "Orange / Citrus" },
+  { key: "Pomegranate", mr: "डाळिंब", hi: "अनार", en: "Pomegranate" },
+  { key: "Banana", mr: "केळी", hi: "केला", en: "Banana" },
+  { key: "Mango", mr: "आंबा", hi: "आम", en: "Mango" },
+  { key: "Guava", mr: "पेरू", hi: "अमरूद", en: "Guava" },
+  { key: "Papaya", mr: "पपई", hi: "पपीता", en: "Papaya" },
   { key: "Grape", mr: "द्राक्ष", hi: "अंगूर", en: "Grape" },
-  { key: "Corn", mr: "मका", hi: "मक्का", en: "Maize / Corn" },
-  { key: "Orange", mr: "संत्रा / मोसंबी", hi: "संतरा", en: "Orange / Citrus" },
-  { key: "Soybean", mr: "सोयाबीन", hi: "सोयाबीन", en: "Soybean" },
-  { key: "Chilli", mr: "मिरची", hi: "मिर्च", en: "Chilli / Pepper" },
+  { key: "Custard Apple", mr: "सीताफळ", hi: "शरीफा (सीताफल)", en: "Custard Apple" },
+  { key: "Lemon", mr: "लिंबू", hi: "नींबू", en: "Lemon" },
+  { key: "Watermelon", mr: "कलिंगड", hi: "तरबूज", en: "Watermelon" },
   { key: "Strawberry", mr: "स्ट्रॉबेरी", hi: "स्ट्रॉबेरी", en: "Strawberry" },
   { key: "Apple", mr: "सफरचंद", hi: "सेब", en: "Apple" },
-  { key: "Squash", mr: "भोपळा", hi: "कद्दू", en: "Squash" },
+  { key: "Tomato", mr: "टोमॅटो", hi: "टमाटर", en: "Tomato" },
+  { key: "Potato", mr: "बटाटा", hi: "आलू", en: "Potato" },
+  { key: "Onion", mr: "कांदा", hi: "प्याज", en: "Onion" },
   { key: "Cotton", mr: "कापूस", hi: "कपास", en: "Cotton" },
+  { key: "Soybean", mr: "सोयाबीन", hi: "सोयाबीन", en: "Soybean" },
+  { key: "Sugarcane", mr: "ऊस", hi: "गन्ना", en: "Sugarcane" },
+  { key: "Corn", mr: "मका", hi: "मक्का", en: "Maize / Corn" },
+  { key: "Chilli", mr: "मिरची", hi: "मिर्च", en: "Chilli / Pepper" },
+  { key: "Turmeric", mr: "हळद", hi: "हल्दी", en: "Turmeric" },
   { key: "Rice", mr: "भात", hi: "धान", en: "Rice" },
   { key: "Wheat", mr: "गहू", hi: "गेहूं", en: "Wheat" },
-  { key: "Sugarcane", mr: "ऊस", hi: "गन्ना", en: "Sugarcane" },
-  { key: "Onion", mr: "कांदा", hi: "प्याज", en: "Onion" },
+  { key: "Squash", mr: "भोपळा", hi: "कद्दू", en: "Squash" },
 ]
 
 export default function DiseaseDetectionPage() {
@@ -87,20 +98,74 @@ export default function DiseaseDetectionPage() {
   const [dragActive, setDragActive] = useState(false)
   const [scanHistory, setScanHistory] = useState<any[]>([])
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [cameraOpen, setCameraOpen] = useState(false)
+  const [cameraStarting, setCameraStarting] = useState(false)
+  const [cameraFacing, setCameraFacing] = useState<"environment" | "user">("environment")
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const nativeCameraInputRef = useRef<HTMLInputElement>(null)
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const streamRef = useRef<MediaStream | null>(null)
+  const prevLangRef = useRef(lang)
+  const cameraAutoTriggeredRef = useRef(false)
+
+  const stopCamera = () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop())
+      streamRef.current = null
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null
+    }
+    setCameraOpen(false)
+    setCameraStarting(false)
+  }
 
   useEffect(() => {
-    loadHistory()
+    return () => {
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((track) => track.stop())
+        streamRef.current = null
+      }
+    }
   }, [])
 
-  const loadHistory = async () => {
+  useEffect(() => {
+    if (cameraOpen && videoRef.current && streamRef.current) {
+      videoRef.current.srcObject = streamRef.current
+      videoRef.current.play().catch(() => {})
+    }
+  }, [cameraOpen])
+
+  const loadHistory = async (explicitLang?: string) => {
     try {
-      const history = await apiClient.getScanHistory()
+      const history = await apiClient.getScanHistory(explicitLang || lang)
       setScanHistory(history || [])
     } catch {
       // ignore
     }
   }
+
+  useEffect(() => {
+    loadHistory(lang)
+  }, [lang])
+
+  useEffect(() => {
+    if (prevLangRef.current !== lang) {
+      prevLangRef.current = lang
+      if (result && selectedFile && !isAnalyzing) {
+        setIsAnalyzing(true)
+        apiClient
+          .detectDisease(selectedFile, selectedCrop, lang)
+          .then((response) => {
+            setResult(response)
+            loadHistory(lang)
+          })
+          .catch(() => {})
+          .finally(() => setIsAnalyzing(false))
+      }
+    }
+  }, [lang])
 
   const handleImageUpload = (file: File) => {
     setSelectedFile(file)
@@ -137,15 +202,13 @@ export default function DiseaseDetectionPage() {
     }
   }
 
-  const analyzeImage = async () => {
-    if (!selectedFile) return
+  const analyzeFile = async (fileToAnalyze: File) => {
     setIsAnalyzing(true)
     setErrorMsg(null)
-
     try {
-      const response = await apiClient.detectDisease(selectedFile, selectedCrop, lang)
+      const response = await apiClient.detectDisease(fileToAnalyze, selectedCrop, lang)
       setResult(response)
-      loadHistory()
+      loadHistory(lang)
     } catch (err: any) {
       setErrorMsg(err.message || t("common.error"))
     } finally {
@@ -153,17 +216,149 @@ export default function DiseaseDetectionPage() {
     }
   }
 
+  const analyzeImage = async () => {
+    if (!selectedFile) return
+    await analyzeFile(selectedFile)
+  }
+
+  const startCamera = async (facingOverride?: "environment" | "user") => {
+    const targetFacing = facingOverride || cameraFacing
+    setErrorMsg(null)
+    if (
+      typeof navigator === "undefined" ||
+      !navigator.mediaDevices ||
+      !navigator.mediaDevices.getUserMedia
+    ) {
+      nativeCameraInputRef.current?.click()
+      return
+    }
+    setCameraStarting(true)
+    try {
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((track) => track.stop())
+      }
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: targetFacing },
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+        },
+        audio: false,
+      })
+      streamRef.current = stream
+      setCameraFacing(targetFacing)
+      setSelectedImage(null)
+      setSelectedFile(null)
+      setResult(null)
+      setCameraOpen(true)
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream
+        videoRef.current.play().catch(() => {})
+      }
+    } catch (err: any) {
+      const msg =
+        err?.name === "NotAllowedError"
+          ? lang === "mr"
+            ? "कॅमेरा परवानगी नाकारली गेली. कृपया ब्राउझर सेटिंग्जमध्ये कॅमेरा परवानगी द्या किंवा थेट फोटो निवडा."
+            : lang === "hi"
+            ? "कैमरा अनुमति अस्वीकार की गई। कृपया ब्राउज़र सेटिंग में अनुमति दें या गैलरी से फ़ोटो चुनें।"
+            : "Camera permission was denied. Allow camera access or capture using your device picker below."
+          : lang === "mr"
+          ? "लाइव्ह कॅमेरा सुरू करता आला नाही (मोबाईलवर Pinggy HTTPS वापरा किंवा खालील फोटो निवडा)."
+          : lang === "hi"
+          ? "लाइव कैमरा शुरू नहीं हो सका (मोबाइल पर Pinggy HTTPS का उपयोग करें या नीचे से फ़ोटो चुनें)।"
+          : "Could not start live camera stream. Opening device camera fallback instead."
+      setErrorMsg(msg)
+      if (err?.name !== "NotAllowedError") {
+        nativeCameraInputRef.current?.click()
+      }
+    } finally {
+      setCameraStarting(false)
+    }
+  }
+
+  const switchCamera = () => {
+    const nextFacing = cameraFacing === "environment" ? "user" : "environment"
+    startCamera(nextFacing)
+  }
+
+  const capturePhotoAndAnalyze = () => {
+    const video = videoRef.current
+    const canvas = canvasRef.current
+    if (!video || !canvas) return
+    const width = video.videoWidth || 1280
+    const height = video.videoHeight || 720
+    canvas.width = width
+    canvas.height = height
+    const ctx = canvas.getContext("2d")
+    if (!ctx) return
+    ctx.drawImage(video, 0, 0, width, height)
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.92)
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) return
+        const capturedFile = new File([blob], `camera_leaf_${Date.now()}.jpg`, {
+          type: "image/jpeg",
+        })
+        stopCamera()
+        setSelectedFile(capturedFile)
+        setSelectedImage(dataUrl)
+        setResult(null)
+        analyzeFile(capturedFile)
+      },
+      "image/jpeg",
+      0.92
+    )
+  }
+
   const resetAnalysis = () => {
+    stopCamera()
     setSelectedImage(null)
     setSelectedFile(null)
     setResult(null)
     setErrorMsg(null)
   }
 
+  useEffect(() => {
+    if (typeof window === "undefined" || cameraAutoTriggeredRef.current) return
+    const params = new URLSearchParams(window.location.search)
+    if (params.get("camera") === "1") {
+      cameraAutoTriggeredRef.current = true
+      window.history.replaceState({}, "", window.location.pathname)
+      startCamera()
+    }
+  }, [])
+
   const getLocalizedDiseaseName = (res: DiseaseResult) => {
     if (lang === "mr" && res.marathi_name) return res.marathi_name
     if (lang === "hi" && res.hindi_name) return res.hindi_name
     return res.disease_name
+  }
+
+  const localizeCropName = (cropVal?: string) => {
+    if (!cropVal) return cropVal
+    const low = cropVal.toLowerCase().trim()
+    const match = CROP_OPTIONS.find(
+      (c) =>
+        c.key.toLowerCase() === low ||
+        c.en.toLowerCase() === low ||
+        low.includes(c.key.toLowerCase())
+    )
+    if (match) return lang === "mr" ? match.mr : lang === "hi" ? match.hi : match.en
+    if (low === "unknown") return lang === "mr" || lang === "hi" ? "अज्ञात" : "Unknown"
+    return cropVal
+  }
+
+  const localizeSeverity = (sev?: string) => {
+    const s = (sev || "").toLowerCase()
+    const map: Record<string, { mr: string; hi: string; en: string }> = {
+      none: { mr: "निरोगी", hi: "स्वस्थ", en: "None (Healthy)" },
+      low: { mr: "कमी तीव्रता", hi: "कम गंभीरता", en: "Low" },
+      medium: { mr: "मध्यम तीव्रता", hi: "मध्यम गंभीरता", en: "Medium" },
+      high: { mr: "जास्त तीव्रता", hi: "अधिक गंभीरता", en: "High" },
+      critical: { mr: "अतिगंभीर", hi: "अत्यधिक गंभीर", en: "Critical" },
+    }
+    return map[s] ? map[s][lang] : sev
   }
 
   const severityBadgeColor = (sev?: string) => {
@@ -180,7 +375,13 @@ export default function DiseaseDetectionPage() {
         <div>
           <div className="flex flex-wrap items-center gap-2 mb-1">
             <Badge variant="outline" className="text-primary border-primary">
-              ConvNeXt-Tiny (66 Classes / 19 Crops) + Gemini Vision
+              <span>
+                {lang === "mr"
+                  ? "ConvNeXt-Tiny (६६ रोग + संत्रा तज्ज्ञ मॉडेल) + Gemini Vision"
+                  : lang === "hi"
+                  ? "ConvNeXt-Tiny (66 रोग + संतरा विशेषज्ञ मॉडल) + Gemini Vision"
+                  : "ConvNeXt-Tiny (66 Classes + Orange Specialist) + Gemini Vision"}
+              </span>
             </Badge>
             <Badge variant="secondary">{t("disease.safetyBadge")}</Badge>
           </div>
@@ -223,38 +424,136 @@ export default function DiseaseDetectionPage() {
               <CardDescription>{t("disease.uploadDesc")}</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              {!selectedImage ? (
-                <div
-                  onDragEnter={handleDrag}
-                  onDragLeave={handleDrag}
-                  onDragOver={handleDrag}
-                  onDrop={handleDrop}
-                  onClick={() => fileInputRef.current?.click()}
-                  className={cn(
-                    "border-2 border-dashed rounded-2xl p-8 text-center cursor-pointer transition-colors",
-                    dragActive ? "border-primary bg-primary/5" : "border-border hover:border-primary/50 hover:bg-muted/50"
-                  )}
-                >
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/*"
-                    onChange={handleFileInput}
-                    className="hidden"
-                  />
-                  <div className="w-20 h-20 rounded-2xl overflow-hidden mx-auto mb-3 border border-primary/20 shadow-sm bg-primary/5 flex items-center justify-center p-1">
-                    <img
-                      src="/images/empty_leaf_healthy.webp"
-                      alt="Sample leaf"
-                      className="w-full h-full object-cover rounded-xl"
+              <canvas ref={canvasRef} className="hidden" />
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleFileInput}
+                className="hidden"
+              />
+              <input
+                ref={nativeCameraInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                onChange={handleFileInput}
+                className="hidden"
+              />
+
+              {cameraOpen ? (
+                <div className="space-y-4">
+                  <div className="relative rounded-2xl overflow-hidden aspect-video bg-black border-2 border-primary/50">
+                    <video
+                      ref={videoRef}
+                      autoPlay
+                      playsInline
+                      muted
+                      className="w-full h-full object-cover"
                     />
+                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                      <div className="w-48 h-48 sm:w-56 sm:h-56 rounded-2xl border-2 border-dashed border-emerald-400/80 shadow-[0_0_0_9999px_rgba(0,0,0,0.22)]" />
+                    </div>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="icon"
+                      className="absolute top-2.5 left-2.5 rounded-full w-9 h-9 bg-background/85 backdrop-blur"
+                      onClick={switchCamera}
+                      title={lang === "mr" ? "कॅमेरा बदला" : lang === "hi" ? "कैमरा बदलें" : "Switch camera"}
+                    >
+                      <SwitchCamera className="w-4 h-4" />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="icon"
+                      className="absolute top-2.5 right-2.5 rounded-full w-9 h-9"
+                      onClick={stopCamera}
+                      title={t("common.cancel")}
+                    >
+                      <X className="w-4 h-4" />
+                    </Button>
                   </div>
-                  <h3 className="font-semibold text-foreground mb-1">{t("disease.browsePhotos")}</h3>
-                  <p className="text-sm text-muted-foreground mb-4">{t("disease.maxSizeNotice")}</p>
-                  <Button variant="outline" size="sm" type="button">
-                    <Upload className="w-4 h-4 mr-2" />
-                    {t("disease.browsePhotos")}
-                  </Button>
+
+                  <div className="flex gap-2">
+                    <Button type="button" className="flex-1 min-h-[44px]" onClick={capturePhotoAndAnalyze}>
+                      <Camera className="w-4 h-4 mr-2" />
+                      <span>
+                        {lang === "mr"
+                          ? "फोटो काढा व तपासणी करा"
+                          : lang === "hi"
+                          ? "फोटो खींचें और जांचें"
+                          : "Capture & Check Disease"}
+                      </span>
+                    </Button>
+                    <Button type="button" variant="outline" className="min-h-[44px]" onClick={stopCamera}>
+                      {t("common.cancel")}
+                    </Button>
+                  </div>
+                </div>
+              ) : !selectedImage ? (
+                <div className="space-y-3">
+                  <div
+                    onDragEnter={handleDrag}
+                    onDragLeave={handleDrag}
+                    onDragOver={handleDrag}
+                    onDrop={handleDrop}
+                    onClick={() => fileInputRef.current?.click()}
+                    className={cn(
+                      "border-2 border-dashed rounded-2xl p-6 sm:p-8 text-center cursor-pointer transition-colors",
+                      dragActive ? "border-primary bg-primary/5" : "border-border hover:border-primary/50 hover:bg-muted/50"
+                    )}
+                  >
+                    <div className="w-20 h-20 rounded-2xl overflow-hidden mx-auto mb-3 border border-primary/20 shadow-sm bg-primary/5 flex items-center justify-center p-1">
+                      <img
+                        src="/images/empty_leaf_healthy.webp"
+                        alt="Sample leaf"
+                        className="w-full h-full object-cover rounded-xl"
+                      />
+                    </div>
+                    <h3 className="font-semibold text-foreground mb-1">{t("disease.browsePhotos")}</h3>
+                    <p className="text-sm text-muted-foreground mb-4">{t("disease.maxSizeNotice")}</p>
+                    <div className="flex flex-wrap items-center justify-center gap-2.5">
+                      <Button
+                        variant="default"
+                        size="sm"
+                        type="button"
+                        className="min-h-[40px]"
+                        disabled={cameraStarting}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          startCamera()
+                        }}
+                      >
+                        {cameraStarting ? (
+                          <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                        ) : (
+                          <Video className="w-4 h-4 mr-2" />
+                        )}
+                        <span>
+                          {lang === "mr"
+                            ? "लाइव्ह कॅमेरा उघडा"
+                            : lang === "hi"
+                            ? "लाइव कैमरा खोलें"
+                            : "Open Live Camera"}
+                        </span>
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        type="button"
+                        className="min-h-[40px]"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          fileInputRef.current?.click()
+                        }}
+                      >
+                        <Upload className="w-4 h-4 mr-2" />
+                        <span>{t("disease.browsePhotos")}</span>
+                      </Button>
+                    </div>
+                  </div>
                 </div>
               ) : (
                 <div className="space-y-4">
@@ -324,26 +623,30 @@ export default function DiseaseDetectionPage() {
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <Badge variant={result.is_uncertain ? "destructive" : "default"}>
-                          {result.crop}
+                          <span>{localizeCropName(result.crop)}</span>
                         </Badge>
                         <Badge variant="outline" className="font-mono font-bold">
-                          {(result.confidence * 100).toFixed(1)}% {t("disease.confidence")}
+                          <span>{(result.confidence * 100).toFixed(1)}% {t("disease.confidence")}</span>
                         </Badge>
                         {result.severity && result.severity !== "uncertain" && (
-                          <Badge variant="outline" className={cn("capitalize text-xs", severityBadgeColor(result.severity))}>
-                            {result.severity}
+                          <Badge variant="outline" className={cn("text-xs", severityBadgeColor(result.severity))}>
+                            <span>{localizeSeverity(result.severity)}</span>
                           </Badge>
                         )}
                         {result.second_opinion_used && (
                           <Badge className="bg-purple-600 text-white text-xs gap-1">
                             <Sparkles className="w-3 h-3" />
-                            Gemini Vision
+                            <span>
+                              {lang === "mr" ? "Gemini Vision तज्ज्ञ" : lang === "hi" ? "Gemini Vision विशेषज्ञ" : "Gemini Vision"}
+                            </span>
                           </Badge>
                         )}
                         {result.dual_ai_verified && (
                           <Badge className="bg-emerald-600 text-white text-xs gap-1">
                             <CheckCircle2 className="w-3 h-3" />
-                            Dual-AI Verified
+                            <span>
+                              {lang === "mr" ? "Dual-AI प्रमाणित" : lang === "hi" ? "Dual-AI सत्यापित" : "Dual-AI Verified"}
+                            </span>
                           </Badge>
                         )}
                       </div>
@@ -389,10 +692,10 @@ export default function DiseaseDetectionPage() {
                     <div className="p-4 rounded-xl bg-destructive/10 border border-destructive/30 text-destructive space-y-2">
                       <div className="flex items-center gap-2 font-bold text-sm">
                         <AlertTriangle className="w-5 h-5 text-destructive flex-shrink-0" />
-                        <span>{t("disease.nonLeafTitle")}</span>
+                        <span>{getLocalizedDiseaseName(result) || t("disease.nonLeafTitle")}</span>
                       </div>
                       <p className="text-xs leading-relaxed font-semibold">{result.message}</p>
-                      <p className="text-xs opacity-90">{t("disease.nonLeafDesc")}</p>
+                      <p className="text-xs opacity-90">{result.causes?.[0] || t("disease.nonLeafDesc")}</p>
                       <Button
                         size="sm"
                         variant="outline"
@@ -400,7 +703,7 @@ export default function DiseaseDetectionPage() {
                         onClick={resetAnalysis}
                       >
                         <Camera className="w-3.5 h-3.5 mr-1" />
-                        {t("disease.resetBtn")}
+                        <span>{t("disease.resetBtn")}</span>
                       </Button>
                     </div>
                   ) : result.is_uncertain ? (
@@ -422,7 +725,7 @@ export default function DiseaseDetectionPage() {
                       {result.top_predictions.map((tp, i) => (
                         <div key={i} className="flex items-center justify-between text-xs gap-3">
                           <span className="truncate font-medium">
-                            {tp.crop} — {tp.disease_name}
+                            {localizeCropName(tp.crop)} — {tp.disease_name}
                           </span>
                           <div className="flex items-center gap-2 flex-shrink-0">
                             <span className="font-mono font-semibold">{(tp.confidence * 100).toFixed(1)}%</span>

@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field
-from typing import List, Dict, Optional
+from typing import Any, List, Dict, Optional
 
 
 class CropRecommendationRequest(BaseModel):
@@ -12,6 +12,7 @@ class CropRecommendationRequest(BaseModel):
     rainfall: float = Field(..., ge=0, le=3000)
     season: Optional[str] = Field(None)      # all | kharif | rabi | summer
     irrigation: Optional[str] = Field(None)  # all | irrigated | rainfed
+    district: Optional[str] = Field(None)    # Optional Maharashtra district for Agro-Climatic Zone matching
 
 
 class CropRanking(BaseModel):
@@ -22,6 +23,9 @@ class CropRanking(BaseModel):
     duration: Optional[str] = None
     ideal_soil: Optional[str] = None
     major_districts: Optional[str] = None
+    regional_tier: Optional[str] = None
+    match_reason: Optional[str] = None
+    mandi_price: Optional[Dict[str, Any]] = None
 
 
 class CropRecommendationResponse(BaseModel):
@@ -32,6 +36,10 @@ class CropRecommendationResponse(BaseModel):
     duration: Optional[str] = None
     ideal_soil: Optional[str] = None
     major_districts: Optional[str] = None
+    district: Optional[str] = None
+    agro_zone: Optional[str] = None
+    dominant_soil: Optional[str] = None
+    top_mandi_rate: Optional[Dict[str, Any]] = None
     rankings: List[CropRanking]
     agronomic_advice: str
 

@@ -76,12 +76,9 @@ test.describe('KrishiMitra AI - E2E Core Suite', () => {
     expect(url).not.toContain('/admin');
   });
 
-  test('Mandi Prices Tab Database Cache & Last Updated Label', async ({ page }) => {
+  test('Mandi Prices Page Database Cache & Last Updated Label', async ({ page }) => {
     await authenticateFarmer(page);
-    await page.goto('/dashboard/weather');
-    // Switch to Mandi tab
-    const mandiTab = page.getByRole('tab', { name: /Mandi|बाजारभाव|मंडी भाव/i });
-    await mandiTab.click();
+    await page.goto('/dashboard/mandi');
 
     // Expect prices to load from DB cache without error
     await expect(page.getByText(/Last updated:/i).first()).toBeVisible({ timeout: 15000 });

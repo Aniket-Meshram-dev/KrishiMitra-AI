@@ -3,7 +3,20 @@
  * Connects Next.js Frontend (/client) to FastAPI Backend (/server)
  */
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
+function getApiBaseUrl(): string {
+  const configured = process.env.NEXT_PUBLIC_API_URL;
+  if (typeof window !== "undefined") {
+    const host = window.location.hostname;
+    if (
+      (!configured || configured.includes("localhost") || configured.includes("127.0.0.1")) &&
+      host !== "localhost" &&
+      host !== "127.0.0.1"
+    ) {
+      return "/api/v1";
+    }
+  }
+  return configured || "http://localhost:8000/api/v1";
+}
 
 class ApiClient {
   private getHeaders(isMultipart = false, explicitLang?: string): HeadersInit {
@@ -34,7 +47,7 @@ class ApiClient {
 
   // --- Authentication ---
   async register(data: any) {
-    const res = await fetch(`${API_BASE_URL}/auth/register`, {
+    const res = await fetch(`${getApiBaseUrl()}/auth/register`, {
       method: "POST",
       headers: this.getHeaders(),
       body: JSON.stringify(data),
@@ -47,7 +60,7 @@ class ApiClient {
   }
 
   async login(phone: string, password: string) {
-    const res = await fetch(`${API_BASE_URL}/auth/login`, {
+    const res = await fetch(`${getApiBaseUrl()}/auth/login`, {
       method: "POST",
       headers: this.getHeaders(),
       body: JSON.stringify({ phone, password }),
@@ -65,7 +78,7 @@ class ApiClient {
   }
 
   async getMe() {
-    const res = await fetch(`${API_BASE_URL}/auth/me`, {
+    const res = await fetch(`${getApiBaseUrl()}/auth/me`, {
       headers: this.getHeaders(),
     });
     if (!res.ok) return null;
@@ -82,7 +95,7 @@ class ApiClient {
     }
     formData.append("lang", activeLang);
 
-    const res = await fetch(`${API_BASE_URL}/disease/detect`, {
+    const res = await fetch(`${getApiBaseUrl()}/disease/detect`, {
       method: "POST",
       headers: this.getHeaders(true, activeLang),
       body: formData,
@@ -94,9 +107,10 @@ class ApiClient {
     return res.json();
   }
 
-  async getScanHistory() {
-    const res = await fetch(`${API_BASE_URL}/disease/history`, {
-      headers: this.getHeaders(),
+  async getScanHistory(lang?: string) {
+    const activeLang = this.getActiveLang(lang);
+    const res = await fetch(`${getApiBaseUrl()}/disease/history?lang=${activeLang}`, {
+      headers: this.getHeaders(false, activeLang),
     });
     if (!res.ok) return [];
     return res.json();
@@ -114,11 +128,12 @@ class ApiClient {
       rainfall: number;
       season?: string;
       irrigation?: string;
+      district?: string;
     },
     lang?: string
   ) {
     const activeLang = this.getActiveLang(lang);
-    const res = await fetch(`${API_BASE_URL}/recommendation/crop?lang=${activeLang}`, {
+    const res = await fetch(`${getApiBaseUrl()}/recommendation/crop?lang=${activeLang}`, {
       method: "POST",
       headers: this.getHeaders(false, activeLang),
       body: JSON.stringify(soilData),
@@ -143,7 +158,7 @@ class ApiClient {
     lang?: string
   ) {
     const activeLang = this.getActiveLang(lang);
-    const res = await fetch(`${API_BASE_URL}/recommendation/fertilizer?lang=${activeLang}`, {
+    const res = await fetch(`${getApiBaseUrl()}/recommendation/fertilizer?lang=${activeLang}`, {
       method: "POST",
       headers: this.getHeaders(false, activeLang),
       body: JSON.stringify(data),
@@ -157,16 +172,49 @@ class ApiClient {
 
   // --- 3. Weather & Mandi ---
   async getDistricts() {
-    const res = await fetch(`${API_BASE_URL}/weather-mandi/districts`, {
+    const res = await fetch(`${getApiBaseUrl()}/weather-mandi/districts`, {
       headers: this.getHeaders(),
     });
     if (!res.ok) return { total: 0, districts: [] };
     return res.json();
   }
 
-  async getWeather(district = "Nashik", lat?: number, lon?: number, lang?: string, forceRefresh = false) {
+  async getTalukas(district: string) {
+    const params = new URLSearchParams({ district });
+    const res = await fetch(`${getApiBaseUrl()}/weather-mandi/talukas?${params.toString()}`, {
+      headers: this.getHeaders(),
+    });
+    if (!res.ok) return { district, total: 0, talukas: [], errorStatus: res.status };
+    return res.json();
+  }
+
+  async getVillages(district: string, taluka: string, q?: string) {
+    const params = new URLSearchParams({ district, taluka });
+    if (q && q.trim()) params.set("q", q.trim());
+    const res = await fetch(`${getApiBaseUrl()}/weather-mandi/villages?${params.toString()}`, {
+      headers: this.getHeaders(),
+    });
+    if (!res.ok) return { district, taluka, total: 0, villages: [], errorStatus: res.status };
+    return res.json();
+  }
+
+  async getWeather(
+    district = "Nashik",
+    lat?: number,
+    lon?: number,
+    lang?: string,
+    forceRefresh = false,
+    taluka?: string,
+    village?: string
+  ) {
     const activeLang = this.getActiveLang(lang);
     const params = new URLSearchParams({ district, lang: activeLang });
+    if (taluka && taluka.trim()) {
+      params.set("taluka", taluka.trim());
+    }
+    if (village && village.trim()) {
+      params.set("village", village.trim());
+    }
     if (lat !== undefined && lon !== undefined) {
       params.set("lat", String(lat));
       params.set("lon", String(lon));
@@ -174,7 +222,7 @@ class ApiClient {
     if (forceRefresh) {
       params.set("force_refresh", "true");
     }
-    const res = await fetch(`${API_BASE_URL}/weather-mandi/weather?${params.toString()}`, {
+    const res = await fetch(`${getApiBaseUrl()}/weather-mandi/weather?${params.toString()}`, {
       headers: this.getHeaders(false, activeLang),
     });
     if (!res.ok) throw new Error("Failed to fetch weather data");
@@ -190,7 +238,7 @@ class ApiClient {
     if (forceRefresh) {
       params.set("force_refresh", "true");
     }
-    const res = await fetch(`${API_BASE_URL}/weather-mandi/mandi?${params.toString()}`, {
+    const res = await fetch(`${getApiBaseUrl()}/weather-mandi/mandi?${params.toString()}`, {
       headers: this.getHeaders(false, activeLang),
     });
     if (!res.ok) throw new Error("Failed to fetch mandi prices");
@@ -204,7 +252,7 @@ class ApiClient {
     formData.append("file", file);
     formData.append("district", district);
 
-    const res = await fetch(`${API_BASE_URL}/soil-card/parse?lang=${activeLang}`, {
+    const res = await fetch(`${getApiBaseUrl()}/soil-card/parse?lang=${activeLang}`, {
       method: "POST",
       headers: this.getHeaders(true, activeLang),
       body: formData,
@@ -233,7 +281,7 @@ class ApiClient {
     lang?: string
   ) {
     const activeLang = this.getActiveLang(lang);
-    const res = await fetch(`${API_BASE_URL}/soil-card/calculate?lang=${activeLang}`, {
+    const res = await fetch(`${getApiBaseUrl()}/soil-card/calculate?lang=${activeLang}`, {
       method: "POST",
       headers: this.getHeaders(false, activeLang),
       body: JSON.stringify(data),
@@ -247,7 +295,7 @@ class ApiClient {
 
   // --- Legacy / Supporting Endpoints (kept non-breaking) ---
   async sendChatMessage(message: string, language = "mr", cropContext?: string) {
-    const res = await fetch(`${API_BASE_URL}/chat/query`, {
+    const res = await fetch(`${getApiBaseUrl()}/chat/query`, {
       method: "POST",
       headers: this.getHeaders(),
       body: JSON.stringify({ message, language, crop_context: cropContext }),
@@ -260,13 +308,13 @@ class ApiClient {
   }
 
   async getSchemes() {
-    const res = await fetch(`${API_BASE_URL}/schemes`);
+    const res = await fetch(`${getApiBaseUrl()}/schemes`);
     if (!res.ok) throw new Error("Failed to fetch schemes");
     return res.json();
   }
 
   async createConsultation(data: { crop: string; subject: string; description: string; district?: string }) {
-    const res = await fetch(`${API_BASE_URL}/consultation/escalate`, {
+    const res = await fetch(`${getApiBaseUrl()}/consultation/escalate`, {
       method: "POST",
       headers: this.getHeaders(),
       body: JSON.stringify(data),
@@ -279,7 +327,7 @@ class ApiClient {
   }
 
   async getConsultationTickets() {
-    const res = await fetch(`${API_BASE_URL}/consultation/tickets`, {
+    const res = await fetch(`${getApiBaseUrl()}/consultation/tickets`, {
       headers: this.getHeaders(),
     });
     if (!res.ok) return [];
@@ -287,7 +335,7 @@ class ApiClient {
   }
 
   async reviewTicket(ticketId: number, officerResponse: string) {
-    const res = await fetch(`${API_BASE_URL}/consultation/review`, {
+    const res = await fetch(`${getApiBaseUrl()}/consultation/review`, {
       method: "POST",
       headers: this.getHeaders(),
       body: JSON.stringify({ ticket_id: ticketId, officer_response: officerResponse }),
@@ -301,7 +349,7 @@ class ApiClient {
 
   // --- Generic HTTP helpers ---
   async get<T = any>(endpoint: string): Promise<T> {
-    const res = await fetch(`${API_BASE_URL}${endpoint.startsWith("/") ? endpoint : "/" + endpoint}`, {
+    const res = await fetch(`${getApiBaseUrl()}${endpoint.startsWith("/") ? endpoint : "/" + endpoint}`, {
       headers: this.getHeaders(),
     });
     if (!res.ok) {
@@ -312,7 +360,7 @@ class ApiClient {
   }
 
   async post<T = any>(endpoint: string, data?: any): Promise<T> {
-    const res = await fetch(`${API_BASE_URL}${endpoint.startsWith("/") ? endpoint : "/" + endpoint}`, {
+    const res = await fetch(`${getApiBaseUrl()}${endpoint.startsWith("/") ? endpoint : "/" + endpoint}`, {
       method: "POST",
       headers: this.getHeaders(),
       body: data ? JSON.stringify(data) : undefined,
@@ -334,6 +382,36 @@ class ApiClient {
 
   async getAdminFarmers() {
     return this.get("/admin/farmers");
+  }
+
+  async getAdvisories(district?: string, includeInactive = false) {
+    const params = new URLSearchParams();
+    if (district) params.set("district", district);
+    if (includeInactive) params.set("include_inactive", "true");
+    const q = params.toString();
+    return this.get(`/advisories${q ? "?" + q : ""}`);
+  }
+
+  async createAdvisory(data: {
+    title: string;
+    district?: string;
+    crop?: string;
+    content?: string;
+    advisory_type?: string;
+  }) {
+    return this.post("/advisories", data);
+  }
+
+  async toggleAdvisory(id: number) {
+    const res = await fetch(`${getApiBaseUrl()}/advisories/${id}/toggle`, {
+      method: "PATCH",
+      headers: this.getHeaders(),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: "Failed to toggle advisory" }));
+      throw new Error(err.detail || "Failed to toggle advisory");
+    }
+    return res.json();
   }
 }
 

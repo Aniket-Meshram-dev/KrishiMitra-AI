@@ -22,11 +22,11 @@ import {
 } from "lucide-react"
 import { useLanguage } from "@/lib/language-context"
 
-const socialLinks = [
-  { icon: Facebook, href: "#", label: "Facebook" },
-  { icon: Twitter, href: "#", label: "Twitter" },
-  { icon: Instagram, href: "#", label: "Instagram" },
-  { icon: Youtube, href: "#", label: "Youtube" }
+const quickActionLinks = [
+  { icon: Mail, href: "mailto:support@krishimitra.ai", label: "Email Support" },
+  { icon: Phone, href: "tel:18001801551", label: "Kisan Call Center 1800-180-1551" },
+  { icon: MapPin, href: "/dashboard/weather", label: "Maharashtra Weather" },
+  { icon: Leaf, href: "/dashboard/mandi", label: "Live Mandi Rates" }
 ]
 
 export function ContactSection() {
@@ -217,15 +217,16 @@ export function Footer() {
               {t("landing.footerAboutDesc")}
             </p>
             <div className="flex items-center gap-3">
-              {socialLinks.map((social, index) => (
-                <a
+              {quickActionLinks.map((item, index) => (
+                <Link
                   key={index}
-                  href={social.href}
-                  aria-label={social.label}
+                  href={item.href}
+                  aria-label={item.label}
+                  title={item.label}
                   className="w-10 h-10 rounded-lg bg-background/10 hover:bg-background/20 flex items-center justify-center transition-colors"
                 >
-                  <social.icon className="w-5 h-5" />
-                </a>
+                  <item.icon className="w-5 h-5" />
+                </Link>
               ))}
             </div>
           </div>

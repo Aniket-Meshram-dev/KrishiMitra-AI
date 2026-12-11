@@ -118,7 +118,10 @@ def test_weather_offline_no_fake_numbers(monkeypatch):
     from server.app.api.v1 import weather_mandi as wm
 
     wm._WEATHER_CACHE.clear()
+    from server.app.core import maharashtra_locations as ml
+    monkeypatch.setattr(ml, "geocode_maharashtra_place", lambda *a, **k: (21.33, 78.01, "Morshi"))
     monkeypatch.setattr(wm, "_fetch_open_meteo_live", lambda *a, **k: None)
+    monkeypatch.setattr(wm, "_fetch_met_no_live", lambda *a, **k: None)
     monkeypatch.setattr(wm, "_fetch_openweather_fallback", lambda *a, **k: None)
 
     resp = client.get("/api/v1/weather-mandi/weather?district=Satara&lang=en&force_refresh=true")
@@ -135,7 +138,10 @@ def test_weather_gps_nearest_district(monkeypatch):
     from server.app.api.v1 import weather_mandi as wm
 
     wm._WEATHER_CACHE.clear()
+    from server.app.core import maharashtra_locations as ml
+    monkeypatch.setattr(ml, "geocode_maharashtra_place", lambda *a, **k: (21.33, 78.01, "Morshi"))
     monkeypatch.setattr(wm, "_fetch_open_meteo_live", lambda *a, **k: None)
+    monkeypatch.setattr(wm, "_fetch_met_no_live", lambda *a, **k: None)
     monkeypatch.setattr(wm, "_fetch_openweather_fallback", lambda *a, **k: None)
 
     resp = client.get("/api/v1/weather-mandi/weather?district=Nashik&lat=18.52&lon=73.85&lang=en&force_refresh=true")
@@ -276,7 +282,7 @@ def test_register_prevents_admin_escalation_and_stats():
 
     stats = client.get("/api/v1/public/stats").json()
     assert stats["districts_covered"] == 36
-    assert stats["supported_crops"] == 30
+    assert stats["supported_crops"] == 39
 
 
 def test_health_reports_model_and_thresholds():
@@ -302,3 +308,786 @@ def test_disease_roi_and_affected_area_estimation():
     roi, affected_pct = disease_predictor._extract_leaf_roi_and_severity(pil)
     assert roi.size[0] < 240 or roi.size[1] < 240  # Tight ROI cropped out soil background
     assert 5.0 <= affected_pct <= 60.0
+
+
+def test_talukas_villages_and_village_weather(monkeypatch):
+    from server.app.core import maharashtra_locations as ml
+    from server.app.api.v1 import weather_mandi as wm
+
+    sample_hierarchy = {
+        "amravati": {
+            "Achalpur": [{"name": "Paratwada", "lat": 21.30, "lon": 77.51}],
+            "Morshi": [
+                {"name": "Hiwarkhed", "lat": 21.37, "lon": 78.00},
+                {"name": "Morshi", "lat": 21.33, "lon": 78.01},
+            ],
+        }
+    }
+    monkeypatch.setattr(ml, "_LOADED_HIERARCHY", sample_hierarchy)
+    ml._VILLAGE_LIST_CACHE.clear()
+
+    # All 36 Maharashtra districts must have guaranteed offline Taluka lists
+    assert len(ml.MAHARASHTRA_DISTRICTS) == 36
+    for dist_meta in ml.MAHARASHTRA_DISTRICTS.values():
+        _, tal_list = ml.list_talukas_for_district(dist_meta["name"])
+        assert len(tal_list) >= 1, f"Missing talukas for {dist_meta['name']}"
+
+    t_resp = client.get("/api/v1/weather-mandi/talukas?district=Amravati")
+    assert t_resp.status_code == 200
+    assert "Morshi" in t_resp.json()["talukas"]
+
+    v_resp = client.get("/api/v1/weather-mandi/villages?district=Amravati&taluka=Morshi&q=Hiwar")
+    assert v_resp.status_code == 200
+    v_names = [v["name"] for v in v_resp.json()["villages"]]
+    assert "Hiwarkhed" in v_names
+
+    wm._WEATHER_CACHE.clear()
+    from server.app.core import maharashtra_locations as ml
+    monkeypatch.setattr(ml, "geocode_maharashtra_place", lambda *a, **k: (21.33, 78.01, "Morshi"))
+    monkeypatch.setattr(wm, "_fetch_open_meteo_live", lambda *a, **k: None)
+    monkeypatch.setattr(wm, "_fetch_met_no_live", lambda *a, **k: None)
+    monkeypatch.setattr(wm, "_fetch_openweather_fallback", lambda *a, **k: None)
+    w_resp = client.get(
+        "/api/v1/weather-mandi/weather?district=Amravati&taluka=Morshi&village=Hiwarkhed&lang=en&force_refresh=true"
+    )
+    assert w_resp.status_code == 200
+    w_data = w_resp.json()
+    assert w_data["location_label"] == "Hiwarkhed, Morshi, Amravati"
+    assert abs(w_data["latitude"] - 21.37) < 0.05
+
+
+def test_parallel_village_fallback_and_gps_canonical_taluka(monkeypatch):
+    from server.app.core import maharashtra_locations as ml
+    from server.app.api.v1 import weather_mandi as wm
+
+    ml._VILLAGE_LIST_CACHE.clear()
+    ml._REV_GEO_CACHE.clear()
+    monkeypatch.setattr(ml, "geocode_maharashtra_place", lambda *a, **k: (21.33, 78.01, "Morshi"))
+    monkeypatch.setattr(ml, "_persist_taluka_villages_to_disk", lambda *a, **k: None)
+
+    def fake_get(url, timeout=8.0):
+        if "postoffice/" in url:
+            return [{"Status": "Success", "PostOffice": [{"Name": "Morshi S.O", "Pincode": "444905", "State": "Maharashtra", "District": "Amravati"}]}]
+        if "pincode/444905" in url:
+            return [
+                {
+                    "Status": "Success",
+                    "PostOffice": [
+                        {"Name": "Hiwarkhed B.O", "State": "Maharashtra", "District": "Amravati", "Block": "Morshi"},
+                        {"Name": "Riddhapur B.O", "State": "Maharashtra", "District": "Amravati", "Block": "Morshi"},
+                    ],
+                }
+            ]
+        if "nominatim.openstreetmap.org/reverse" in url:
+            return {
+                "address": {
+                    "village": "Hiwarkhed",
+                    "county": "Morshi Taluka",
+                    "state_district": "Amravati District",
+                }
+            }
+        return {}
+
+    monkeypatch.setattr(ml, "_http_get_json", fake_get)
+    monkeypatch.setattr(ml, "_http_post_json", lambda *a, **k: {"elements": [{"tags": {"name:en": "Salbardi"}, "lat": 21.42, "lon": 78.04}]})
+
+    _, amr_meta = ml.get_district_meta("Amravati")
+    villages = ml._fetch_villages_live_fallback(amr_meta, "Morshi")
+    names = [v["name"] for v in villages]
+    assert "Hiwarkhed" in names
+    assert "Riddhapur" in names
+    assert "Salbardi" in names
+
+    wm._WEATHER_CACHE.clear()
+    from server.app.core import maharashtra_locations as ml
+    monkeypatch.setattr(ml, "geocode_maharashtra_place", lambda *a, **k: (21.33, 78.01, "Morshi"))
+    monkeypatch.setattr(wm, "_fetch_open_meteo_live", lambda *a, **k: None)
+    monkeypatch.setattr(wm, "_fetch_met_no_live", lambda *a, **k: None)
+    monkeypatch.setattr(wm, "_fetch_openweather_fallback", lambda *a, **k: None)
+    gps_resp = client.get("/api/v1/weather-mandi/weather?lat=21.3999&lon=78.0872&lang=mr&force_refresh=true")
+    assert gps_resp.status_code == 200
+    g_data = gps_resp.json()
+    assert g_data["canonical_district"] == "Amravati"
+    assert g_data["detected_taluka"] == "Morshi"
+    assert g_data["detected_village"] == "Hiwarkhed"
+
+
+def test_met_no_ecmwf_fallback_parses_real_payload(monkeypatch):
+    import json
+    from server.app.api.v1 import weather_mandi as wm
+
+    sample_met_no = {
+        "properties": {
+            "timeseries": [
+                {
+                    "time": "2026-12-11T05:00:00Z",
+                    "data": {
+                        "instant": {
+                            "details": {
+                                "air_temperature": 27.4,
+                                "relative_humidity": 52.0,
+                                "wind_speed": 2.1,
+                                "air_pressure_at_sea_level": 1013.8,
+                                "cloud_area_fraction": 12.0,
+                            }
+                        },
+                        "next_1_hours": {
+                            "summary": {"symbol_code": "clearsky_day"},
+                            "details": {"precipitation_amount": 0.0},
+                        },
+                    },
+                },
+                {
+                    "time": "2026-12-11T08:00:00Z",
+                    "data": {
+                        "instant": {
+                            "details": {
+                                "air_temperature": 31.2,
+                                "relative_humidity": 40.0,
+                                "wind_speed": 2.5,
+                            }
+                        },
+                        "next_1_hours": {
+                            "summary": {"symbol_code": "partlycloudy_day"},
+                            "details": {"precipitation_amount": 0.0},
+                        },
+                    },
+                },
+            ]
+        }
+    }
+
+    class FakeResp:
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            return False
+        def read(self):
+            return json.dumps(sample_met_no).encode("utf-8")
+
+    wm._WEATHER_CACHE.clear()
+    from server.app.core import maharashtra_locations as ml
+    monkeypatch.setattr(ml, "geocode_maharashtra_place", lambda *a, **k: (21.33, 78.01, "Morshi"))
+    monkeypatch.setattr(wm, "_fetch_open_meteo_live", lambda *a, **k: None)
+    monkeypatch.setattr(wm, "_fetch_openweather_fallback", lambda *a, **k: None)
+    monkeypatch.setattr(wm.urllib.request, "urlopen", lambda *a, **k: FakeResp())
+
+    resp = client.get("/api/v1/weather-mandi/weather?district=Amravati&taluka=Morshi&lang=en&force_refresh=true")
+    assert resp.status_code == 200
+    d = resp.json()
+    assert d["is_live"] is True
+    assert "MET Norway" in d["data_source"]
+    assert d["current"]["temp"] == 27.4
+    assert d["current"]["pressure_hpa"] == 1013.8
+    assert len(d["forecast_7day"]) >= 1
+
+
+def test_mandi_dual_agmarknet_freshness_and_non_poisoned_cache(monkeypatch):
+    from server.app.api.v1 import weather_mandi as wm
+    from server.app.core.config import settings
+
+    wm._MANDI_CACHE.clear()
+    monkeypatch.setattr(settings, "DATA_GOV_API_KEY", "test-key")
+
+    # 1) Offline response must NOT poison _MANDI_CACHE
+    monkeypatch.setattr(wm, "_query_agmarknet_resource", lambda *a, **k: (False, []))
+    off_resp = client.get("/api/v1/weather-mandi/mandi?district=Wardha&lang=en")
+    assert off_resp.status_code == 200
+    assert off_resp.json()["is_live"] is False
+    assert "wardha:all:en" not in wm._MANDI_CACHE
+
+    # 2) Morning reset (9ef84268 empty) falls back cleanly to 35985678 Title_Case Agmarknet feed with trend computation
+    def fake_query(resource_id, aliases, api_key, limit=250, timeout=8.0, title_case_filters=False):
+        if resource_id == "9ef84268-d588-465a-a308-a864a43d0070":
+            return True, []
+        if resource_id == "35985678-0d79-46b4-9ed6-6f13308a1d24" and title_case_filters:
+            return True, [
+                {
+                    "Market": "APMC Wardha",
+                    "Commodity": "Cotton",
+                    "Variety": "H-4",
+                    "Arrival_Date": "10/12/2026",
+                    "Min_Price": "6800",
+                    "Max_Price": "7200",
+                    "Modal_Price": "7000",
+                },
+                {
+                    "Market": "APMC Wardha",
+                    "Commodity": "Cotton",
+                    "Variety": "H-4",
+                    "Arrival_Date": "11/12/2026",
+                    "Min_Price": "7100",
+                    "Max_Price": "7500",
+                    "Modal_Price": "7350",
+                },
+            ]
+        return True, []
+
+    monkeypatch.setattr(wm, "_query_agmarknet_resource", fake_query)
+    live_resp = client.get("/api/v1/weather-mandi/mandi?district=Wardha&lang=en&force_refresh=true")
+    assert live_resp.status_code == 200
+    ld = live_resp.json()
+    assert ld["is_live"] is True
+    assert ld["last_updated"] == "11/12/2026"
+    assert ld["commodities"][0]["modal_price"] == 7350
+    assert ld["commodities"][0]["prev_modal_price"] == 7000
+    assert ld["commodities"][0]["trend"] == "up"
+    assert ld["commodities"][0]["change_pct"] == 5.0
+    assert "wardha:all:en" in wm._MANDI_CACHE
+
+
+def test_orange_and_expanded_maharashtra_fruits_coverage():
+    import numpy as np
+    from PIL import Image
+    from server.ml_engine.crop_recommender.dataset import SUPPORTED_CROPS, CROP_METADATA
+    from server.ml_engine.disease_detector.labels import EXPANDED_CROPS, get_localized_disease_details
+    from server.ml_engine.disease_detector.predictor import disease_predictor
+
+    # 1) Crop Advisory & Fertilizer cover 39 Maharashtra crops & fruits including Orange, Mosambi, Guava, Custard Apple, Turmeric
+    assert len(SUPPORTED_CROPS) == 39
+    for crop_k in ("orange", "mosambi", "lemon", "guava", "custard_apple", "chikoo", "turmeric", "chilli", "ginger", "strawberry"):
+        assert crop_k in CROP_METADATA
+        f_resp = client.post(
+            "/api/v1/recommendation/fertilizer?lang=mr",
+            json={
+                "crop": CROP_METADATA[crop_k]["names"]["mr"],
+                "growth_stage": "vegetative",
+                "nitrogen": 90.0,
+                "phosphorus": 14.0,
+                "potassium": 150.0,
+                "soil_type": "Black Soil",
+            },
+        )
+        assert f_resp.status_code == 200
+        assert len(f_resp.json()["fertilizer_plan"]) >= 1
+
+    # 2) Orange & Fruit trilingual disease knowledge + Orange fruit HSV sanity guard
+    assert any("orange" in c.lower() for c in EXPANDED_CROPS)
+    canker = get_localized_disease_details("Orange___Citrus_canker", lang="mr")
+    assert canker["name_mr"] and len(canker["symptoms"]) >= 1 and len(canker["chemical_treatment"]) >= 1
+    healthy_orange = get_localized_disease_details("Orange___healthy", lang="hi")
+    assert healthy_orange["severity"] == "none"
+
+    orange_fruit = np.full((220, 220, 3), [35, 30, 28], dtype=np.uint8)
+    orange_fruit[40:180, 40:180] = [235, 130, 20]  # Ripe Nagpur Orange surface
+    sane, reason = disease_predictor._check_leaf_sanity(Image.fromarray(orange_fruit))
+    assert sane is True, f"Orange fruit rejected unexpectedly: {reason}"
+
+    # 3) Mandi fruit translations
+    from server.app.api.v1.weather_mandi import _localize_crop
+    assert _localize_crop("Orange", "mr") == "संत्रा"
+    assert _localize_crop("Mousambi(Sweet Lime)", "mr") == "मोसंबी"
+    assert _localize_crop("Guava", "hi") == "अमरूद"
+
+
+def test_orange_specialist_loaded_and_unsupported_plant_gate(monkeypatch):
+    import io
+    import numpy as np
+    from PIL import Image
+    from server.ml_engine.disease_detector.predictor import disease_predictor
+
+    # 1) Verify trained 4-class Orange Specialist model is loaded alongside the 66-class model
+    assert disease_predictor.orange_model is not None
+    assert set(disease_predictor.orange_classes) == {
+        "Orange___Black_spot",
+        "Orange___Citrus_canker",
+        "Orange___Haunglongbing_(Citrus_greening)",
+        "Orange___healthy",
+    }
+
+    # 2) Verify Closed-Scope Supported-Crop Gate rejects unsupported wild/ornamental plants with zero treatment advice
+    leaf_arr = np.full((240, 240, 3), [50, 45, 42], dtype=np.uint8)
+    for y in range(40, 200):
+        for x in range(50, 190):
+            leaf_arr[y, x] = [38 + ((x + y) % 15), 140 + ((x * 2) % 25), 42]
+    buf = io.BytesIO()
+    Image.fromarray(leaf_arr).save(buf, format="JPEG")
+    img_bytes = buf.getvalue()
+
+    monkeypatch.setattr(
+        disease_predictor,
+        "_gemini_vision_second_opinion",
+        lambda *a, **k: {"_unsupported_crop": True, "_detected_plant": "Neem"},
+    )
+    for lang_code in ("en", "mr", "hi"):
+        res = disease_predictor.predict_image(img_bytes, crop_hint="Mango", lang=lang_code)
+        assert res["status"] == "rejected"
+        assert res["is_uncertain"] is True
+        assert res["organic_treatment"] == []
+        assert res["chemical_treatment"] == []
+        assert "Neem" in res["message"]
+
+
+def test_met_no_ecmwf_fallback_parses_real_payload(monkeypatch):
+    import json
+    from server.app.api.v1 import weather_mandi as wm
+
+    sample_met_no = {
+        "properties": {
+            "timeseries": [
+                {
+                    "time": "2026-12-11T05:00:00Z",
+                    "data": {
+                        "instant": {
+                            "details": {
+                                "air_temperature": 27.4,
+                                "relative_humidity": 52.0,
+                                "wind_speed": 2.1,
+                                "air_pressure_at_sea_level": 1013.8,
+                                "cloud_area_fraction": 12.0,
+                            }
+                        },
+                        "next_1_hours": {
+                            "summary": {"symbol_code": "clearsky_day"},
+                            "details": {"precipitation_amount": 0.0},
+                        },
+                    },
+                },
+                {
+                    "time": "2026-12-11T08:00:00Z",
+                    "data": {
+                        "instant": {
+                            "details": {
+                                "air_temperature": 31.2,
+                                "relative_humidity": 40.0,
+                                "wind_speed": 2.5,
+                            }
+                        },
+                        "next_1_hours": {
+                            "summary": {"symbol_code": "partlycloudy_day"},
+                            "details": {"precipitation_amount": 0.0},
+                        },
+                    },
+                },
+            ]
+        }
+    }
+
+    class FakeResp:
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            return False
+        def read(self):
+            return json.dumps(sample_met_no).encode("utf-8")
+
+    wm._WEATHER_CACHE.clear()
+    from server.app.core import maharashtra_locations as ml
+    monkeypatch.setattr(ml, "geocode_maharashtra_place", lambda *a, **k: (21.33, 78.01, "Morshi"))
+    monkeypatch.setattr(wm, "_fetch_open_meteo_live", lambda *a, **k: None)
+    monkeypatch.setattr(wm, "_fetch_openweather_fallback", lambda *a, **k: None)
+    monkeypatch.setattr(wm.urllib.request, "urlopen", lambda *a, **k: FakeResp())
+
+    resp = client.get("/api/v1/weather-mandi/weather?district=Amravati&taluka=Morshi&lang=en&force_refresh=true")
+    assert resp.status_code == 200
+    d = resp.json()
+    assert d["is_live"] is True
+    assert "MET Norway" in d["data_source"]
+    assert d["current"]["temp"] == 27.4
+    assert d["current"]["pressure_hpa"] == 1013.8
+    assert len(d["forecast_7day"]) >= 1
+
+
+def test_mandi_dual_agmarknet_freshness_and_non_poisoned_cache(monkeypatch):
+    from server.app.api.v1 import weather_mandi as wm
+    from server.app.core.config import settings
+
+    wm._MANDI_CACHE.clear()
+    monkeypatch.setattr(settings, "DATA_GOV_API_KEY", "test-key")
+
+    # 1) Offline response must NOT poison _MANDI_CACHE
+    monkeypatch.setattr(wm, "_query_agmarknet_resource", lambda *a, **k: (False, []))
+    off_resp = client.get("/api/v1/weather-mandi/mandi?district=Wardha&lang=en")
+    assert off_resp.status_code == 200
+    assert off_resp.json()["is_live"] is False
+    assert "wardha:all:en" not in wm._MANDI_CACHE
+
+    # 2) Morning reset (9ef84268 empty) falls back cleanly to 35985678 Title_Case Agmarknet feed with trend computation
+    def fake_query(resource_id, aliases, api_key, limit=250, timeout=8.0, title_case_filters=False):
+        if resource_id == "9ef84268-d588-465a-a308-a864a43d0070":
+            return True, []
+        if resource_id == "35985678-0d79-46b4-9ed6-6f13308a1d24" and title_case_filters:
+            return True, [
+                {
+                    "Market": "APMC Wardha",
+                    "Commodity": "Cotton",
+                    "Variety": "H-4",
+                    "Arrival_Date": "10/12/2026",
+                    "Min_Price": "6800",
+                    "Max_Price": "7200",
+                    "Modal_Price": "7000",
+                },
+                {
+                    "Market": "APMC Wardha",
+                    "Commodity": "Cotton",
+                    "Variety": "H-4",
+                    "Arrival_Date": "11/12/2026",
+                    "Min_Price": "7100",
+                    "Max_Price": "7500",
+                    "Modal_Price": "7350",
+                },
+            ]
+        return True, []
+
+    monkeypatch.setattr(wm, "_query_agmarknet_resource", fake_query)
+    live_resp = client.get("/api/v1/weather-mandi/mandi?district=Wardha&lang=en&force_refresh=true")
+    assert live_resp.status_code == 200
+    ld = live_resp.json()
+    assert ld["is_live"] is True
+    assert ld["last_updated"] == "11/12/2026"
+    assert ld["commodities"][0]["modal_price"] == 7350
+    assert ld["commodities"][0]["prev_modal_price"] == 7000
+    assert ld["commodities"][0]["trend"] == "up"
+    assert ld["commodities"][0]["change_pct"] == 5.0
+    assert "wardha:all:en" in wm._MANDI_CACHE
+
+
+def test_orange_and_expanded_maharashtra_fruits_coverage():
+    import numpy as np
+    from PIL import Image
+    from server.ml_engine.crop_recommender.dataset import SUPPORTED_CROPS, CROP_METADATA
+    from server.ml_engine.disease_detector.labels import EXPANDED_CROPS, get_localized_disease_details
+    from server.ml_engine.disease_detector.predictor import disease_predictor
+
+    # 1) Crop Advisory & Fertilizer cover 39 Maharashtra crops & fruits including Orange, Mosambi, Guava, Custard Apple, Turmeric
+    assert len(SUPPORTED_CROPS) == 39
+    for crop_k in ("orange", "mosambi", "lemon", "guava", "custard_apple", "chikoo", "turmeric", "chilli", "ginger", "strawberry"):
+        assert crop_k in CROP_METADATA
+        f_resp = client.post(
+            "/api/v1/recommendation/fertilizer?lang=mr",
+            json={
+                "crop": CROP_METADATA[crop_k]["names"]["mr"],
+                "growth_stage": "vegetative",
+                "nitrogen": 90.0,
+                "phosphorus": 14.0,
+                "potassium": 150.0,
+                "soil_type": "Black Soil",
+            },
+        )
+        assert f_resp.status_code == 200
+        assert len(f_resp.json()["fertilizer_plan"]) >= 1
+
+    # 2) Orange & Fruit trilingual disease knowledge + Orange fruit HSV sanity guard
+    assert any("orange" in c.lower() for c in EXPANDED_CROPS)
+    canker = get_localized_disease_details("Orange___Citrus_canker", lang="mr")
+    assert canker["name_mr"] and len(canker["symptoms"]) >= 1 and len(canker["chemical_treatment"]) >= 1
+    healthy_orange = get_localized_disease_details("Orange___healthy", lang="hi")
+    assert healthy_orange["severity"] == "none"
+
+    orange_fruit = np.full((220, 220, 3), [35, 30, 28], dtype=np.uint8)
+    orange_fruit[40:180, 40:180] = [235, 130, 20]  # Ripe Nagpur Orange surface
+    sane, reason = disease_predictor._check_leaf_sanity(Image.fromarray(orange_fruit))
+    assert sane is True, f"Orange fruit rejected unexpectedly: {reason}"
+
+    # 3) Mandi fruit translations
+    from server.app.api.v1.weather_mandi import _localize_crop
+    assert _localize_crop("Orange", "mr") == "संत्रा"
+    assert _localize_crop("Mousambi(Sweet Lime)", "mr") == "मोसंबी"
+    assert _localize_crop("Guava", "hi") == "अमरूद"
+
+
+def test_orange_specialist_loaded_and_unsupported_plant_gate(monkeypatch):
+    import io
+    import numpy as np
+    from PIL import Image
+    from server.ml_engine.disease_detector.predictor import disease_predictor
+
+    # 1) Verify trained 4-class Orange Specialist model is loaded alongside the 66-class model
+    assert disease_predictor.orange_model is not None
+    assert set(disease_predictor.orange_classes) == {
+        "Orange___Black_spot",
+        "Orange___Citrus_canker",
+        "Orange___Haunglongbing_(Citrus_greening)",
+        "Orange___healthy",
+    }
+
+    # 2) Verify Closed-Scope Supported-Crop Gate rejects unsupported wild/ornamental plants with zero treatment advice
+    leaf_arr = np.full((240, 240, 3), [50, 45, 42], dtype=np.uint8)
+    for y in range(40, 200):
+        for x in range(50, 190):
+            leaf_arr[y, x] = [38 + ((x + y) % 15), 140 + ((x * 2) % 25), 42]
+    buf = io.BytesIO()
+    Image.fromarray(leaf_arr).save(buf, format="JPEG")
+    img_bytes = buf.getvalue()
+
+    monkeypatch.setattr(
+        disease_predictor,
+        "_gemini_vision_second_opinion",
+        lambda *a, **k: {"_unsupported_crop": True, "_detected_plant": "Neem"},
+    )
+    for lang_code in ("en", "mr", "hi"):
+        res = disease_predictor.predict_image(img_bytes, crop_hint="Mango", lang=lang_code)
+        assert res["status"] == "rejected"
+        assert res["is_uncertain"] is True
+        assert res["organic_treatment"] == []
+        assert res["chemical_treatment"] == []
+        assert "Neem" in res["message"]
+
+
+def test_mandi_variety_stream_seeks_tail_and_blocks_2010_rows(monkeypatch):
+    import json
+    import urllib.parse
+    from server.app.api.v1 import weather_mandi as wm
+
+    seen_urls = []
+
+    class _FakeResp:
+        status = 200
+
+        def __init__(self, payload: dict):
+            self._payload = payload
+
+        def read(self):
+            return json.dumps(self._payload).encode("utf-8")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_urlopen(req, timeout=5.0):
+        url = req.full_url
+        seen_urls.append(url)
+        qs = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+        offset = int(qs.get("offset", ["0"])[0])
+        limit = int(qs.get("limit", ["10"])[0])
+        if limit == 1:
+            return _FakeResp({"total": 19584, "records": []})
+        assert offset == 19584 - 350
+        return _FakeResp(
+            {
+                "total": 19584,
+                "records": [
+                    {
+                        "market": "APMC Amravati",
+                        "commodity": "Orange",
+                        "variety": "Other",
+                        "arrival_date": "31/12/2010",
+                        "min_price": "500",
+                        "max_price": "900",
+                        "modal_price": "700",
+                    },
+                    {
+                        "market": "APMC Amravati",
+                        "commodity": "Orange",
+                        "variety": "Nagpur",
+                        "arrival_date": "10/12/2026",
+                        "min_price": "2000",
+                        "max_price": "2500",
+                        "modal_price": "2300",
+                    },
+                ],
+            }
+        )
+
+    monkeypatch.setattr(wm.urllib.request, "urlopen", fake_urlopen)
+    ok, recs = wm._query_agmarknet_resource(
+        "35985678-0d79-46b4-9ed6-6f13308a1d24",
+        ["Amravati"],
+        "dummy-key",
+        limit=350,
+    )
+    assert ok is True
+    assert len(seen_urls) == 2
+    assert len(recs) == 1
+    assert recs[0]["arrival_date"] == "10/12/2026"
+
+
+def test_maharashtra_36_district_agro_zones_and_hybrid_soil_suitability():
+    from server.app.core.maharashtra_districts import list_all_districts
+    from server.ml_engine.crop_recommender.dataset import SUPPORTED_CROPS
+
+    all_dists = list_all_districts()
+    assert len(all_dists) == 36
+    supported_set = set(SUPPORTED_CROPS)
+    for d in all_dists:
+        assert d["agro_zone"]["mr"] and d["agro_zone"]["en"] and d["agro_zone"]["hi"]
+        assert d["dominant_soil"]["mr"] and d["dominant_soil"]["en"]
+        assert len(d["primary_crops"]) >= 4
+        assert set(d["primary_crops"]).issubset(supported_set)
+        assert set(d["secondary_crops"]).issubset(supported_set)
+
+    # 1) Amravati healthy soil -> Orange (Nagpur Santra) + Cotton/Soybean/Tur surface accurately in both Crop Advisory & Soil Health Card
+    amr_reco = client.post(
+        "/api/v1/recommendation/crop?lang=mr",
+        json={
+            "nitrogen": 72,
+            "phosphorus": 42,
+            "potassium": 65,
+            "temperature": 26.5,
+            "humidity": 58,
+            "ph": 7.0,
+            "rainfall": 109,
+            "district": "Amravati",
+        },
+    )
+    assert amr_reco.status_code == 200
+    amr_data = amr_reco.json()
+    amr_top_crops = [r["crop"] for r in amr_data["rankings"]]
+    assert "orange" in amr_top_crops[:3]
+    assert amr_data["agro_zone"] is not None
+    assert amr_data["rankings"][0]["match_reason"] is not None
+
+    amr_shc = client.post(
+        "/api/v1/soil-card/calculate?lang=en",
+        json={
+            "nitrogen_kg_ha": 240.0,
+            "phosphorus_kg_ha": 22.0,
+            "potassium_kg_ha": 210.0,
+            "ph": 7.1,
+            "district": "Amravati",
+        },
+    )
+    assert amr_shc.status_code == 200
+    shc_data = amr_shc.json()
+    assert shc_data["agro_zone"] is not None
+    assert any("Orange" in c for c in shc_data["suggested_crops"])
+
+    # 2) Soil Chemistry Safety Guard: extreme acidic soil (pH 4.1) in Amravati drops suitability score instead of forcing blind regional confidence
+    bad_soil = client.post(
+        "/api/v1/recommendation/crop?lang=en",
+        json={
+            "nitrogen": 15,
+            "phosphorus": 8,
+            "potassium": 15,
+            "temperature": 26.5,
+            "humidity": 58,
+            "ph": 4.1,
+            "rainfall": 109,
+            "district": "Amravati",
+        },
+    )
+    assert bad_soil.status_code == 200
+    assert bad_soil.json()["confidence"] < 0.50
+
+    # 3) Coastal Ratnagiri laterite/high-rain -> Mango/Rice/Coconut/Chikoo
+    rat_reco = client.post(
+        "/api/v1/recommendation/crop?lang=en",
+        json={
+            "nitrogen": 55,
+            "phosphorus": 38,
+            "potassium": 45,
+            "temperature": 28.0,
+            "humidity": 84,
+            "ph": 5.8,
+            "rainfall": 240,
+            "district": "Ratnagiri",
+        },
+    )
+    assert rat_reco.status_code == 200
+    rat_crops = [r["crop"] for r in rat_reco.json()["rankings"]]
+    assert any(c in rat_crops[:3] for c in ("mango", "rice", "coconut", "chikoo"))
+
+
+def test_v2_mandi_link_official_advisories_and_rate_limit(monkeypatch):
+    import os
+    import time
+    from types import SimpleNamespace
+    from server.app.api.v1 import weather_mandi as wm
+    from server.app.api.v1 import auth as auth_mod
+    from server.app.core.database import SessionLocal
+    from server.app.models.user import User
+    from server.app.core.security import create_access_token
+
+    # 1) Crop Advisory attaches real District Mandi modal rate from cache without fabricating
+    wm._MANDI_CACHE["amravati:all:en"] = {
+        "timestamp": time.time(),
+        "data": SimpleNamespace(
+            commodities=[
+                SimpleNamespace(
+                    raw_crop="Orange",
+                    crop="Orange",
+                    modal_price=2650,
+                    min_price=2200,
+                    max_price=3000,
+                    market="APMC Amravati",
+                    arrival_date="10/12/2026",
+                    trend="up",
+                    change_pct=4.5,
+                    unit="₹ / Quintal",
+                )
+            ]
+        ),
+    }
+    try:
+        reco = client.post(
+            "/api/v1/recommendation/crop?lang=en",
+            json={
+                "nitrogen": 72,
+                "phosphorus": 42,
+                "potassium": 65,
+                "temperature": 26.5,
+                "humidity": 58,
+                "ph": 7.0,
+                "rainfall": 109,
+                "district": "Amravati",
+            },
+        )
+        assert reco.status_code == 200
+        rdata = reco.json()
+        orange_rank = next((r for r in rdata["rankings"] if r["crop"] == "orange"), None)
+        assert orange_rank is not None
+        assert orange_rank["mandi_price"]["modal_price"] == 2650
+        assert orange_rank["mandi_price"]["market"] == "APMC Amravati"
+    finally:
+        wm._MANDI_CACHE.pop("amravati:all:en", None)
+
+    # 2) Official Advisories DB CRUD + strict role guard (403 for farmers, 201 for officer)
+    db = SessionLocal()
+    try:
+        farmer = db.query(User).filter(User.phone == "9898989801").first()
+        if not farmer:
+            farmer = User(phone="9898989801", name="Test Farmer", hashed_password="x", role="farmer", district="Amravati")
+            db.add(farmer)
+        officer = db.query(User).filter(User.phone == "9898989802").first()
+        if not officer:
+            officer = User(phone="9898989802", name="Test Officer", hashed_password="x", role="officer", district="Amravati")
+            db.add(officer)
+        db.commit()
+        db.refresh(farmer)
+        db.refresh(officer)
+        farmer_tok = create_access_token({"sub": farmer.phone, "role": "farmer", "uid": farmer.id})
+        officer_tok = create_access_token({"sub": officer.phone, "role": "officer", "uid": officer.id})
+    finally:
+        db.close()
+
+    r_forbid = client.post(
+        "/api/v1/advisories",
+        headers={"Authorization": f"Bearer {farmer_tok}"},
+        json={"title": "Unauthorized Alert", "district": "Amravati"},
+    )
+    assert r_forbid.status_code == 403
+
+    r_create = client.post(
+        "/api/v1/advisories",
+        headers={"Authorization": f"Bearer {officer_tok}"},
+        json={"title": "Nagpur Santra Psylla Spray Alert", "district": "Amravati", "crop": "Orange", "content": "Inspect new flush"},
+    )
+    assert r_create.status_code == 201
+    adv_id = r_create.json()["id"]
+
+    r_list = client.get("/api/v1/advisories?district=Amravati")
+    assert r_list.status_code == 200
+    assert any(a["id"] == adv_id for a in r_list.json()["advisories"])
+
+    r_toggle = client.patch(f"/api/v1/advisories/{adv_id}/toggle", headers={"Authorization": f"Bearer {officer_tok}"})
+    assert r_toggle.status_code == 200
+    assert r_toggle.json()["is_active"] is False
+
+    # 3) Sliding-window Auth Rate Limiter triggers HTTP 429 on excessive attempts
+    monkeypatch.setenv("ENFORCE_RATE_LIMIT_IN_TESTS", "1")
+    auth_mod._AUTH_RATE_BUCKETS.clear()
+    try:
+        hit_429 = False
+        for _ in range(auth_mod.AUTH_RATE_LIMIT + 2):
+            lr = client.post("/api/v1/auth/login", json={"phone": "0000000000", "password": "wrong"})
+            if lr.status_code == 429:
+                hit_429 = True
+                break
+        assert hit_429 is True
+    finally:
+        auth_mod._AUTH_RATE_BUCKETS.clear()
+
+
+

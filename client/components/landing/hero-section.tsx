@@ -25,6 +25,7 @@ import {
 } from "lucide-react"
 import { useLanguage } from "@/lib/language-context"
 import { LOCALES } from "@/lib/i18n"
+import { apiClient } from "@/lib/api-client"
 
 const FloatingCard = ({ 
   children, 
@@ -99,29 +100,60 @@ export function HeroSection() {
     crops: number
     farmers: number | null
     scans: number | null
+    soilRecords: number | null
+    diseaseClasses: number
   }>({
     districts: 36,
-    crops: 30,
+    crops: 39,
     farmers: null,
     scans: null,
+    soilRecords: null,
+    diseaseClasses: 67,
   })
+  const [heroWeather, setHeroWeather] = useState<any>(null)
+  const [heroMandi, setHeroMandi] = useState<any>(null)
 
   useEffect(() => {
-    const base = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1"
-    fetch(`${base}/public/stats`)
-      .then(res => res.json())
+    let active = true
+    let sampleDistrict = "Nashik"
+    if (typeof window !== "undefined") {
+      try {
+        const u = JSON.parse(localStorage.getItem("krishimitra_user") || "{}")
+        if (u?.district) sampleDistrict = u.district
+      } catch {}
+    }
+
+    apiClient.getPublicStats()
       .then(data => {
-        if (data) {
+        if (active && data) {
           setLiveStats({
             districts: data.districts_covered ?? 36,
-            crops: data.supported_crops ?? 30,
+            crops: data.supported_crops ?? 39,
             farmers: data.farmers_count ?? null,
             scans: data.scans_count ?? null,
+            soilRecords: data.soil_records_count ?? null,
+            diseaseClasses: data.disease_classes ?? 67,
           })
         }
       })
       .catch(() => {})
-  }, [])
+
+    apiClient.getWeather(sampleDistrict, undefined, undefined, lang, false)
+      .then((w) => {
+        if (active && w) setHeroWeather(w)
+      })
+      .catch(() => {})
+
+    apiClient.getMandiPrices(sampleDistrict, lang, undefined, false)
+      .then((m) => {
+        if (active && m) setHeroMandi(m)
+      })
+      .catch(() => {})
+
+    return () => {
+      active = false
+    }
+  }, [lang])
 
   useEffect(() => {
     if (isInView) {
@@ -374,9 +406,15 @@ export function HeroSection() {
                   </div>
                 </div>
                 
-                {/* Mini Chart */}
+                {/* Mini Chart (Real 7-day forecast highs when live weather arrives) */}
                 <div className="flex items-end gap-1 h-16 mb-3">
-                  {[40, 65, 45, 80, 55, 90, 70].map((h, i) => (
+                  {(Array.isArray(heroWeather?.forecast_7day) && heroWeather.forecast_7day.length > 0
+                    ? heroWeather.forecast_7day.slice(0, 7).map((d: any) =>
+                        Math.max(25, Math.min(100, Math.round(((d.temp_max ?? 28) / 45) * 100)))
+                      )
+                    : [liveStats.districts, liveStats.crops, liveStats.diseaseClasses, Math.max(20, (liveStats.farmers ?? 10) * 5), Math.max(20, (liveStats.scans ?? 10) * 4), Math.max(20, (liveStats.soilRecords ?? 8) * 5), 85]
+                        .map((v) => Math.max(25, Math.min(100, Number(v) || 40)))
+                  ).map((h: number, i: number) => (
                     <motion.div
                       key={i}
                       className="flex-1 bg-gradient-to-t from-primary to-emerald-500 rounded-t-sm"
@@ -397,7 +435,7 @@ export function HeroSection() {
                     </div>
                   </div>
                   <div className="bg-emerald-500/10 rounded-lg p-2 text-center">
-                    <div className="text-base font-bold text-emerald-600">66</div>
+                    <div className="text-base font-bold text-emerald-600">{liveStats.diseaseClasses}</div>
                     <div className="text-[11px] text-muted-foreground">Disease Classes</div>
                   </div>
                 </div>
@@ -466,22 +504,30 @@ export function HeroSection() {
                   </div>
                   <div>
                     <div className="font-semibold text-card-foreground text-sm">{t("landing.weatherCardTitle")}</div>
-                    <div className="text-xs text-muted-foreground">{t("landing.weatherCardSubtitle")}</div>
+                    <div className="text-xs text-muted-foreground">
+                      {heroWeather?.district || t("landing.weatherCardSubtitle")}
+                    </div>
                   </div>
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <div className="text-sm font-bold text-foreground">Open-Meteo</div>
+                  <div className="text-xl font-bold text-foreground">
+                    {heroWeather?.current?.temp !== undefined
+                      ? `${Math.round(heroWeather.current.temp)}°C`
+                      : "Open-Meteo"}
+                  </div>
                   <div className="text-right">
                     <div className="flex items-center justify-end gap-1 text-xs text-muted-foreground">
-                      <Droplets className="w-3 h-3 text-blue-500" /> UV & ET₀
+                      <Droplets className="w-3 h-3 text-blue-500" />
+                      {heroWeather?.current?.humidity !== undefined ? `${heroWeather.current.humidity}% RH` : "UV & ET₀"}
                     </div>
                     <div className="flex items-center justify-end gap-1 text-xs text-muted-foreground">
-                      <Wind className="w-3 h-3 text-cyan-500" /> 7-Day Live
+                      <Wind className="w-3 h-3 text-cyan-500" />
+                      {heroWeather?.current?.wind_speed_kmh !== undefined ? `${heroWeather.current.wind_speed_kmh} km/h` : "7-Day Live"}
                     </div>
                   </div>
                 </div>
-                <Badge className="mt-3 bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 font-medium">
-                  {t("landing.weatherCardBadge")}
+                <Badge className="mt-3 bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 font-medium truncate max-w-full">
+                  {heroWeather?.current?.condition || t("landing.weatherCardBadge")}
                 </Badge>
               </GlassCard>
             </FloatingCard>
@@ -537,22 +583,43 @@ export function HeroSection() {
                   </div>
                   <div>
                     <div className="font-semibold text-card-foreground text-sm">{t("landing.mandiCardTitle")}</div>
-                    <div className="text-xs text-muted-foreground">{t("landing.mandiCardSubtitle")}</div>
+                    <div className="text-xs text-muted-foreground">
+                      {heroMandi?.district || t("landing.mandiCardSubtitle")}
+                    </div>
                   </div>
                 </div>
                 <div className="space-y-1.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-muted-foreground">Data Source</span>
-                    <span className="font-semibold text-green-600">Agmarknet API</span>
-                  </div>
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-muted-foreground">Coverage</span>
-                    <span className="font-semibold text-foreground">36 Districts</span>
-                  </div>
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-muted-foreground">Unit & Spread</span>
-                    <span className="font-semibold text-amber-600">₹ / Quintal</span>
-                  </div>
+                  {heroMandi?.commodities?.[0] ? (
+                    <>
+                      <div className="flex items-center justify-between text-xs gap-1">
+                        <span className="text-muted-foreground truncate">{heroMandi.commodities[0].crop}</span>
+                        <span className="font-semibold text-green-600 flex-shrink-0">₹{heroMandi.commodities[0].modal_price}/q</span>
+                      </div>
+                      <div className="flex items-center justify-between text-xs gap-1">
+                        <span className="text-muted-foreground">Date</span>
+                        <span className="font-semibold text-foreground">{heroMandi.last_updated}</span>
+                      </div>
+                      <div className="flex items-center justify-between text-xs gap-1">
+                        <span className="text-muted-foreground">Lots</span>
+                        <span className="font-semibold text-amber-600">{heroMandi.commodities.length} Live</span>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-muted-foreground">Data Source</span>
+                        <span className="font-semibold text-green-600">Agmarknet API</span>
+                      </div>
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-muted-foreground">Coverage</span>
+                        <span className="font-semibold text-foreground">{liveStats.districts} Districts</span>
+                      </div>
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-muted-foreground">Unit & Spread</span>
+                        <span className="font-semibold text-amber-600">₹ / Quintal</span>
+                      </div>
+                    </>
+                  )}
                 </div>
               </GlassCard>
             </FloatingCard>

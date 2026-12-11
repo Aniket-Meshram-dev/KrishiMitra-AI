@@ -20,6 +20,7 @@ const PAGES = [
   { name: "crop_advisory", path: "/dashboard/crop-recommendation", auth: "farmer" },
   { name: "soil_health", path: "/dashboard/soil-health", auth: "farmer" },
   { name: "weather", path: "/dashboard/weather", auth: "farmer" },
+  { name: "mandi", path: "/dashboard/mandi", auth: "farmer" },
   { name: "schemes", path: "/dashboard/schemes", auth: "farmer" },
   { name: "expert_consult", path: "/dashboard/expert-consult", auth: "farmer" },
   { name: "admin", path: "/admin", auth: "admin" },

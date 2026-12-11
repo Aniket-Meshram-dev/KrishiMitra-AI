@@ -61,8 +61,9 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="mr" className="bg-background" suppressHydrationWarning>
+    <html lang="mr" translate="no" data-scroll-behavior="smooth" className="bg-background notranslate" suppressHydrationWarning>
       <head>
+        <meta name="google" content="notranslate" />
         <script
           dangerouslySetInnerHTML={{
             __html: `

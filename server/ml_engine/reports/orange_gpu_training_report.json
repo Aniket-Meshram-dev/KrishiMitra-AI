@@ -1,0 +1,54 @@
+{
+  "architecture": "ConvNeXt-Tiny (convnext_tiny.fb_in22k_ft_in1k)",
+  "classes": [
+    "Orange___Black_spot",
+    "Orange___Citrus_canker",
+    "Orange___Haunglongbing_(Citrus_greening)",
+    "Orange___healthy"
+  ],
+  "train_samples": 3600,
+  "val_samples": 600,
+  "test_samples": 600,
+  "best_val_accuracy": 1.0,
+  "test_accuracy": 1.0,
+  "calibrated_temperature": 0.6845,
+  "per_class_metrics": {
+    "Orange___Black_spot": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 150.0
+    },
+    "Orange___Citrus_canker": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 150.0
+    },
+    "Orange___Haunglongbing_(Citrus_greening)": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 150.0
+    },
+    "Orange___healthy": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 150.0
+    },
+    "accuracy": 1.0,
+    "macro avg": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 600.0
+    },
+    "weighted avg": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 600.0
+    }
+  }
+}

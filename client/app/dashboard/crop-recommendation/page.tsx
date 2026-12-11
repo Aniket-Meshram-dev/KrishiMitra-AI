@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
 import { DashboardLayout } from "@/components/dashboard/dashboard-layout"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -64,6 +64,16 @@ export default function CropRecommendationPage() {
   const [soilType, setSoilType] = useState("Black Soil")
   const [fertLoading, setFertLoading] = useState(false)
   const [fertPlan, setFertPlan] = useState<any>(null)
+  const prevLangRef = useRef(lang)
+
+  useEffect(() => {
+    if (prevLangRef.current !== lang) {
+      prevLangRef.current = lang
+      if (result && !isLoading) {
+        handleRecommend()
+      }
+    }
+  }, [lang])
 
   useEffect(() => {
     apiClient.getDistricts().then((res) => {
@@ -73,18 +83,24 @@ export default function CropRecommendationPage() {
     }).catch(() => {})
 
     // Auto-sync user profile district first, then Soil Health Card prefill if present
+    let profileDist = "Nashik"
+    let hasPrefill = false
     if (typeof window !== "undefined") {
       const storedUser = localStorage.getItem("krishimitra_user")
       if (storedUser) {
         try {
           const u = JSON.parse(storedUser)
-          if (u?.district) setSelectedDistrict(u.district)
+          if (u?.district) {
+            profileDist = u.district
+            setSelectedDistrict(u.district)
+          }
         } catch {}
       }
       const saved = sessionStorage.getItem("krishimitra_soil_prefill")
       if (saved) {
         try {
           const parsed = JSON.parse(saved)
+          hasPrefill = true
           if (parsed.nitrogen !== undefined) setN(parsed.nitrogen)
           if (parsed.phosphorus !== undefined) setP(parsed.phosphorus)
           if (parsed.potassium !== undefined) setK(parsed.potassium)
@@ -103,6 +119,9 @@ export default function CropRecommendationPage() {
           setSoilSyncBanner(true)
           sessionStorage.removeItem("krishimitra_soil_prefill")
         } catch {}
+      }
+      if (!hasPrefill && profileDist) {
+        autoFillWeather(profileDist)
       }
     }
   }, [])
@@ -159,6 +178,7 @@ export default function CropRecommendationPage() {
           rainfall: Number(rainfall),
           season,
           irrigation,
+          district: selectedDistrict,
         },
         lang
       )
@@ -204,7 +224,13 @@ export default function CropRecommendationPage() {
         <div>
           <div className="flex flex-wrap items-center gap-2 mb-1">
             <Badge variant="outline" className="text-primary border-primary">
-              30 Crops · Random Forest ML + ICAR STCR Fertilizer
+              <span>
+                {lang === "mr"
+                  ? "३९ पिके व फळे · Random Forest ML + ICAR STCR खत सल्ला"
+                  : lang === "hi"
+                  ? "39 फसलें व फल · Random Forest ML + ICAR STCR उर्वरक सलाह"
+                  : "39 Crops & Fruits · Random Forest ML + ICAR STCR Fertilizer"}
+              </span>
             </Badge>
           </div>
           <h1 className="text-2xl lg:text-3xl font-bold text-foreground">{t("cropReco.title")}</h1>
@@ -403,15 +429,26 @@ export default function CropRecommendationPage() {
                 <CardHeader>
                   <div className="flex items-center justify-between">
                     <div>
-                      <div className="flex items-center gap-2 mb-1">
+                      <div className="flex flex-wrap items-center gap-2 mb-1">
                         <Badge variant="secondary" className="text-xs">#1 Best Match</Badge>
                         {result.season && <Badge variant="outline" className="text-xs">{result.season}</Badge>}
                         {result.duration && <Badge variant="outline" className="text-xs">{result.duration}</Badge>}
+                        {result.agro_zone && (
+                          <Badge variant="outline" className="text-xs bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300">
+                            <MapPin className="w-3 h-3 mr-1" />
+                            {result.agro_zone}
+                          </Badge>
+                        )}
                       </div>
                       <CardTitle className="text-2xl text-primary flex items-center gap-2">
                         <Sprout className="w-6 h-6" />
                         {result.display_name || result.top_crop}
                       </CardTitle>
+                      {result.top_mandi_rate && (
+                        <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 mt-1">
+                          APMC {result.top_mandi_rate.market}: ₹{result.top_mandi_rate.modal_price}/q ({result.top_mandi_rate.arrival_date})
+                        </p>
+                      )}
                     </div>
                     <div className="text-right">
                       <span className="text-xs text-muted-foreground">{t("cropReco.confidence")}</span>
@@ -451,6 +488,16 @@ export default function CropRecommendationPage() {
                               #{idx + 1} {r.displayName || r.crop}
                             </span>
                             {r.season && <span className="text-[11px] text-muted-foreground ml-2">({r.season})</span>}
+                            {r.match_reason && (
+                              <p className="text-[10px] text-emerald-700 dark:text-emerald-400 truncate mt-0.5">
+                                {r.match_reason}
+                              </p>
+                            )}
+                            {r.mandi_price && (
+                              <p className="text-[10px] text-amber-700 dark:text-amber-400 font-medium truncate mt-0.5">
+                                {r.mandi_price.market}: ₹{r.mandi_price.modal_price}/q ({r.mandi_price.arrival_date})
+                              </p>
+                            )}
                           </div>
                           <div className="flex items-center gap-3 flex-shrink-0">
                             <span className="font-bold text-primary">{(r.probability * 100).toFixed(1)}%</span>

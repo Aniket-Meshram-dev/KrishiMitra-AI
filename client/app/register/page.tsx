@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
@@ -23,8 +23,6 @@ import {
   User, 
   Phone, 
   ArrowRight, 
-  MapPin, 
-  Tractor, 
   Loader2, 
   AlertCircle,
   Languages
@@ -32,36 +30,43 @@ import {
 import { apiClient } from "@/lib/api-client"
 import { useLanguage } from "@/lib/language-context"
 import { Language } from "@/lib/i18n"
-
-const FALLBACK_DISTRICTS = [
-  "Nashik",
-  "Pune",
-  "Ahilyanagar (Ahmednagar)",
-  "Solapur",
-  "Satara",
-  "Sangli",
-  "Kolhapur",
-  "Chhatrapati Sambhajinagar",
-  "Jalgaon",
-  "Nagpur",
-  "Amravati",
-  "Latur"
-]
+import { MaharashtraLocationFields } from "@/components/location/maharashtra-location-fields"
 
 const MAHARASHTRA_CROPS = [
+  "Orange",
+  "Mosambi",
+  "Pomegranate",
+  "Banana",
+  "Mango",
+  "Grape",
+  "Guava",
+  "Papaya",
+  "Custard Apple",
+  "Chikoo",
+  "Watermelon",
+  "Muskmelon",
+  "Lemon",
+  "Strawberry",
+  "Coconut",
   "Cotton",
   "Soybean",
   "Onion",
+  "Tomato",
   "Sugarcane",
   "Wheat",
   "Rice",
   "Jowar",
   "Bajra",
+  "Chickpea",
+  "Pigeonpeas",
+  "Mungbean",
+  "Blackgram",
   "Groundnut",
-  "Tomato",
-  "Grape",
   "Maize",
-  "Potato"
+  "Potato",
+  "Turmeric",
+  "Chilli",
+  "Ginger",
 ]
 
 export default function RegisterPage() {
@@ -69,22 +74,16 @@ export default function RegisterPage() {
   const { t, language, setLanguage } = useLanguage()
   const [showPassword, setShowPassword] = useState(false)
   const [step, setStep] = useState(1)
-  const [apiDistricts, setApiDistricts] = useState<any[]>([])
 
-  useEffect(() => {
-    apiClient.getDistricts().then((res) => {
-      if (res?.districts?.length) setApiDistricts(res.districts)
-    }).catch(() => {})
-  }, [])
-
-  // Form states
+  // Form states (empty defaults so clear placeholders guide the farmer)
   const [name, setName] = useState("")
   const [phone, setPhone] = useState("")
   const [password, setPassword] = useState("")
   const [confirmPassword, setConfirmPassword] = useState("")
-  const [district, setDistrict] = useState("Nashik")
-  const [taluka, setTaluka] = useState("Niphad")
-  const [primaryCrop, setPrimaryCrop] = useState("Grape")
+  const [district, setDistrict] = useState("")
+  const [taluka, setTaluka] = useState("")
+  const [village, setVillage] = useState("")
+  const [primaryCrop, setPrimaryCrop] = useState("")
 
   const [isLoading, setIsLoading] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
@@ -117,9 +116,31 @@ export default function RegisterPage() {
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault()
     setErrorMsg(null)
-    setIsLoading(true)
 
+    if (!district.trim()) {
+      setErrorMsg(
+        language === "mr"
+          ? "कृपया तुमचा जिल्हा निवडा."
+          : language === "hi"
+          ? "कृपया अपना ज़िला चुनें।"
+          : "Please select your District."
+      )
+      return
+    }
+    if (!taluka.trim()) {
+      setErrorMsg(
+        language === "mr"
+          ? "कृपया तुमचा तालुका निवडा."
+          : language === "hi"
+          ? "कृपया अपनी तहसील / तालुका चुनें।"
+          : "Please select or enter your Taluka."
+      )
+      return
+    }
+
+    setIsLoading(true)
     const cleanPhone = phone.replace(/\s+/g, "").replace(/^(\+91)/, "")
+    const resolvedCrop = primaryCrop || "Cotton"
 
     try {
       const payload = {
@@ -127,16 +148,27 @@ export default function RegisterPage() {
         phone: cleanPhone,
         password: password,
         role: "farmer",
-        district: district,
-        taluka: taluka || "Taluka",
+        district: district.trim(),
+        taluka: taluka.trim(),
         preferred_language: language,
-        crops: [primaryCrop]
+        crops: [resolvedCrop]
       }
 
       const res = await apiClient.register(payload)
       if (res.access_token) {
         localStorage.setItem("krishimitra_token", res.access_token)
-        localStorage.setItem("krishimitra_user", JSON.stringify(res.user))
+        localStorage.setItem(
+          "krishimitra_user",
+          JSON.stringify({ ...res.user, village: village.trim() || undefined })
+        )
+        localStorage.setItem(
+          "krishimitra_weather_place",
+          JSON.stringify({
+            district: district.trim(),
+            taluka: taluka.trim(),
+            village: village.trim(),
+          })
+        )
         router.push("/dashboard")
       } else {
         router.push("/login")
@@ -319,46 +351,31 @@ export default function RegisterPage() {
 
               <div key="register-step-2" className={step === 2 ? "block" : "hidden"}>
                 <form onSubmit={handleRegister} className="space-y-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="district">{t("auth.districtLabel")}</Label>
-                    <Select value={district} onValueChange={setDistrict}>
-                      <SelectTrigger className="w-full">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {(apiDistricts.length > 0
-                          ? apiDistricts
-                          : FALLBACK_DISTRICTS.map((d) => ({ key: d, name: d, mr: d, hi: d, en: d }))
-                        ).map((d: any) => (
-                          <SelectItem key={d.key} value={d.name}>
-                            <span>{language === "mr" ? d.mr : language === "hi" ? d.hi : d.en}</span>
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="taluka">{t("auth.talukaLabel")}</Label>
-                    <div className="relative">
-                      <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                      <Input 
-                        id="taluka" 
-                        type="text" 
-                        placeholder={t("auth.talukaPlaceholder")}
-                        className="pl-10"
-                        value={taluka}
-                        onChange={(e) => setTaluka(e.target.value)}
-                        required
-                      />
-                    </div>
-                  </div>
+                  <MaharashtraLocationFields
+                    language={language}
+                    district={district}
+                    taluka={taluka}
+                    village={village}
+                    onDistrictChange={setDistrict}
+                    onTalukaChange={setTaluka}
+                    onVillageChange={setVillage}
+                    districtLabel={t("auth.districtLabel")}
+                    talukaLabel={t("auth.talukaLabel")}
+                  />
 
                   <div className="space-y-2">
                     <Label htmlFor="crop">{t("auth.primaryCropLabel")}</Label>
                     <Select value={primaryCrop} onValueChange={setPrimaryCrop}>
                       <SelectTrigger className="w-full">
-                        <SelectValue />
+                        <SelectValue
+                          placeholder={
+                            language === "mr"
+                              ? "मुख्य पीक निवडा (उदा. कापूस, सोयाबीन)"
+                              : language === "hi"
+                              ? "मुख्य फसल चुनें (उदा. कपास, सोयाबीन)"
+                              : "Select Primary Crop (e.g. Cotton, Soybean)"
+                          }
+                        />
                       </SelectTrigger>
                       <SelectContent>
                         {MAHARASHTRA_CROPS.map((c) => (

@@ -1,24 +1,34 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { AdminLayout } from "@/components/admin/admin-layout"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Shield, Cpu, Database, Save, CheckCircle2 } from "lucide-react"
+import { Shield, Cpu, Database, RefreshCw } from "lucide-react"
 import { useLanguage } from "@/lib/language-context"
+import { apiClient } from "@/lib/api-client"
 
 export default function AdminSettingsPage() {
-  const [threshold, setThreshold] = useState("0.90")
-  const [entropyCutoff, setEntropyCutoff] = useState("2.80")
-  const [saved, setSaved] = useState(false)
+  const [runtimeStats, setRuntimeStats] = useState<any>(null)
+  const [loading, setLoading] = useState(true)
 
-  const handleSave = (e: React.FormEvent) => {
-    e.preventDefault()
-    setSaved(true)
-    setTimeout(() => setSaved(false), 3000)
+  const loadRuntime = async () => {
+    setLoading(true)
+    try {
+      const s = await apiClient.getPublicStats()
+      setRuntimeStats(s)
+    } catch {
+      setRuntimeStats(null)
+    } finally {
+      setLoading(false)
+    }
   }
+
+  useEffect(() => {
+    loadRuntime()
+  }, [])
 
   const { language } = useLanguage()
 
@@ -46,47 +56,41 @@ export default function AdminSettingsPage() {
           </p>
         </div>
 
-        {saved && (
-          <div className="p-4 bg-emerald-500/10 border border-emerald-500/30 text-emerald-800 dark:text-emerald-300 rounded-xl flex items-center gap-2 text-sm font-medium">
-            <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-            Safety thresholds successfully saved and updated in active runtime cache!
-          </div>
-        )}
-
         <div className="space-y-6">
           <Card className="border-border">
             <CardHeader>
-              <CardTitle className="text-base flex items-center gap-2">
-                <Shield className="w-4 h-4 text-primary" /> AI Model Safety Guards
-              </CardTitle>
-              <CardDescription>Configure out-of-distribution rejection and confidence escalation thresholds</CardDescription>
+              <div className="flex items-center justify-between">
+                <div>
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <Shield className="w-4 h-4 text-primary" /> AI Model Safety Guards
+                  </CardTitle>
+                  <CardDescription>Live backend confidence & OOD safety parameters</CardDescription>
+                </div>
+                <Button variant="outline" size="sm" onClick={loadRuntime} disabled={loading}>
+                  <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${loading ? "animate-spin" : ""}`} />
+                  Refresh
+                </Button>
+              </div>
             </CardHeader>
             <CardContent>
-              <form onSubmit={handleSave} className="space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="text-xs font-semibold text-foreground mb-1 block">Disease Confidence Threshold (Escalation Cutoff)</label>
-                    <Input 
-                      value={threshold} 
-                      onChange={(e) => setThreshold(e.target.value)} 
-                      placeholder="0.90" 
-                    />
-                    <p className="text-[11px] text-muted-foreground mt-1">Predictions below this score (e.g. 90%) trigger uncertain state and route to KVK officers.</p>
-                  </div>
-                  <div>
-                    <label className="text-xs font-semibold text-foreground mb-1 block">Entropy Cutoff (OOD Non-Leaf Guard)</label>
-                    <Input 
-                      value={entropyCutoff} 
-                      onChange={(e) => setEntropyCutoff(e.target.value)} 
-                      placeholder="2.80" 
-                    />
-                    <p className="text-[11px] text-muted-foreground mt-1">Softmax entropy above 2.80 indicates flat uncertainty and triggers immediate rejection.</p>
-                  </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="text-xs font-semibold text-foreground mb-1 block">Disease Confidence Threshold (Escalation Cutoff)</label>
+                  <Input
+                    value={String(runtimeStats?.confidence_threshold ?? "0.90")}
+                    readOnly
+                  />
+                  <p className="text-[11px] text-muted-foreground mt-1">Predictions below this score trigger Gemini Vision second-opinion / officer escalation.</p>
                 </div>
-                <Button type="submit" className="gap-2">
-                  <Save className="w-4 h-4" /> Save Safety Parameters
-                </Button>
-              </form>
+                <div>
+                  <label className="text-xs font-semibold text-foreground mb-1 block">District & Agro-Zone Coverage</label>
+                  <Input
+                    value={`${runtimeStats?.districts_covered ?? 36} Maharashtra Districts`}
+                    readOnly
+                  />
+                  <p className="text-[11px] text-muted-foreground mt-1">Backed by 9 NARP Agro-Climatic Zones & Open-Meteo / Agmarknet feeds.</p>
+                </div>
+              </div>
             </CardContent>
           </Card>
 
@@ -95,31 +99,50 @@ export default function AdminSettingsPage() {
               <CardTitle className="text-base flex items-center gap-2">
                 <Cpu className="w-4 h-4 text-primary" /> Active Model Runtime Status
               </CardTitle>
-              <CardDescription>Live health and metadata for ML inference engines</CardDescription>
+              <CardDescription>Live health and metadata read directly from FastAPI runtime</CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
               <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-card">
                 <div>
-                  <h4 className="font-semibold text-sm text-foreground">Disease Classifier (MobileNetV3-Small)</h4>
-                  <p className="text-xs text-muted-foreground">best_disease_model.pth • 21 In-Scope Maharashtra Classes</p>
+                  <h4 className="font-semibold text-sm text-foreground">
+                    Disease Classifier ({runtimeStats?.disease_model_arch || "ConvNeXt-Tiny"})
+                  </h4>
+                  <p className="text-xs text-muted-foreground">
+                    best_disease_model.pth + Orange Specialist • {runtimeStats?.disease_classes ?? 67} Unique Disease Classes
+                  </p>
                 </div>
-                <Badge variant="default" className="bg-emerald-600 text-white text-xs">Loaded & Active</Badge>
+                <Badge
+                  variant={runtimeStats?.disease_model_status === "loaded" ? "default" : "secondary"}
+                  className={runtimeStats?.disease_model_status === "loaded" ? "bg-emerald-600 text-white text-xs" : "text-xs"}
+                >
+                  {runtimeStats?.disease_model_status || (loading ? "Checking..." : "Offline")}
+                </Badge>
               </div>
 
               <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-card">
                 <div>
-                  <h4 className="font-semibold text-sm text-foreground">Crop Recommendation (Random Forest)</h4>
-                  <p className="text-xs text-muted-foreground">crop_model.joblib • 12 Maharashtra Crops • 99.4% Held-out Accuracy</p>
+                  <h4 className="font-semibold text-sm text-foreground">Crop & Soil Advisory (Random Forest + NARP Agro-Zones)</h4>
+                  <p className="text-xs text-muted-foreground">
+                    crop_model.joblib • {runtimeStats?.supported_crops ?? 39} Maharashtra Crops & Fruits
+                  </p>
                 </div>
-                <Badge variant="default" className="bg-emerald-600 text-white text-xs">Loaded & Active</Badge>
+                <Badge variant="default" className="bg-emerald-600 text-white text-xs">
+                  {runtimeStats ? "Loaded & Active" : (loading ? "Checking..." : "Offline")}
+                </Badge>
               </div>
 
               <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-card">
                 <div>
-                  <h4 className="font-semibold text-sm text-foreground">Primary Database</h4>
-                  <p className="text-xs text-muted-foreground">PostgreSQL / Neon Serverless with SQLAlchemy Connection Pool</p>
+                  <h4 className="font-semibold text-sm text-foreground flex items-center gap-1.5">
+                    <Database className="w-3.5 h-3.5 text-primary" /> Primary Database
+                  </h4>
+                  <p className="text-xs text-muted-foreground">
+                    PostgreSQL / Neon Serverless • {runtimeStats?.farmers_count ?? 0} Farmers, {runtimeStats?.scans_count ?? 0} Scans
+                  </p>
                 </div>
-                <Badge variant="outline" className="text-xs">Connected</Badge>
+                <Badge variant="outline" className="text-xs">
+                  {runtimeStats?.database_status || (loading ? "Checking..." : "Unreachable")}
+                </Badge>
               </div>
             </CardContent>
           </Card>

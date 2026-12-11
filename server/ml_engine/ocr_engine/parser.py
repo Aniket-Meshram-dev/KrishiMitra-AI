@@ -250,6 +250,9 @@ class SoilCardParser:
         score, grade, breakdown = self._calculate_health_score(extracted, lang=lang)
         amendments = self._generate_amendments(extracted, lang=lang)
         suggested_crops, prefill = self._suggest_crops_dynamically(extracted, district=district, lang=lang)
+        _, meta = get_district_meta(district)
+        agro_zone = (meta.get("agro_zone") or {}).get(lang)
+        dominant_soil = (meta.get("dominant_soil") or {}).get(lang)
 
         msg = (
             "माती परीक्षण घटकांचे विश्लेषण यशस्वी."
@@ -276,6 +279,8 @@ class SoilCardParser:
             "micronutrient_status": micro_status,
             "recommended_amendments": amendments,
             "suggested_crops": suggested_crops,
+            "agro_zone": agro_zone,
+            "dominant_soil": dominant_soil,
             "crop_reco_prefill": prefill,
         }
 
@@ -620,9 +625,10 @@ class SoilCardParser:
             ph=ph,
             rainfall=seasonal_rain,
             lang=lang,
+            district=meta["name"],
         )
         suggestions: List[str] = []
-        for r in reco.get("rankings", [])[:4]:
+        for r in reco.get("rankings", [])[:5]:
             pct = round(r["probability"] * 100, 1)
             season = r.get("season") or ""
             suffix = f" ({season} · {pct}%)" if season else f" ({pct}%)"

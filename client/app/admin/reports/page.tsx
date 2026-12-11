@@ -78,9 +78,13 @@ export default function AdminReportsPage() {
                 </CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="text-3xl font-bold text-foreground">{stats?.total_scans ?? 0}</div>
+                <div className="text-3xl font-bold text-foreground">{stats?.scans_count ?? stats?.total_scans ?? 0}</div>
                 <p className="text-xs text-muted-foreground mt-1">
-                  {language === "mr" ? "महाराष्ट्र पिके (टोमॅटो, द्राक्ष, बटाटा, मका)" : language === "hi" ? "महाराष्ट्र फसलें (टमाटर, अंगूर, आलू, मक्का)" : "Maharashtra In-Scope Crops"}
+                  {language === "mr"
+                    ? `${stats?.supported_crops ?? 39} महाराष्ट्र पिके व फळे`
+                    : language === "hi"
+                    ? `${stats?.supported_crops ?? 39} महाराष्ट्र फसलें व फल`
+                    : `${stats?.supported_crops ?? 39} Maharashtra In-Scope Crops & Fruits`}
                 </p>
               </CardContent>
             </Card>
@@ -92,7 +96,7 @@ export default function AdminReportsPage() {
                 </CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="text-3xl font-bold text-amber-600">{stats?.total_tickets ?? 0}</div>
+                <div className="text-3xl font-bold text-amber-600">{stats?.tickets_count ?? stats?.total_tickets ?? 0}</div>
                 <p className="text-xs text-muted-foreground mt-1">
                   {language === "mr" ? "कृषी अधिकाऱ्यांकडे थेट वर्ग केलेले" : language === "hi" ? "कृषि अधिकारियों को प्रेषित" : "Routed to Agricultural Officers"}
                 </p>
@@ -106,7 +110,7 @@ export default function AdminReportsPage() {
                 </CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="text-3xl font-bold text-emerald-600">{stats?.total_farmers ?? 0}</div>
+                <div className="text-3xl font-bold text-emerald-600">{stats?.farmers_count ?? stats?.total_farmers ?? 0}</div>
                 <p className="text-xs text-muted-foreground mt-1">
                   {language === "mr" ? "सत्यापित शेतकरी खाती" : language === "hi" ? "सत्यापित किसान खाते" : "Active verified user records"}
                 </p>
@@ -130,7 +134,7 @@ export default function AdminReportsPage() {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            {stats?.total_scans === 0 ? (
+            {(stats?.scans_count ?? stats?.total_scans ?? 0) === 0 ? (
               <EmptyState
                 icon={BarChart3}
                 title={language === "mr" ? "अद्याप रोग स्कॅन नोंदवलेले नाहीत" : language === "hi" ? "अभी कोई रोग स्कैन दर्ज नहीं है" : "No disease scans recorded in database"}
@@ -143,10 +147,10 @@ export default function AdminReportsPage() {
             ) : (
               <div className="p-4 text-sm text-muted-foreground text-center">
                 {language === "mr" 
-                  ? `${stats?.total_scans || 0} प्रत्यक्ष तपासण्या यशस्वीरीत्या नोंदवल्या आहेत.`
+                  ? `${stats?.scans_count ?? stats?.total_scans ?? 0} प्रत्यक्ष तपासण्या यशस्वीरीत्या नोंदवल्या आहेत.`
                   : language === "hi"
-                  ? `${stats?.total_scans || 0} वास्तविक जांच सफलतापूर्वक दर्ज की गई हैं।`
-                  : `${stats?.total_scans || 0} verified field scans logged in live database.`}
+                  ? `${stats?.scans_count ?? stats?.total_scans ?? 0} वास्तविक जांच सफलतापूर्वक दर्ज की गई हैं।`
+                  : `${stats?.scans_count ?? stats?.total_scans ?? 0} verified field scans logged in live database.`}
               </div>
             )}
           </CardContent>

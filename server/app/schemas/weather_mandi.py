@@ -48,6 +48,10 @@ class AgroWeatherAlerts(BaseModel):
 
 class WeatherResponse(BaseModel):
     district: str
+    canonical_district: Optional[str] = None
+    detected_taluka: Optional[str] = None
+    detected_village: Optional[str] = None
+    location_label: Optional[str] = None
     latitude: Optional[float] = None
     longitude: Optional[float] = None
     current: Optional[WeatherCurrent] = None

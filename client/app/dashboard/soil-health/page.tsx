@@ -44,6 +44,7 @@ export default function SoilHealthPage() {
   const [result, setResult] = useState<any>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const prevLangRef = useRef(language)
 
   // Manual entry states (Macronutrients + Micronutrients)
   const [showManualForm, setShowManualForm] = useState(false)
@@ -57,6 +58,24 @@ export default function SoilHealthPage() {
   const [manualZn, setManualZn] = useState("")
   const [manualFe, setManualFe] = useState("")
   const [manualB, setManualB] = useState("")
+
+  useEffect(() => {
+    if (prevLangRef.current !== language) {
+      prevLangRef.current = language
+      if (result) {
+        const hasManual =
+          !isNaN(parseFloat(manualN)) &&
+          !isNaN(parseFloat(manualP)) &&
+          !isNaN(parseFloat(manualK)) &&
+          !isNaN(parseFloat(manualPh))
+        if (hasManual && !isCalculating) {
+          handleManualCalculate()
+        } else if (selectedFile && !isParsing) {
+          handleParse()
+        }
+      }
+    }
+  }, [language])
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -529,9 +548,18 @@ export default function SoilHealthPage() {
                 {/* Dynamic Suitable Crops + Sync Button */}
                 {result.suggested_crops?.length > 0 && (
                   <div className="space-y-3 pt-2 border-t border-border">
-                    <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
-                      {t("soil.suitableCropsTitle")}
-                    </h4>
+                    <div className="space-y-1">
+                      <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
+                        {t("soil.suitableCropsTitle")}
+                      </h4>
+                      {(result.agro_zone || result.dominant_soil) && (
+                        <p className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                          {result.agro_zone}
+                          {result.agro_zone && result.dominant_soil ? " · " : ""}
+                          {result.dominant_soil}
+                        </p>
+                      )}
+                    </div>
                     <div className="flex flex-wrap gap-1.5">
                       {result.suggested_crops.map((c: string, i: number) => (
                         <Badge key={i} variant="outline" className="text-xs font-normal">

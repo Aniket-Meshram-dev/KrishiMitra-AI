@@ -1,8 +1,49 @@
 import os
 import joblib
 import numpy as np
-from typing import Dict, Any, Optional
-from server.ml_engine.crop_recommender.dataset import CROP_METADATA
+from typing import Dict, Any, Optional, Tuple
+from server.ml_engine.crop_recommender.dataset import CROP_METADATA, MAHARASHTRA_EXTRA_PROFILES
+from server.app.core.maharashtra_districts import get_district_meta, resolve_district_key
+
+
+# Complete 39-Crop ICAR / PDKV / MPKV / NRC-Citrus / BSKKV Agronomic Suitability Bounds
+# Format: (N_idx, P_idx, K_idx, Temp_C, Humidity_%, pH, Seasonal_Rain_mm)
+BASE_CROP_BOUNDS: Dict[str, Tuple[Tuple[float, float], ...]] = {
+    "rice": ((60, 105), (35, 60), (35, 50), (20, 31), (75, 92), (5.0, 7.5), (145, 310)),
+    "maize": ((60, 105), (35, 65), (15, 35), (18, 32), (50, 78), (5.5, 7.6), (55, 125)),
+    "chickpea": ((20, 60), (50, 85), (65, 95), (15, 27), (20, 55), (5.8, 8.3), (35, 95)),
+    "kidneybeans": ((15, 45), (55, 80), (15, 35), (16, 27), (25, 60), (5.5, 7.2), (60, 150)),
+    "pigeonpeas": ((15, 55), (40, 80), (15, 45), (20, 35), (35, 75), (5.6, 8.0), (65, 175)),
+    "mothbeans": ((10, 45), (30, 60), (15, 35), (24, 36), (35, 68), (5.0, 8.3), (25, 75)),
+    "mungbean": ((15, 50), (35, 65), (15, 40), (24, 35), (60, 88), (6.0, 7.8), (35, 85)),
+    "blackgram": ((20, 60), (45, 80), (15, 40), (24, 35), (55, 82), (6.0, 7.8), (50, 100)),
+    "lentil": ((15, 45), (50, 80), (15, 35), (16, 28), (45, 75), (5.8, 7.8), (35, 75)),
+    "pomegranate": ((20, 75), (20, 55), (35, 75), (19, 34), (40, 80), (5.8, 8.0), (45, 115)),
+    "banana": ((75, 130), (50, 95), (45, 85), (23, 35), (65, 88), (5.8, 7.8), (75, 150)),
+    "mango": ((20, 75), (20, 55), (25, 70), (23, 35), (50, 86), (5.2, 7.6), (80, 260)),
+    "grapes": ((20, 75), (90, 150), (140, 210), (16, 33), (55, 86), (5.8, 7.5), (45, 105)),
+    "watermelon": ((75, 120), (15, 45), (40, 70), (23, 34), (60, 88), (6.0, 7.5), (30, 75)),
+    "muskmelon": ((75, 120), (15, 45), (40, 70), (25, 36), (60, 90), (6.0, 7.5), (20, 50)),
+    "apple": ((15, 45), (110, 150), (175, 210), (8, 21), (75, 95), (5.5, 6.8), (95, 140)),
+    "orange": ((20, 100), (20, 75), (25, 120), (16, 35), (42, 85), (6.0, 7.8), (65, 145)),
+    "papaya": ((35, 85), (40, 75), (40, 75), (23, 36), (62, 92), (6.0, 7.6), (65, 190)),
+    "coconut": ((20, 65), (15, 45), (30, 75), (24, 33), (78, 96), (5.2, 7.4), (140, 310)),
+    "cotton": ((65, 140), (30, 65), (20, 65), (21, 36), (42, 82), (6.0, 8.2), (60, 125)),
+    "jute": ((60, 100), (35, 60), (35, 50), (22, 31), (70, 92), (6.0, 7.5), (140, 220)),
+    "coffee": ((80, 120), (15, 45), (25, 40), (19, 27), (55, 78), (5.5, 7.0), (120, 220)),
+}
+CROP_AGRONOMIC_BOUNDS: Dict[str, Tuple[Tuple[float, float], ...]] = {
+    **BASE_CROP_BOUNDS,
+    **MAHARASHTRA_EXTRA_PROFILES,
+}
+
+
+def _range_fit(val: float, low: float, high: float, softness: float) -> float:
+    """Returns 1.0 when val is inside [low, high], smoothly decaying outside."""
+    if low <= val <= high:
+        return 1.0
+    dist = (low - val) if val < low else (val - high)
+    return float(max(0.05, np.exp(-((dist / max(1e-3, softness)) ** 2))))
 
 
 def _get_crop_name(crop_key: str, lang: str) -> str:
@@ -39,13 +80,18 @@ class CropPredictor:
             self.model = None
 
     # Crops requiring assured irrigation (unsuitable for purely rainfed dryland)
-    HIGH_WATER_CROPS = {"sugarcane", "banana", "rice", "papaya", "jute", "watermelon", "muskmelon", "grapes", "coconut"}
+    HIGH_WATER_CROPS = {
+        "sugarcane", "banana", "rice", "papaya", "jute",
+        "watermelon", "muskmelon", "grapes", "coconut", "strawberry", "ginger",
+    }
 
     def _crop_matches_constraints(
         self, crop_name: str, season: Optional[str], irrigation: Optional[str], temp: float
     ) -> bool:
-        # Temperate exclusion: avoid recommending chill-hour apples in tropical Maharashtra heat (>22C)
+        # Temperate exclusion: avoid recommending chill-hour apples / cool strawberries in hot tropical plains
         if crop_name == "apple" and temp > 22.0 and (season or irrigation):
+            return False
+        if crop_name == "strawberry" and temp > 26.5 and (season or irrigation):
             return False
 
         if irrigation and irrigation.lower() == "rainfed" and crop_name in self.HIGH_WATER_CROPS:
@@ -61,6 +107,24 @@ class CropPredictor:
 
         return True
 
+    def _compute_soil_climate_fit(
+        self, crop_name: str, n: float, p: float, k: float, temp: float, humidity: float, ph: float, rainfall: float
+    ) -> float:
+        bounds = CROP_AGRONOMIC_BOUNDS.get(crop_name)
+        if not bounds:
+            return 0.45
+        (n_lo, n_hi), (p_lo, p_hi), (k_lo, k_hi), (t_lo, t_hi), (h_lo, h_hi), (ph_lo, ph_hi), (r_lo, r_hi) = bounds
+        ph_fit = _range_fit(ph, ph_lo, ph_hi, 0.9)
+        t_fit = _range_fit(temp, t_lo, t_hi, 5.5)
+        r_fit = _range_fit(rainfall, r_lo, r_hi, max(35.0, (r_hi - r_lo) * 0.7))
+        h_fit = _range_fit(humidity, h_lo, h_hi, 22.0)
+        n_fit = _range_fit(n, n_lo, n_hi, 40.0)
+        p_fit = _range_fit(p, p_lo, p_hi, 35.0)
+        k_fit = _range_fit(k, k_lo, k_hi, 50.0)
+        npk_avg = (n_fit + p_fit + k_fit) / 3.0
+        # Physical soil pH + Temp + Rain act as real agronomic gates (NPK can be balanced with fertilizer)
+        return float(ph_fit * t_fit * r_fit * (0.45 + 0.55 * (0.65 * npk_avg + 0.35 * h_fit)))
+
     def predict(
         self,
         n: float,
@@ -73,25 +137,31 @@ class CropPredictor:
         lang: str = "mr",
         season: Optional[str] = None,
         irrigation: Optional[str] = None,
+        district: Optional[str] = None,
     ) -> Dict[str, Any]:
         features = np.array([[n, p, k, temp, humidity, ph, rainfall]], dtype=np.float32)
+
+        dist_key = resolve_district_key(district) if district else None
+        dist_meta = get_district_meta(district)[1] if dist_key else None
+        primary_set = set(dist_meta.get("primary_crops", [])) if dist_meta else set()
+        secondary_set = set(dist_meta.get("secondary_crops", [])) if dist_meta else set()
+        dist_loc = dist_meta.get(lang, dist_meta["name"]) if dist_meta else None
+        agro_zone_loc = (dist_meta.get("agro_zone") or {}).get(lang) if dist_meta else None
+        dom_soil_loc = (dist_meta.get("dominant_soil") or {}).get(lang) if dist_meta else None
 
         if self.model is not None:
             raw_probs = np.array(self.model.predict_proba(features)[0], dtype=np.float64)
             classes = self.model.classes_
 
             # Apply seasonal & irrigation feasibility mask if farmer selected constraints
+            constraint_mask = np.ones(len(classes), dtype=np.float64)
             if (season and season.lower() not in ("", "all")) or (irrigation and irrigation.lower() not in ("", "all")):
-                mask = np.array(
+                constraint_mask = np.array(
                     [1.0 if self._crop_matches_constraints(str(c), season, irrigation, temp) else 0.0 for c in classes],
                     dtype=np.float64,
                 )
-                masked_probs = raw_probs * mask
-                if float(masked_probs.sum()) > 1e-6:
-                    probabilities = masked_probs / masked_probs.sum()
-                else:
-                    # Relax season while preserving rainfed safety if exact intersection was too strict
-                    fallback_mask = np.array(
+                if float((raw_probs * constraint_mask).sum()) <= 1e-6:
+                    constraint_mask = np.array(
                         [
                             1.0
                             if not (irrigation and irrigation.lower() == "rainfed" and str(c) in self.HIGH_WATER_CROPS)
@@ -100,15 +170,62 @@ class CropPredictor:
                         ],
                         dtype=np.float64,
                     )
-                    mp2 = raw_probs * fallback_mask
-                    probabilities = (mp2 / mp2.sum()) if float(mp2.sum()) > 1e-6 else raw_probs
+
+            regional_tiers: Dict[str, str] = {}
+            if dist_meta:
+                # 3-Layer Hybrid Agronomic Score:
+                # Trained ML + Verified Soil/Climate Physics Gate + Regional Agro-Climatic Fit
+                hybrid_scores = np.zeros(len(classes), dtype=np.float64)
+                for idx, c in enumerate(classes):
+                    cname = str(c)
+                    if constraint_mask[idx] <= 0.0:
+                        regional_tiers[cname] = "excluded"
+                        continue
+                    soil_fit = self._compute_soil_climate_fit(cname, n, p, k, temp, humidity, ph, rainfall)
+                    ml_boosted = float(min(1.0, raw_probs[idx] * 3.0))
+                    base_suit = 0.25 * ml_boosted + 0.75 * soil_fit
+                    if cname in primary_set:
+                        tier = "primary"
+                        # Genuine soil-safety gate: regional bonus only applies if soil/climate actually fits!
+                        factor = 1.18 if soil_fit >= 0.42 else 0.78
+                    elif cname in secondary_set:
+                        tier = "secondary"
+                        factor = 1.04 if soil_fit >= 0.42 else 0.75
+                    else:
+                        tier = "general"
+                        factor = 0.62
+                    regional_tiers[cname] = tier
+                    hybrid_scores[idx] = min(0.95, base_suit * factor)
+                probabilities = hybrid_scores
             else:
-                probabilities = raw_probs
+                masked_probs = raw_probs * constraint_mask
+                probabilities = (masked_probs / masked_probs.sum()) if float(masked_probs.sum()) > 1e-6 else raw_probs
 
             ranked_indices = np.argsort(probabilities)[::-1]
 
             top_crop = str(classes[ranked_indices[0]])
             top_prob = float(probabilities[ranked_indices[0]])
+
+            def _match_reason(crop_name: str, tier: Optional[str]) -> Optional[str]:
+                if not dist_loc or not tier:
+                    return None
+                if tier == "primary":
+                    if lang == "mr":
+                        return f"{dist_loc} मुख्य कृषी झोन + माती जुळणी"
+                    if lang == "hi":
+                        return f"{dist_loc} प्रमुख कृषि क्षेत्र + मिट्टी मिलान"
+                    return f"{dist_loc} Primary Agro-Zone + Soil Match"
+                if tier == "secondary":
+                    if lang == "mr":
+                        return f"{dist_loc} अनुकूल पीक + माती जुळणी"
+                    if lang == "hi":
+                        return f"{dist_loc} उपयुक्त फसल + मिट्टी मिलान"
+                    return f"{dist_loc} Adapted Crop + Soil Match"
+                if lang == "mr":
+                    return "माती व हवामान गुणोत्तर"
+                if lang == "hi":
+                    return "मिट्टी व जलवायु मिलान"
+                return "Soil & Climate Match"
 
             rankings = []
             for idx in ranked_indices[:5]:
@@ -116,6 +233,7 @@ class CropPredictor:
                 prob = float(probabilities[idx])
                 if prob <= 0.0:
                     continue
+                r_tier = regional_tiers.get(crop_name)
                 rankings.append({
                     "crop": crop_name,
                     "displayName": _get_crop_name(crop_name, lang),
@@ -124,6 +242,8 @@ class CropPredictor:
                     "duration": _get_crop_field(crop_name, "duration", lang, ""),
                     "ideal_soil": _get_crop_field(crop_name, "soil", lang, ""),
                     "major_districts": _get_crop_field(crop_name, "major_districts", lang, ""),
+                    "regional_tier": r_tier,
+                    "match_reason": _match_reason(crop_name, r_tier),
                 })
 
             top_disp = _get_crop_name(top_crop, lang)
@@ -137,20 +257,24 @@ class CropPredictor:
                 parts = [p_val for p_val in (season, irrigation) if p_val and p_val.lower() != "all"]
                 filter_tag = f" [{' / '.join(parts)}]"
 
+            zone_note_mr = f" ({dist_loc} · {agro_zone_loc})" if dist_loc and agro_zone_loc else ""
+            zone_note_hi = f" ({dist_loc} · {agro_zone_loc})" if dist_loc and agro_zone_loc else ""
+            zone_note_en = f" in {dist_loc} ({agro_zone_loc})" if dist_loc and agro_zone_loc else ""
+
             if lang == "hi":
                 advice = (
-                    f"आपकी मिट्टी (N:{n}, P:{p}, K:{k}, pH:{ph}) और मौसम (तापमान:{temp}°C, नमी:{humidity}%, वर्षा:{rainfall}mm){filter_tag} "
+                    f"आपकी मिट्टी (N:{n}, P:{p}, K:{k}, pH:{ph}) और मौसम (तापमान:{temp}°C, नमी:{humidity}%, वर्षा:{rainfall}mm){zone_note_hi}{filter_tag} "
                     f"के आधार पर '{top_disp}' ({crop_season}, अवधि: {duration}) की खेती सबसे उपयुक्त है। "
                     f"उपयुक्त मिट्टी: {ideal_soil}। प्रमुख जिले: {districts}।"
                 )
             elif lang == "en":
                 advice = (
-                    f"Based on your soil nutrients (N:{n}, P:{p}, K:{k}, pH:{ph}) and climate ({temp}°C, {humidity}% RH, {rainfall}mm rain){filter_tag}, "
+                    f"Based on your soil nutrients (N:{n}, P:{p}, K:{k}, pH:{ph}) and climate ({temp}°C, {humidity}% RH, {rainfall}mm rain){zone_note_en}{filter_tag}, "
                     f"{top_disp} ({crop_season}, {duration}) is best suited. Ideal soil: {ideal_soil}. Key districts: {districts}."
                 )
             else:
                 advice = (
-                    f"तुमच्या मातीतील घटक (N:{n}, P:{p}, K:{k}, pH:{ph}) आणि हवामानानुसार ({temp}°C, आर्द्रता:{humidity}%, पाऊस:{rainfall}mm){filter_tag} "
+                    f"तुमच्या मातीतील घटक (N:{n}, P:{p}, K:{k}, pH:{ph}) आणि हवामानानुसार ({temp}°C, आर्द्रता:{humidity}%, पाऊस:{rainfall}mm){zone_note_mr}{filter_tag} "
                     f"'{top_disp}' ({crop_season}, कालावधी: {duration}) पिकाची लागवड सर्वोत्तम आहे. "
                     f"योग्य जमीन: {ideal_soil}. प्रमुख जिल्हे: {districts}."
                 )
@@ -163,6 +287,9 @@ class CropPredictor:
                 "duration": duration,
                 "ideal_soil": ideal_soil,
                 "major_districts": districts,
+                "district": dist_loc,
+                "agro_zone": agro_zone_loc,
+                "dominant_soil": dom_soil_loc,
                 "rankings": rankings,
                 "agronomic_advice": advice,
             }

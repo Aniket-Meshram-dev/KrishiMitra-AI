@@ -8,53 +8,70 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { EmptyState } from "@/components/ui/empty-state"
-import { Bell, CloudRain, AlertTriangle, Send, CheckCircle2 } from "lucide-react"
+import { Bell, AlertTriangle, Send, CheckCircle2, RefreshCw } from "lucide-react"
+import { apiClient } from "@/lib/api-client"
 import { useLanguage } from "@/lib/language-context"
 
 export default function AdminAdvisoriesPage() {
   const { t, language } = useLanguage()
   const [advisories, setAdvisories] = useState<any[]>([])
+  const [loading, setLoading] = useState(true)
+  const [submitting, setSubmitting] = useState(false)
   const [title, setTitle] = useState("")
   const [district, setDistrict] = useState("Nashik")
   const [crop, setCrop] = useState("Tomato")
   const [content, setContent] = useState("")
   const [published, setPublished] = useState(false)
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
+
+  const loadAdvisories = async () => {
+    setLoading(true)
+    try {
+      const res = await apiClient.getAdvisories(undefined, true)
+      setAdvisories(res?.advisories || [])
+    } catch (e: any) {
+      setErrorMsg(e.message || "Failed to load advisories")
+    } finally {
+      setLoading(false)
+    }
+  }
 
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      const stored = localStorage.getItem("krishimitra_admin_advisories")
-      if (stored) {
-        try {
-          setAdvisories(JSON.parse(stored))
-        } catch {
-          setAdvisories([])
-        }
-      }
-    }
+    loadAdvisories()
   }, [])
 
-  const handlePublish = (e: React.FormEvent) => {
+  const handlePublish = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!title.trim()) return
-    const newAdv = {
-      id: Date.now(),
-      title: title.trim(),
-      district: district.trim(),
-      crop: crop.trim(),
-      content: content.trim(),
-      type: "Official Broadcast",
-      date: new Date().toLocaleDateString(language === "mr" ? "mr-IN" : "en-GB"),
-      active: true
+    setSubmitting(true)
+    setErrorMsg(null)
+    try {
+      const created = await apiClient.createAdvisory({
+        title: title.trim(),
+        district: district.trim() || "All Maharashtra",
+        crop: crop.trim() || "All Crops",
+        content: content.trim(),
+        advisory_type: "Official Broadcast",
+      })
+      setAdvisories((prev) => [created, ...prev])
+      setTitle("")
+      setContent("")
+      setPublished(true)
+      setTimeout(() => setPublished(false), 4000)
+    } catch (e: any) {
+      setErrorMsg(e.message || "Failed to publish advisory")
+    } finally {
+      setSubmitting(false)
     }
-    const updated = [newAdv, ...advisories]
-    setAdvisories(updated)
-    if (typeof window !== "undefined") {
-      localStorage.setItem("krishimitra_admin_advisories", JSON.stringify(updated))
+  }
+
+  const handleToggle = async (id: number) => {
+    try {
+      const updated = await apiClient.toggleAdvisory(id)
+      setAdvisories((prev) => prev.map((a) => (a.id === id ? updated : a)))
+    } catch (e: any) {
+      setErrorMsg(e.message || "Failed to update advisory")
     }
-    setTitle("")
-    setContent("")
-    setPublished(true)
-    setTimeout(() => setPublished(false), 4000)
   }
 
   return (
@@ -80,6 +97,12 @@ export default function AdminAdvisoriesPage() {
               : "Broadcast official weather, disease warning, and spray advisories to registered farmers."}
           </p>
         </div>
+
+        {errorMsg && (
+          <div className="p-4 bg-destructive/10 border border-destructive/30 text-destructive rounded-2xl text-sm">
+            {errorMsg}
+          </div>
+        )}
 
         {published && (
           <div className="p-4 bg-emerald-500/10 border border-emerald-500/30 text-emerald-800 dark:text-emerald-300 rounded-2xl flex items-center gap-2 text-sm font-medium">
@@ -143,7 +166,7 @@ export default function AdminAdvisoriesPage() {
                     className="rounded-xl"
                   />
                 </div>
-                <Button type="submit" className="w-full gap-2 min-h-[44px] rounded-xl">
+                <Button type="submit" disabled={submitting} className="w-full gap-2 min-h-[44px] rounded-xl">
                   <Send className="w-4 h-4" />
                   {language === "mr" ? "सल्ला प्रसारित करा" : language === "hi" ? "सलाह प्रसारित करें" : "Broadcast Advisory"}
                 </Button>
@@ -153,12 +176,19 @@ export default function AdminAdvisoriesPage() {
 
           <Card className="border-border/60 bg-card/80 backdrop-blur-sm rounded-2xl shadow-sm lg:col-span-2">
             <CardHeader>
-              <CardTitle className="text-base">
-                {language === "mr" ? "सक्रिय प्रसारित संदेश" : language === "hi" ? "सक्रिय प्रसारित संदेश" : "Active Broadcast Advisories"} ({advisories.length})
-              </CardTitle>
-              <CardDescription>
-                {language === "mr" ? "शेतकऱ्यांच्या मोबाईल डॅशबोर्डवर थेट दिसणारे संदेश" : language === "hi" ? "किसान डैशबोर्ड पर दिखाई देने वाले संदेश" : "Currently broadcasted to farmer dashboards"}
-              </CardDescription>
+              <div className="flex items-center justify-between">
+                <div>
+                  <CardTitle className="text-base">
+                    {language === "mr" ? "सक्रिय प्रसारित संदेश" : language === "hi" ? "सक्रिय प्रसारित संदेश" : "Broadcast Advisories"} ({advisories.filter((a) => a.is_active !== false).length})
+                  </CardTitle>
+                  <CardDescription>
+                    {language === "mr" ? "डेटाबेसमधून शेतकऱ्यांच्या डॅशबोर्डवर थेट दिसणारे संदेश" : language === "hi" ? "डेटाबेस से किसान डैशबोर्ड पर दिखाई देने वाले संदेश" : "Persisted in database & broadcasted to farmer dashboards"}
+                  </CardDescription>
+                </div>
+                <Button variant="outline" size="sm" onClick={loadAdvisories} disabled={loading}>
+                  <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+                </Button>
+              </div>
             </CardHeader>
             <CardContent className="space-y-3">
               {advisories.length === 0 ? (
@@ -173,16 +203,21 @@ export default function AdminAdvisoriesPage() {
                 />
               ) : (
                 advisories.map((a) => (
-                  <div key={a.id} className="p-4 rounded-xl border border-border/70 bg-card/50 hover:bg-muted/30 transition-all space-y-2">
+                  <div key={a.id} className={`p-4 rounded-xl border transition-all space-y-2 ${a.is_active === false ? "opacity-60 border-border/40 bg-muted/20" : "border-border/70 bg-card/50 hover:bg-muted/30"}`}>
                     <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <Badge variant="outline" className="border-amber-500 text-amber-600 gap-1 text-[10px]">
                           <AlertTriangle className="w-3 h-3" /> {a.type}
                         </Badge>
                         <Badge variant="secondary" className="text-[10px]">{a.district}</Badge>
                         <Badge variant="outline" className="text-[10px]">{a.crop}</Badge>
                       </div>
-                      <span className="text-xs text-muted-foreground">{a.date}</span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs text-muted-foreground">{a.date}</span>
+                        <Button size="sm" variant="ghost" className="h-6 text-[11px] px-2" onClick={() => handleToggle(a.id)}>
+                          {a.is_active === false ? "Activate" : "Archive"}
+                        </Button>
+                      </div>
                     </div>
                     <h4 className="font-semibold text-foreground text-sm">{a.title}</h4>
                     {a.content && <p className="text-xs text-muted-foreground leading-relaxed">{a.content}</p>}

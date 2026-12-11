@@ -1,19 +1,28 @@
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone, timedelta
 import math
+import os
+import threading
 import time
 import urllib.request
 import urllib.parse
 import json
-from datetime import datetime, timezone
 from typing import Optional, List, Dict, Tuple
 from fastapi import APIRouter, Query, Header, Depends
 from sqlalchemy.orm import Session
-from server.app.core.database import get_db
+from server.app.core.database import get_db, SessionLocal
 from server.app.core.config import settings
 from server.app.core.maharashtra_districts import (
     MAHARASHTRA_DISTRICTS,
     resolve_district_key,
     get_district_meta,
     list_all_districts,
+)
+from server.app.core.maharashtra_locations import (
+    list_talukas_for_district,
+    list_villages_for_taluka,
+    geocode_maharashtra_place,
+    reverse_geocode_maharashtra_gps,
 )
 from server.app.models.mandi import MandiPriceCache, MandiPriceHistory
 from server.app.schemas.weather_mandi import (
@@ -29,10 +38,13 @@ from server.app.schemas.weather_mandi import (
 
 router = APIRouter(prefix="/weather-mandi", tags=["Weather & Mandi Advisory"])
 
-# In-memory caches with 20-min (1200s) TTL
+# In-memory caches (short 3m TTL for live weather, 5m TTL for live mandi rates)
 _WEATHER_CACHE: Dict[str, Dict] = {}
 _MANDI_CACHE: Dict[str, Dict] = {}
-CACHE_TTL_SECONDS = 1200
+_GEOCODE_CACHE: Dict[str, Tuple[float, str]] = {}
+_TALUKA_GEO_CACHE: Dict[str, Tuple[float, float, str]] = {}
+WEATHER_CACHE_TTL_SECONDS = 180
+CACHE_TTL_SECONDS = 300
 
 
 def _resolve_lang(accept_language: Optional[str] = None, lang: Optional[str] = None) -> str:
@@ -83,7 +95,24 @@ CROP_NAMES: Dict[str, Dict[str, str]] = {
     "Brinjal": {"mr": "वांगी", "hi": "बैंगन", "en": "Brinjal"},
     "Bhindi(Ladies Finger)": {"mr": "भेंडी", "hi": "भिंडी", "en": "Okra (Bhindi)"},
     "Lemon": {"mr": "लिंबू", "hi": "नींबू", "en": "Lemon"},
+    "Lime": {"mr": "लिंबू", "hi": "नींबू", "en": "Lime"},
     "Mango": {"mr": "आंबा", "hi": "आम", "en": "Mango"},
+    "Mousambi(Sweet Lime)": {"mr": "मोसंबी", "hi": "मौसंबी", "en": "Mosambi (Sweet Lime)"},
+    "Sweet Lime": {"mr": "मोसंबी", "hi": "मौसंबी", "en": "Mosambi (Sweet Lime)"},
+    "Guava": {"mr": "पेरू", "hi": "अमरूद", "en": "Guava"},
+    "Papaya": {"mr": "पपई", "hi": "पपीता", "en": "Papaya"},
+    "Chikoos(Sapota)": {"mr": "चिकू", "hi": "चीकू", "en": "Chikoo (Sapota)"},
+    "Sapota": {"mr": "चिकू", "hi": "चीकू", "en": "Sapota (Chikoo)"},
+    "Custard Apple": {"mr": "सीताफळ", "hi": "शरीफा (सीताफल)", "en": "Custard Apple"},
+    "Water Melon": {"mr": "कलिंगड", "hi": "तरबूज", "en": "Watermelon"},
+    "Karbuja(Musk Melon)": {"mr": "खरबूज", "hi": "खरबूजा", "en": "Muskmelon"},
+    "Apple": {"mr": "सफरचंद", "hi": "सेब", "en": "Apple"},
+    "Strawberry": {"mr": "स्ट्रॉबेरी", "hi": "स्ट्रॉबेरी", "en": "Strawberry"},
+    "Red gram/Arhar/Tur(whole)": {"mr": "तूर", "hi": "अरहर (तूर)", "en": "Red Gram (Tur)"},
+    "Sesamum(Sesame,Gingelly,Til)": {"mr": "तीळ", "hi": "तिल", "en": "Sesamum (Til)"},
+    "Ginger(Dry)": {"mr": "सुंठ / आले", "hi": "सोंठ / अदरक", "en": "Dry Ginger"},
+    "Coriander(Leaves)": {"mr": "कोथिंबीर", "hi": "धनिया", "en": "Coriander"},
+    "Drumstick": {"mr": "शेवगा", "hi": "सहजन", "en": "Drumstick"},
 }
 
 DAY_NAMES = {
@@ -240,20 +269,26 @@ def _build_agro_alerts(
 
 
 def _fetch_open_meteo_live(
-    lat: float, lon: float, dist_loc: str, lang: str = "en"
+    lat: float,
+    lon: float,
+    dist_loc: str,
+    lang: str = "en",
+    canonical_district: Optional[str] = None,
+    location_label: Optional[str] = None,
 ) -> Optional[WeatherResponse]:
     url = (
         f"https://api.open-meteo.com/v1/forecast?"
         f"latitude={lat}&longitude={lon}&"
+        f"models=best_match&"
         f"current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,"
-        f"precipitation,weather_code,cloud_cover,surface_pressure,wind_speed_10m&"
-        f"hourly=temperature_2m,relative_humidity_2m,precipitation_probability,weather_code,wind_speed_10m&"
+        f"precipitation,weather_code,cloud_cover,pressure_msl,wind_speed_10m&"
+        f"hourly=temperature_2m,relative_humidity_2m,precipitation_probability,weather_code,wind_speed_10m,uv_index&"
         f"daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,"
         f"precipitation_probability_max,uv_index_max,wind_speed_10m_max,et0_fao_evapotranspiration&"
         f"forecast_days=7&timezone=Asia%2FKolkata"
     )
     req = urllib.request.Request(url, headers={"User-Agent": "KrishiMitra-AI/2.0"})
-    with urllib.request.urlopen(req, timeout=6.0) as resp:
+    with urllib.request.urlopen(req, timeout=4.5) as resp:
         data = json.loads(resp.read().decode("utf-8"))
 
     current = data.get("current", {})
@@ -266,7 +301,7 @@ def _fetch_open_meteo_live(
     wind = float(current.get("wind_speed_10m", 10.0))
     is_day = bool(current.get("is_day", 1))
     wmo_code = current.get("weather_code")
-    pressure = current.get("surface_pressure")
+    pressure = current.get("pressure_msl")
     precip_mm = float(current.get("precipitation", 0.0) or 0.0)
     cloud_cover = current.get("cloud_cover")
 
@@ -323,6 +358,7 @@ def _fetch_open_meteo_live(
     h_hum = hourly.get("relative_humidity_2m", [])
     h_wind = hourly.get("wind_speed_10m", [])
     h_codes = hourly.get("weather_code", [])
+    h_uv = hourly.get("uv_index", [])
     now_hour_idx = 0
     current_time_str = current.get("time", "")
     if current_time_str and current_time_str[:13] in [t[:13] for t in h_times]:
@@ -345,7 +381,12 @@ def _fetch_open_meteo_live(
             )
         )
 
-    today_uv = forecast_list[0].uv_index_max if forecast_list else None
+    current_hour_uv = (
+        round(float(h_uv[now_hour_idx]), 1)
+        if now_hour_idx < len(h_uv) and h_uv[now_hour_idx] is not None
+        else None
+    )
+    today_uv = current_hour_uv if current_hour_uv is not None else (forecast_list[0].uv_index_max if forecast_list else None)
     today_rain_prob = forecast_list[0].rain_prob if forecast_list else 0
     today_rain_mm = forecast_list[0].rain_mm or 0.0 if forecast_list else precip_mm
     today_et0 = float(et0_list[0]) if et0_list and et0_list[0] is not None else None
@@ -364,6 +405,8 @@ def _fetch_open_meteo_live(
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     return WeatherResponse(
         district=dist_loc,
+        canonical_district=canonical_district,
+        location_label=location_label or dist_loc,
         latitude=lat,
         longitude=lon,
         current=WeatherCurrent(
@@ -382,14 +425,182 @@ def _fetch_open_meteo_live(
         agro_alerts=alerts,
         forecast_7day=forecast_list,
         hourly_24h=hourly_items,
-        data_source="Live (Open-Meteo Weather API)",
+        data_source="Live (Open-Meteo ECMWF/Best-Match)",
+        last_updated=now_iso,
+        is_live=True,
+    )
+
+
+def _map_met_no_symbol(symbol_code: str) -> Tuple[str, str]:
+    sc = (symbol_code or "").lower()
+    is_night = "_night" in sc
+    if "thunder" in sc:
+        return "Thunderstorm", "cloud-lightning"
+    if "heavyrain" in sc:
+        return "Heavy Rain", "cloud-rain"
+    if "rainshowers" in sc:
+        return "Showers", "cloud-rain"
+    if "lightrain" in sc or "drizzle" in sc:
+        return "Light Rain", "cloud-drizzle"
+    if "rain" in sc or "sleet" in sc:
+        return "Rain", "cloud-rain"
+    if "fog" in sc:
+        return "Fog", "cloud-fog"
+    if "cloudy" == sc or "overcast" in sc:
+        return "Clouds", "cloud"
+    if "partlycloudy" in sc or "fair" in sc:
+        return "Partly Cloudy", ("cloud-moon" if is_night else "cloud-sun")
+    return ("Clear" if is_night else "Sunny"), ("moon" if is_night else "sun")
+
+
+def _fetch_met_no_live(
+    lat: float,
+    lon: float,
+    dist_loc: str,
+    lang: str = "en",
+    canonical_district: Optional[str] = None,
+    location_label: Optional[str] = None,
+) -> Optional[WeatherResponse]:
+    """Free zero-key secondary meteorological backup from MET Norway (ECMWF-backed)."""
+    url = f"https://api.met.no/weatherapi/locationforecast/2.0/compact?lat={round(lat, 4)}&lon={round(lon, 4)}"
+    req = urllib.request.Request(
+        url,
+        headers={"User-Agent": "KrishiMitra-AI/2.0 github.com/krishi-mitra-ai"},
+    )
+    with urllib.request.urlopen(req, timeout=4.5) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+
+    series = (data.get("properties") or {}).get("timeseries") or []
+    if not series:
+        return None
+
+    ist_offset = timedelta(hours=5, minutes=30)
+    first = series[0]
+    inst = (first.get("data") or {}).get("instant", {}).get("details", {})
+    n1 = (first.get("data") or {}).get("next_1_hours") or (first.get("data") or {}).get("next_6_hours") or {}
+    sym = (n1.get("summary") or {}).get("symbol_code", "clearsky_day")
+    cond_canon, icon = _map_met_no_symbol(sym)
+    cond_loc = CONDITION_NAMES.get(cond_canon, {}).get(lang, cond_canon)
+
+    temp = float(inst.get("air_temperature", 28.0))
+    humidity = int(round(float(inst.get("relative_humidity", 60))))
+    wind = round(float(inst.get("wind_speed", 2.5)) * 3.6, 1)
+    pressure = inst.get("air_pressure_at_sea_level")
+    cloud_cover = inst.get("cloud_area_fraction")
+    precip_1h = float((n1.get("details") or {}).get("precipitation_amount", 0.0) or 0.0)
+
+    daily_buckets: Dict[str, Dict] = {}
+    hourly_items: List[HourlyForecastItem] = []
+
+    for idx, entry in enumerate(series):
+        t_utc_raw = entry.get("time", "")
+        if not t_utc_raw:
+            continue
+        dt_ist = datetime.fromisoformat(t_utc_raw.replace("Z", "+00:00")).astimezone(timezone(ist_offset))
+        d_str = dt_ist.strftime("%Y-%m-%d")
+        d_inst = (entry.get("data") or {}).get("instant", {}).get("details", {})
+        nxt = (entry.get("data") or {}).get("next_1_hours") or (entry.get("data") or {}).get("next_6_hours") or {}
+        e_temp = float(d_inst.get("air_temperature", temp))
+        e_hum = int(round(float(d_inst.get("relative_humidity", humidity))))
+        e_wind = round(float(d_inst.get("wind_speed", 2.5)) * 3.6, 1)
+        e_precip = float((nxt.get("details") or {}).get("precipitation_amount", 0.0) or 0.0)
+        e_sym = (nxt.get("summary") or {}).get("symbol_code", sym)
+        e_cond, e_icon = _map_met_no_symbol(e_sym)
+        r_prob = min(95, max(10, int(round(e_precip * 30)))) if e_precip > 0.1 else (20 if "rain" in e_sym else 0)
+
+        if idx % 3 == 0 and len(hourly_items) < 8:
+            hourly_items.append(
+                HourlyForecastItem(
+                    time=dt_ist.strftime("%H:%M"),
+                    temp=round(e_temp, 1),
+                    rain_prob=r_prob,
+                    humidity=e_hum,
+                    wind_kmh=e_wind,
+                    icon=e_icon,
+                )
+            )
+
+        b = daily_buckets.setdefault(
+            d_str,
+            {"temps": [], "rain_mm": 0.0, "rain_prob": 0, "winds": [], "cond": e_cond, "icon": e_icon},
+        )
+        b["temps"].append(e_temp)
+        b["winds"].append(e_wind)
+        b["rain_mm"] += e_precip
+        if r_prob > b["rain_prob"]:
+            b["rain_prob"] = r_prob
+            b["cond"] = e_cond
+            b["icon"] = e_icon
+
+    forecast_list: List[DayForecast] = []
+    for idx, d_key in enumerate(sorted(daily_buckets.keys())[:7]):
+        b = daily_buckets[d_key]
+        base_label = (
+            "Today"
+            if idx == 0
+            else ("Tomorrow" if idx == 1 else datetime.strptime(d_key, "%Y-%m-%d").strftime("%a"))
+        )
+        forecast_list.append(
+            DayForecast(
+                day=DAY_NAMES.get(base_label, {}).get(lang, base_label),
+                date=d_key,
+                max_temp=round(max(b["temps"]), 1),
+                min_temp=round(min(b["temps"]), 1),
+                rain_prob=b["rain_prob"],
+                rain_mm=round(b["rain_mm"], 1),
+                wind_max_kmh=round(max(b["winds"]), 1) if b["winds"] else None,
+                condition=CONDITION_NAMES.get(b["cond"], {}).get(lang, b["cond"]),
+                icon=b["icon"],
+            )
+        )
+
+    today_rain_prob = forecast_list[0].rain_prob if forecast_list else 0
+    today_rain_mm = forecast_list[0].rain_mm or 0.0 if forecast_list else precip_1h
+    alerts = _build_agro_alerts(
+        max_rain_prob=today_rain_prob,
+        rain_mm=today_rain_mm,
+        wind=wind,
+        humidity=humidity,
+        temp=temp,
+        et0_mm=None,
+        dist_loc=dist_loc,
+        lang=lang,
+    )
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    return WeatherResponse(
+        district=dist_loc,
+        canonical_district=canonical_district,
+        location_label=location_label or dist_loc,
+        latitude=lat,
+        longitude=lon,
+        current=WeatherCurrent(
+            temp=round(temp, 1),
+            feels_like=round(temp, 1),
+            humidity=humidity,
+            wind_speed_kmh=wind,
+            condition=cond_loc,
+            icon=icon,
+            pressure_hpa=round(float(pressure), 1) if pressure is not None else None,
+            precipitation_mm=round(precip_1h, 1),
+            cloud_cover=int(round(float(cloud_cover))) if cloud_cover is not None else None,
+        ),
+        spray_advisory=alerts.spray_advisory,
+        agro_alerts=alerts,
+        forecast_7day=forecast_list,
+        hourly_24h=hourly_items,
+        data_source="Live (MET Norway ECMWF Forecast)",
         last_updated=now_iso,
         is_live=True,
     )
 
 
 def _fetch_openweather_fallback(
-    lat: float, lon: float, dist_loc: str, lang: str = "en"
+    lat: float,
+    lon: float,
+    dist_loc: str,
+    lang: str = "en",
+    canonical_district: Optional[str] = None,
+    location_label: Optional[str] = None,
 ) -> Optional[WeatherResponse]:
     api_key = settings.OPENWEATHER_API_KEY
     if not api_key:
@@ -476,6 +687,8 @@ def _fetch_openweather_fallback(
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     return WeatherResponse(
         district=dist_loc,
+        canonical_district=canonical_district,
+        location_label=location_label or dist_loc,
         latitude=lat,
         longitude=lon,
         current=WeatherCurrent(
@@ -518,6 +731,12 @@ def _parse_date_sortable(date_str: str) -> str:
         except ValueError:
             continue
     return date_str
+
+
+def _is_recent_mandi_date(date_str: str) -> bool:
+    """Rejects legacy pre-2025 Agmarknet archive rows (e.g., 2006/2010)."""
+    iso = _parse_date_sortable(date_str)
+    return len(iso) == 10 and iso[:4].isdigit() and iso >= "2025-01-01"
 
 
 def _compute_trend_from_rows(
@@ -587,10 +806,90 @@ def _series_from_history_rows(hist_rows: List[MandiPriceHistory], lang: str) -> 
                 modal_price=int(round(r.modal_price)),
                 max_price=int(round(r.max_price)) if r.max_price is not None else None,
             )
-            for r in rows[-60:]
+            for r in rows[-240:]
         ]
     except Exception:
         return []
+
+
+def _rec_val(r: Dict, *keys: str) -> str:
+    """Case-tolerant extractor for data.gov.in Agmarknet record fields."""
+    for k in keys:
+        v = r.get(k)
+        if v is not None and str(v).strip():
+            return str(v).strip()
+    return ""
+
+
+def _query_agmarknet_resource(
+    resource_id: str,
+    aliases: List[str],
+    api_key: str,
+    limit: int = 250,
+    timeout: float = 8.0,
+    title_case_filters: bool = False,
+) -> Tuple[bool, List[Dict]]:
+    """Queries data.gov.in Agmarknet resource across district spelling aliases in parallel."""
+    state_key = "filters[State]" if title_case_filters else "filters[state]"
+    dist_key = "filters[District]" if title_case_filters else "filters[district]"
+    # Resource 35985678-... ("Variety-wise Daily Market Prices Data") is sorted oldest-first
+    # (starting in 2006/2010 at offset=0). Seek to the tail (total - limit) for latest rows.
+    is_oldest_first_stream = resource_id == "35985678-0d79-46b4-9ed6-6f13308a1d24"
+
+    def _http_get_json(params: Dict) -> Optional[Dict]:
+        url = f"https://api.data.gov.in/resource/{resource_id}?{urllib.parse.urlencode(params)}"
+        req = urllib.request.Request(url, headers={"User-Agent": "KrishiMitra-AI/2.0"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            if resp.status == 200:
+                return json.loads(resp.read().decode("utf-8"))
+        return None
+
+    def _fetch_alias(alias: str) -> Tuple[bool, List[Dict]]:
+        base_params = {
+            "api-key": api_key,
+            "format": "json",
+            state_key: "Maharashtra",
+            dist_key: alias,
+        }
+        try:
+            offset = 0
+            if is_oldest_first_stream:
+                probe = _http_get_json({**base_params, "offset": 0, "limit": 1})
+                if probe is None:
+                    return False, []
+                total = int(probe.get("total") or 0)
+                if total <= 0:
+                    return True, []
+                offset = max(0, total - limit)
+
+            raw_payload = _http_get_json({**base_params, "offset": offset, "limit": limit})
+            if raw_payload is None:
+                return False, []
+            recs = raw_payload.get("records", []) or []
+            if is_oldest_first_stream and recs:
+                recs = [
+                    r
+                    for r in recs
+                    if _is_recent_mandi_date(_rec_val(r, "arrival_date", "Arrival_Date"))
+                ]
+            return True, recs
+        except Exception:
+            return False, []
+
+    any_connected = False
+    collected: List[Dict] = []
+    with ThreadPoolExecutor(max_workers=min(4, max(1, len(aliases)))) as pool:
+        futures = [pool.submit(_fetch_alias, a) for a in aliases]
+        for fut in futures:
+            try:
+                ok, recs = fut.result()
+                if ok:
+                    any_connected = True
+                if len(recs) > len(collected):
+                    collected = recs
+            except Exception:
+                pass
+    return any_connected, collected
 
 
 def _fetch_agmarknet_mandi(
@@ -619,11 +918,14 @@ def _fetch_agmarknet_mandi(
 
     def _load_district_history() -> List[MandiPriceHistory]:
         try:
-            return (
+            rows = (
                 db.query(MandiPriceHistory)
                 .filter(MandiPriceHistory.district == canonical_district)
+                .order_by(MandiPriceHistory.id.desc())
+                .limit(400)
                 .all()
             )
+            return [r for r in rows if _is_recent_mandi_date(r.arrival_date or "")]
         except Exception:
             return []
 
@@ -637,8 +939,17 @@ def _fetch_agmarknet_mandi(
                     .filter(MandiPriceCache.district.ilike(cand))
                     .first()
                 )
-                if cached_entry and cached_entry.commodities_json and cached_entry.record_count > 0:
+                if (
+                    cached_entry
+                    and cached_entry.commodities_json
+                    and cached_entry.record_count > 0
+                    and (
+                        not cached_entry.last_api_arrival_date
+                        or _is_recent_mandi_date(cached_entry.last_api_arrival_date)
+                    )
+                ):
                     break
+                cached_entry = None
             if not cached_entry or not cached_entry.commodities_json or cached_entry.record_count == 0:
                 return None
 
@@ -739,39 +1050,58 @@ def _fetch_agmarknet_mandi(
             instructions="Obtain a free API key at https://data.gov.in and set DATA_GOV_API_KEY in server/.env.",
         )
 
-    # Query Agmarknet across district aliases (handles renamed Maharashtra districts)
-    resource_id = "9ef84268-d588-465a-a308-a864a43d0070"
-    records = None
-    connection_succeeded = False
+    # Query Agmarknet in parallel across district aliases:
+    # 1) Primary live daily mandi arrivals (9ef84268-...)
+    # 2) Secondary variety-wise official Agmarknet daily stream (35985678-...) tail for multi-day history & morning fallback
+    primary_id = "9ef84268-d588-465a-a308-a864a43d0070"
+    archive_id = "35985678-0d79-46b4-9ed6-6f13308a1d24"
 
-    for alias in aliases:
-        params = {
-            "api-key": api_key,
-            "format": "json",
-            "offset": 0,
-            "limit": 200,
-            "filters[state]": "Maharashtra",
-            "filters[district]": alias,
-        }
-        url = f"https://api.data.gov.in/resource/{resource_id}?{urllib.parse.urlencode(params)}"
-        for attempt in range(2):
-            try:
-                req = urllib.request.Request(url, headers={"User-Agent": "KrishiMitra-AI/2.0"})
-                with urllib.request.urlopen(req, timeout=8.0) as resp:
-                    if resp.status == 200:
-                        connection_succeeded = True
-                        raw_payload = json.loads(resp.read().decode("utf-8"))
-                        fetched = raw_payload.get("records", [])
-                        if fetched:
-                            records = fetched
-                            break
-            except Exception:
-                if attempt == 0:
-                    time.sleep(0.3)
-        if records:
-            break
+    hist_rows = _load_district_history()
 
-    if not connection_succeeded and records is None:
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        fut_primary = pool.submit(
+            _query_agmarknet_resource,
+            primary_id,
+            aliases,
+            api_key,
+            250,
+            4.5,
+            False,
+        )
+        fut_archive = pool.submit(
+            _query_agmarknet_resource,
+            archive_id,
+            aliases,
+            api_key,
+            350,
+            5.5,
+            False,
+        )
+        try:
+            connection_succeeded, records = fut_primary.result()
+        except Exception:
+            connection_succeeded, records = False, []
+        try:
+            archive_connected, archive_records = fut_archive.result()
+        except Exception:
+            archive_connected, archive_records = False, []
+
+    if not records and not archive_records:
+        ok_tc, recs_tc = _query_agmarknet_resource(
+            archive_id, aliases, api_key, limit=350, timeout=5.0, title_case_filters=True
+        )
+        archive_connected = archive_connected or ok_tc
+        archive_records = recs_tc
+
+    used_archive_as_live = False
+    if not records and archive_records:
+        records = archive_records
+        connection_succeeded = connection_succeeded or archive_connected
+        used_archive_as_live = True
+    else:
+        connection_succeeded = connection_succeeded or archive_connected
+
+    if not connection_succeeded and not records:
         cached_resp = _get_cached_mandi_response()
         if cached_resp:
             return cached_resp
@@ -780,7 +1110,7 @@ def _fetch_agmarknet_mandi(
             market=market_name,
             last_updated="Unavailable",
             commodities=[],
-            history_series=_series_from_history_rows(_load_district_history(), lang),
+            history_series=_series_from_history_rows(hist_rows, lang),
             data_source="data.gov.in (Agmarknet Live API)",
             is_live=False,
             message=(
@@ -809,7 +1139,7 @@ def _fetch_agmarknet_mandi(
             market=market_name,
             last_updated="No records today",
             commodities=[],
-            history_series=_series_from_history_rows(_load_district_history(), lang),
+            history_series=_series_from_history_rows(hist_rows, lang),
             data_source="data.gov.in (Agmarknet Live API)",
             is_live=True,
             message=msg_map.get(lang, msg_map["en"]),
@@ -819,25 +1149,73 @@ def _fetch_agmarknet_mandi(
     raw_to_cache: List[Dict] = []
     latest_date = ""
 
-    # Single bulk SQL query for this district's history instead of N+1 round-trips
-    hist_rows = _load_district_history()
+    now_utc = datetime.now(timezone.utc)
     hist_by_exact, hist_by_key, hist_by_crop = _build_history_indices(hist_rows)
+    staged_hist_rows: List[Dict] = []
+
+    # Stage multi-day historical auctions in-memory from Agmarknet variety-wise dataset before trend calculation
+    for ar in archive_records:
+        a_crop = _rec_val(ar, "commodity", "Commodity")
+        a_mkt = _rec_val(ar, "market", "Market") or canonical_district
+        a_var = _rec_val(ar, "variety", "Variety") or "Standard"
+        a_date = _rec_val(ar, "arrival_date", "Arrival_Date")
+        if a_date and not _is_recent_mandi_date(a_date):
+            continue
+        try:
+            a_modal = int(float(_rec_val(ar, "modal_price", "Modal_Price") or 0))
+            a_min = int(float(_rec_val(ar, "min_price", "Min_Price") or 0)) or None
+            a_max = int(float(_rec_val(ar, "max_price", "Max_Price") or 0)) or None
+        except (ValueError, TypeError):
+            continue
+        if not a_crop or not a_date or a_modal <= 0:
+            continue
+        ek = (a_mkt, a_crop, a_var, a_date)
+        if ek not in hist_by_exact:
+            new_h = MandiPriceHistory(
+                district=canonical_district,
+                market=a_mkt,
+                commodity=a_crop,
+                variety=a_var,
+                arrival_date=a_date,
+                min_price=a_min,
+                max_price=a_max,
+                modal_price=a_modal,
+                fetched_at=now_utc,
+            )
+            hist_by_exact[ek] = new_h
+            hist_rows.append(new_h)
+            staged_hist_rows.append(
+                {
+                    "market": a_mkt,
+                    "commodity": a_crop,
+                    "variety": a_var,
+                    "arrival_date": a_date,
+                    "min_price": a_min,
+                    "max_price": a_max,
+                    "modal_price": a_modal,
+                }
+            )
+
+    if archive_records:
+        hist_by_exact, hist_by_key, hist_by_crop = _build_history_indices(hist_rows)
 
     # Sort descending by arrival_date so the freshest market records win on deduplication
     sorted_records = sorted(
         records,
-        key=lambda rec: _parse_date_sortable((rec.get("arrival_date") or "").strip()),
+        key=lambda rec: _parse_date_sortable(_rec_val(rec, "arrival_date", "Arrival_Date")),
         reverse=True,
     )
     seen_entries = set()
-    now_utc = datetime.now(timezone.utc)
 
     for r in sorted_records:
-        raw_crop = (r.get("commodity") or "Unknown").strip()
+        raw_crop = _rec_val(r, "commodity", "Commodity") or "Unknown"
         localized_crop = _localize_crop(raw_crop, lang)
-        variety = (r.get("variety") or "Standard").strip()
-        m_name = (r.get("market") or canonical_district).strip()
-        arr_date = (r.get("arrival_date") or "").strip()
+        variety = _rec_val(r, "variety", "Variety") or "Standard"
+        m_name = _rec_val(r, "market", "Market") or canonical_district
+        arr_date = _rec_val(r, "arrival_date", "Arrival_Date")
+
+        if arr_date and not _is_recent_mandi_date(arr_date):
+            continue
 
         dedupe_key = (m_name.lower(), raw_crop.lower(), variety.lower())
         if dedupe_key in seen_entries:
@@ -848,25 +1226,21 @@ def _fetch_agmarknet_mandi(
             latest_date = arr_date
 
         try:
-            modal = int(float(r.get("modal_price", 0)))
-            min_p = int(float(r.get("min_price", 0))) if r.get("min_price") else None
-            max_p = int(float(r.get("max_price", 0))) if r.get("max_price") else None
+            modal = int(float(_rec_val(r, "modal_price", "Modal_Price") or 0))
+            min_raw = _rec_val(r, "min_price", "Min_Price")
+            max_raw = _rec_val(r, "max_price", "Max_Price")
+            min_p = int(float(min_raw)) if min_raw else None
+            max_p = int(float(max_raw)) if max_raw else None
         except (ValueError, TypeError):
             continue
 
         if modal <= 0:
             continue
 
-        # In-memory staged upsert into MandiPriceHistory (single commit after loop)
         if arr_date:
             exact_key = (m_name, raw_crop, variety, arr_date)
             existing_hist = hist_by_exact.get(exact_key)
-            if existing_hist:
-                existing_hist.min_price = min_p
-                existing_hist.max_price = max_p
-                existing_hist.modal_price = modal
-                existing_hist.fetched_at = now_utc
-            else:
+            if not existing_hist:
                 new_hist = MandiPriceHistory(
                     district=canonical_district,
                     market=m_name,
@@ -878,9 +1252,19 @@ def _fetch_agmarknet_mandi(
                     modal_price=modal,
                     fetched_at=now_utc,
                 )
-                db.add(new_hist)
                 hist_by_exact[exact_key] = new_hist
                 hist_rows.append(new_hist)
+                staged_hist_rows.append(
+                    {
+                        "market": m_name,
+                        "commodity": raw_crop,
+                        "variety": variety,
+                        "arrival_date": arr_date,
+                        "min_price": min_p,
+                        "max_price": max_p,
+                        "modal_price": modal,
+                    }
+                )
 
         prev_modal, trend, change_pct = _compute_trend_from_rows(
             hist_by_key, hist_by_crop, m_name, raw_crop, variety, arr_date, modal
@@ -920,26 +1304,75 @@ def _fetch_agmarknet_mandi(
             }
         )
 
-    # Single bulk DB commit for both MandiPriceHistory and MandiPriceCache
-    if raw_to_cache:
+    def _persist_mandi_background(target_db: Session, close_db: bool = False) -> None:
         try:
+            existing_rows = (
+                target_db.query(
+                    MandiPriceHistory.market,
+                    MandiPriceHistory.commodity,
+                    MandiPriceHistory.variety,
+                    MandiPriceHistory.arrival_date,
+                )
+                .filter(MandiPriceHistory.district == canonical_district)
+                .order_by(MandiPriceHistory.id.desc())
+                .limit(600)
+                .all()
+            )
+            existing_keys = {(r[0], r[1], r[2], r[3]) for r in existing_rows}
+            for item in staged_hist_rows[:250]:
+                k = (item["market"], item["commodity"], item["variety"], item["arrival_date"])
+                if k not in existing_keys:
+                    existing_keys.add(k)
+                    target_db.add(
+                        MandiPriceHistory(
+                            district=canonical_district,
+                            market=item["market"],
+                            commodity=item["commodity"],
+                            variety=item["variety"],
+                            arrival_date=item["arrival_date"],
+                            min_price=item["min_price"],
+                            max_price=item["max_price"],
+                            modal_price=item["modal_price"],
+                            fetched_at=now_utc,
+                        )
+                    )
+
             cache_entry = (
-                db.query(MandiPriceCache)
+                target_db.query(MandiPriceCache)
                 .filter(MandiPriceCache.district.ilike(canonical_district))
                 .first()
             )
             if not cache_entry:
                 cache_entry = MandiPriceCache(district=canonical_district)
-                db.add(cache_entry)
+                target_db.add(cache_entry)
             cache_entry.district = canonical_district
             cache_entry.market = market_name
             cache_entry.record_count = len(raw_to_cache)
             cache_entry.last_api_arrival_date = latest_date
             cache_entry.commodities_json = json.dumps(raw_to_cache, ensure_ascii=False)
             cache_entry.updated_at = now_utc
-            db.commit()
+            target_db.commit()
         except Exception:
-            db.rollback()
+            try:
+                target_db.rollback()
+            except Exception:
+                pass
+        finally:
+            if close_db:
+                try:
+                    target_db.close()
+                except Exception:
+                    pass
+
+    if raw_to_cache:
+        if "PYTEST_CURRENT_TEST" in os.environ:
+            _persist_mandi_background(db, close_db=False)
+        else:
+            threading.Thread(
+                target=_persist_mandi_background,
+                args=(SessionLocal(), True),
+                daemon=True,
+            ).start()
 
     filtered_list, avail_markets = _apply_market_filter(commodities_list)
     return MandiResponse(
@@ -950,7 +1383,11 @@ def _fetch_agmarknet_mandi(
         last_updated=latest_date or now_utc.strftime("%d/%m/%Y"),
         commodities=filtered_list,
         history_series=_series_from_history_rows(hist_rows, lang),
-        data_source="data.gov.in (Agmarknet Live API)",
+        data_source=(
+            "data.gov.in (Agmarknet Variety-wise Live API)"
+            if used_archive_as_live
+            else "data.gov.in (Agmarknet Live API)"
+        ),
         is_live=True,
     )
 
@@ -970,52 +1407,269 @@ def _nearest_district_from_coords(lat: float, lon: float) -> Tuple[str, Dict]:
     return best_key, best_meta
 
 
+def _reverse_geocode_locality(lat: float, lon: float, dist_loc: str, lang: str) -> str:
+    """Resolve town/taluka/city label from exact GPS coordinates via BigDataCloud free endpoint."""
+    cache_key = f"{round(lat, 3)}:{round(lon, 3)}:{lang}"
+    now_ts = time.time()
+    if cache_key in _GEOCODE_CACHE:
+        ts, cached_label = _GEOCODE_CACHE[cache_key]
+        if now_ts - ts < 86400:
+            return cached_label
+    try:
+        url = (
+            f"https://api.bigdatacloud.net/data/reverse-geocode-client"
+            f"?latitude={lat}&longitude={lon}&localityLanguage={lang}"
+        )
+        req = urllib.request.Request(url, headers={"User-Agent": "KrishiMitra-AI/2.0"})
+        with urllib.request.urlopen(req, timeout=2.2) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        locality = (data.get("locality") or data.get("city") or "").strip()
+        city = (data.get("city") or "").strip()
+        parts = [p for p in [locality, city if city and city != locality else "", dist_loc] if p]
+        # Keep concise: "<Town/Area>, <District>" without duplicates
+        clean_parts: List[str] = []
+        for p in parts:
+            if not any(p.lower() in existing.lower() or existing.lower() in p.lower() for existing in clean_parts):
+                clean_parts.append(p)
+        label = ", ".join(clean_parts[:2]) if clean_parts else dist_loc
+        _GEOCODE_CACHE[cache_key] = (now_ts, label)
+        return label
+    except Exception:
+        return dist_loc
+
+
+def _geocode_maharashtra_taluka(
+    taluka: str, district_key: str, district_meta: Dict
+) -> Optional[Tuple[float, float, str]]:
+    """Resolve exact coordinates for a Maharashtra village/taluka/town within ~1.3 deg of its district HQ."""
+    clean_taluka = (taluka or "").strip()
+    if not clean_taluka or len(clean_taluka) < 2:
+        return None
+    cache_key = f"{district_key}:{clean_taluka.lower()}"
+    if cache_key in _TALUKA_GEO_CACHE:
+        return _TALUKA_GEO_CACHE[cache_key]
+
+    parts = [p.strip() for p in clean_taluka.split(",") if p.strip()]
+    search_candidates = [parts[0]] if parts else [clean_taluka]
+    if len(parts) > 1:
+        search_candidates.append(parts[-1])
+
+    # 1. Try Open-Meteo Geocoding first for each candidate town/taluka name
+    for cand_name in search_candidates:
+        try:
+            url = (
+                f"https://geocoding-api.open-meteo.com/v1/search?"
+                f"{urllib.parse.urlencode({'name': cand_name, 'count': 8, 'language': 'en', 'format': 'json'})}"
+            )
+            req = urllib.request.Request(url, headers={"User-Agent": "KrishiMitra-AI/2.0"})
+            with urllib.request.urlopen(req, timeout=2.2) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            for item in data.get("results", []):
+                if item.get("country_code") != "IN":
+                    continue
+                admin1 = (item.get("admin1") or "").lower()
+                if "maharashtra" not in admin1:
+                    continue
+                cand_lat = float(item["latitude"])
+                cand_lon = float(item["longitude"])
+                if abs(cand_lat - district_meta["lat"]) <= 1.3 and abs(cand_lon - district_meta["lon"]) <= 1.3:
+                    label = clean_taluka if cand_name == parts[0] else (item.get("name") or cand_name).strip()
+                    resolved = (cand_lat, cand_lon, label)
+                    _TALUKA_GEO_CACHE[cache_key] = resolved
+                    return resolved
+        except Exception:
+            pass
+
+    # 2. Fallback: OpenStreetMap Nominatim (resolves small Gram Panchayats/villages like Hiwarkhed, Morshi)
+    queries = [f"{clean_taluka}, {district_meta['name']}, Maharashtra, India"]
+    if len(parts) > 1:
+        queries.append(f"{parts[0]}, {district_meta['name']}, Maharashtra, India")
+    for q in queries:
+        try:
+            url = (
+                f"https://nominatim.openstreetmap.org/search?"
+                f"{urllib.parse.urlencode({'q': q, 'format': 'json', 'limit': 5, 'countrycodes': 'in'})}"
+            )
+            req = urllib.request.Request(url, headers={"User-Agent": "KrishiMitra-AI/2.0 (agri-advisory)"})
+            with urllib.request.urlopen(req, timeout=2.5) as resp:
+                items = json.loads(resp.read().decode("utf-8"))
+            for item in items:
+                cand_lat = float(item["lat"])
+                cand_lon = float(item["lon"])
+                if abs(cand_lat - district_meta["lat"]) <= 1.3 and abs(cand_lon - district_meta["lon"]) <= 1.3:
+                    resolved = (cand_lat, cand_lon, parts[0] if parts else clean_taluka)
+                    _TALUKA_GEO_CACHE[cache_key] = resolved
+                    return resolved
+        except Exception:
+            pass
+
+    return None
+
+
 @router.get("/districts")
 def get_maharashtra_districts():
     """Returns all 36 Maharashtra districts with coordinates, rainfall baseline, and trilingual names."""
     return {"total": len(MAHARASHTRA_DISTRICTS), "districts": list_all_districts()}
 
 
+@router.get("/talukas")
+def get_district_talukas(district: str = Query(..., description="Maharashtra District Name")):
+    """Returns all talukas (tehsils / sub-districts) within the requested Maharashtra district."""
+    canonical_name, talukas = list_talukas_for_district(district)
+    return {"district": canonical_name, "total": len(talukas), "talukas": talukas}
+
+
+@router.get("/villages")
+def get_taluka_villages(
+    district: str = Query(..., description="Maharashtra District Name"),
+    taluka: str = Query(..., description="Maharashtra Taluka / Sub-district Name"),
+    q: Optional[str] = Query(None, description="Optional village filter query"),
+):
+    """Returns villages/towns within the requested Maharashtra district and taluka."""
+    canonical_name, _ = list_talukas_for_district(district)
+    villages = list_villages_for_taluka(district, taluka, query=q)
+    return {
+        "district": canonical_name,
+        "taluka": taluka,
+        "total": len(villages),
+        "villages": villages,
+    }
+
+
 @router.get("/weather", response_model=WeatherResponse)
 def get_district_weather(
     district: str = Query("Nashik", description="Maharashtra District Name"),
+    taluka: Optional[str] = Query(None, description="Optional Taluka / Sub-district name"),
+    village: Optional[str] = Query(None, description="Optional Village / Town name"),
     lat: Optional[float] = Query(None, description="Optional GPS latitude"),
     lon: Optional[float] = Query(None, description="Optional GPS longitude"),
     lang: Optional[str] = Query(None),
-    force_refresh: bool = Query(False, description="Bypass 20m memory cache"),
+    force_refresh: bool = Query(False, description="Bypass 3m memory cache"),
     accept_language: Optional[str] = Header(None),
 ):
     resolved_lang = _resolve_lang(accept_language, lang)
+    location_label: Optional[str] = None
+    detected_taluka: Optional[str] = taluka.strip() if taluka and taluka.strip() else None
+    detected_village: Optional[str] = village.strip() if village and village.strip() else None
+
     if lat is not None and lon is not None:
         key, meta = _nearest_district_from_coords(lat, lon)
         dist_loc = meta.get(resolved_lang, meta["name"])
-        target_lat, target_lon = lat, lon
+        target_lat, target_lon = round(lat, 4), round(lon, 4)
+        area_label = dist_loc
     else:
         key, meta = get_district_meta(district)
         dist_loc = meta.get(resolved_lang, meta["name"])
         target_lat = meta["lat"]
         target_lon = meta["lon"]
+        area_label = dist_loc
+        if detected_village or detected_taluka:
+            place_match = geocode_maharashtra_place(
+                meta,
+                taluka=detected_taluka,
+                village=detected_village,
+            )
+            if place_match:
+                target_lat, target_lon, resolved_name = place_match
+            else:
+                resolved_name = detected_village or detected_taluka or ""
+            label_parts = [p for p in [detected_village, detected_taluka, dist_loc] if p]
+            dedup_parts: List[str] = []
+            for p in label_parts:
+                if not any(p.lower() == x.lower() for x in dedup_parts):
+                    dedup_parts.append(p)
+            area_label = ", ".join(dedup_parts) if dedup_parts else (resolved_name or dist_loc)
 
-    cache_key = f"{key}:{round(target_lat, 2)}:{round(target_lon, 2)}:{resolved_lang}"
+    canonical_district = meta["name"]
+    cache_key = f"{key}:{round(target_lat, 3)}:{round(target_lon, 3)}:{resolved_lang}:{(detected_taluka or '').lower()}:{(detected_village or '').lower()}"
     now_ts = time.time()
     if not force_refresh and cache_key in _WEATHER_CACHE:
         entry = _WEATHER_CACHE[cache_key]
-        if now_ts - entry["timestamp"] < CACHE_TTL_SECONDS:
+        if now_ts - entry["timestamp"] < WEATHER_CACHE_TTL_SECONDS:
             return entry["data"]
 
-    # 1. Primary: Live Open-Meteo API (Real 7-day, hourly, UV, pressure, ET0, WMO weather codes)
+    location_label = area_label
+    live_res: Optional[WeatherResponse] = None
+
+    if lat is not None and lon is not None:
+        # Run GPS reverse-geocoding and primary Open-Meteo fetch concurrently for sub-second response
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            rev_fut = pool.submit(
+                reverse_geocode_maharashtra_gps, target_lat, target_lon, dist_loc, resolved_lang, key
+            )
+            meteo_fut = pool.submit(
+                _fetch_open_meteo_live,
+                target_lat,
+                target_lon,
+                dist_loc,
+                resolved_lang,
+                canonical_district,
+                None,
+            )
+            try:
+                rev = rev_fut.result(timeout=2.8)
+                location_label = rev["label"]
+                detected_taluka = rev.get("taluka") or None
+                detected_village = rev.get("village") or None
+            except Exception:
+                location_label = dist_loc
+            try:
+                live_res = meteo_fut.result(timeout=4.8)
+                if live_res:
+                    live_res.location_label = location_label
+            except Exception:
+                live_res = None
+    else:
+        # 1. Primary: Live Open-Meteo ECMWF/Best-Match API
+        try:
+            live_res = _fetch_open_meteo_live(
+                target_lat,
+                target_lon,
+                dist_loc,
+                lang=resolved_lang,
+                canonical_district=canonical_district,
+                location_label=location_label,
+            )
+        except Exception:
+            live_res = None
+
+    if live_res:
+        live_res.detected_taluka = detected_taluka
+        live_res.detected_village = detected_village
+        _WEATHER_CACHE[cache_key] = {"timestamp": now_ts, "data": live_res}
+        return live_res
+
+    # 2. Secondary: MET Norway ECMWF Live Forecast (zero API key)
     try:
-        live_res = _fetch_open_meteo_live(target_lat, target_lon, dist_loc, lang=resolved_lang)
-        if live_res:
-            _WEATHER_CACHE[cache_key] = {"timestamp": now_ts, "data": live_res}
-            return live_res
+        met_res = _fetch_met_no_live(
+            target_lat,
+            target_lon,
+            dist_loc,
+            lang=resolved_lang,
+            canonical_district=canonical_district,
+            location_label=location_label,
+        )
+        if met_res:
+            met_res.detected_taluka = detected_taluka
+            met_res.detected_village = detected_village
+            _WEATHER_CACHE[cache_key] = {"timestamp": now_ts, "data": met_res}
+            return met_res
     except Exception:
         pass
 
-    # 2. Secondary: OpenWeatherMap Live API
+    # 3. Tertiary: OpenWeatherMap Live API
     try:
-        ow_res = _fetch_openweather_fallback(target_lat, target_lon, dist_loc, lang=resolved_lang)
+        ow_res = _fetch_openweather_fallback(
+            target_lat,
+            target_lon,
+            dist_loc,
+            lang=resolved_lang,
+            canonical_district=canonical_district,
+            location_label=location_label,
+        )
         if ow_res:
+            ow_res.detected_taluka = detected_taluka
+            ow_res.detected_village = detected_village
             _WEATHER_CACHE[cache_key] = {"timestamp": now_ts, "data": ow_res}
             return ow_res
     except Exception:
@@ -1033,6 +1687,10 @@ def get_district_weather(
     )
     return WeatherResponse(
         district=dist_loc,
+        canonical_district=canonical_district,
+        detected_taluka=detected_taluka,
+        detected_village=detected_village,
+        location_label=location_label or dist_loc,
         latitude=target_lat,
         longitude=target_lon,
         current=None,
@@ -1068,7 +1726,8 @@ def get_mandi_prices(
 
     try:
         mandi_res = _fetch_agmarknet_mandi(district, db=db, lang=resolved_lang, market_filter=market)
-        _MANDI_CACHE[cache_key] = {"timestamp": now_ts, "data": mandi_res}
+        if mandi_res.is_live and len(mandi_res.commodities) > 0:
+            _MANDI_CACHE[cache_key] = {"timestamp": now_ts, "data": mandi_res}
         return mandi_res
     except Exception as e:
         _, meta = get_district_meta(district)

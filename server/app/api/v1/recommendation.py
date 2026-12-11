@@ -1,5 +1,8 @@
-from fastapi import APIRouter, Header, Query
-from typing import Optional, Dict, List, Tuple
+import json
+from fastapi import APIRouter, Header, Query, Depends
+from sqlalchemy.orm import Session
+from typing import Any, Optional, Dict, List, Tuple
+from server.app.core.database import get_db
 from server.app.schemas.recommendation import (
     CropRecommendationRequest,
     CropRecommendationResponse,
@@ -64,7 +67,16 @@ CROP_NPK_TARGETS: Dict[str, Tuple[float, float, float, bool]] = {
     "lentil": (10.0, 20.0, 10.0, False),
     "pomegranate": (50.0, 25.0, 50.0, True),
     "mango": (40.0, 20.0, 40.0, False),
-    "orange": (50.0, 25.0, 40.0, True),
+    "orange": (55.0, 25.0, 45.0, True),
+    "mosambi": (52.0, 24.0, 42.0, True),
+    "lemon": (45.0, 20.0, 35.0, True),
+    "guava": (45.0, 22.0, 45.0, False),
+    "custard_apple": (25.0, 15.0, 25.0, False),
+    "chikoo": (50.0, 25.0, 50.0, False),
+    "turmeric": (60.0, 35.0, 65.0, True),
+    "chilli": (55.0, 28.0, 35.0, True),
+    "ginger": (50.0, 30.0, 60.0, True),
+    "strawberry": (45.0, 35.0, 60.0, True),
     "papaya": (60.0, 40.0, 60.0, False),
     "watermelon": (45.0, 25.0, 35.0, True),
     "muskmelon": (40.0, 25.0, 35.0, True),
@@ -124,6 +136,46 @@ def _match_crop_key(raw_crop: str) -> str:
         "अनार": "pomegranate",
         "बटाटा": "potato",
         "आलू": "potato",
+        "संत्रा": "orange",
+        "संतरा": "orange",
+        "citrus": "orange",
+        "nagpur santra": "orange",
+        "मोसंबी": "mosambi",
+        "मौसंबी": "mosambi",
+        "sweet lime": "mosambi",
+        "लिंबू": "lemon",
+        "नींबू": "lemon",
+        "lime": "lemon",
+        "पेरू": "guava",
+        "अमरूद": "guava",
+        "सीताफळ": "custard_apple",
+        "शरीफा": "custard_apple",
+        "custard apple": "custard_apple",
+        "चिकू": "chikoo",
+        "चीकू": "chikoo",
+        "sapota": "chikoo",
+        "आंबा": "mango",
+        "आम": "mango",
+        "पपई": "papaya",
+        "पपीता": "papaya",
+        "कलिंगड": "watermelon",
+        "तरबूज": "watermelon",
+        "खरबूज": "muskmelon",
+        "खरबूजा": "muskmelon",
+        "नारळ": "coconut",
+        "नारियल": "coconut",
+        "हळद": "turmeric",
+        "हल्दी": "turmeric",
+        "मिरची": "chilli",
+        "मिर्च": "chilli",
+        "आले": "ginger",
+        "अदरक": "ginger",
+        "स्ट्रॉबेरी": "strawberry",
+        "मूग": "mungbean",
+        "मूंग": "mungbean",
+        "उडीद": "blackgram",
+        "उड़द": "blackgram",
+        "मसूर": "lentil",
     }
     for k, target in aliases.items():
         if k in c:
@@ -155,14 +207,138 @@ def _format_bags(qty_kg: float, bag_kg: float, lang: str) -> str:
     return f"~{bags} bags ({int(bag_kg)} kg)"
 
 
+CROP_TO_AGMARKNET_TERMS: Dict[str, List[str]] = {
+    "orange": ["orange", "santra"],
+    "mosambi": ["mousambi", "mosambi", "sweet lime"],
+    "lemon": ["lemon", "lime"],
+    "cotton": ["cotton"],
+    "soybean": ["soybean", "soyabean", "soya"],
+    "pigeonpeas": ["red gram", "arhar", "tur"],
+    "chickpea": ["bengal gram", "chickpea", "gram", "chana"],
+    "wheat": ["wheat"],
+    "jowar": ["jowar", "sorghum"],
+    "bajra": ["bajra", "pearl millet"],
+    "maize": ["maize"],
+    "rice": ["paddy", "rice"],
+    "onion": ["onion"],
+    "tomato": ["tomato"],
+    "grapes": ["grapes"],
+    "banana": ["banana"],
+    "pomegranate": ["pomegranate"],
+    "mango": ["mango"],
+    "guava": ["guava"],
+    "papaya": ["papaya"],
+    "chikoo": ["chikoo", "sapota"],
+    "watermelon": ["water melon", "watermelon"],
+    "muskmelon": ["muskmelon", "karbuja"],
+    "groundnut": ["groundnut"],
+    "turmeric": ["turmeric"],
+    "chilli": ["chilli", "chillies"],
+    "ginger": ["ginger"],
+    "mungbean": ["green gram", "moong"],
+    "blackgram": ["black gram", "urad"],
+    "lentil": ["lentil", "masur"],
+    "apple": ["apple"],
+    "coconut": ["coconut"],
+}
+
+
+def _match_mandi_item(crop_key: str, raw_items: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    terms = CROP_TO_AGMARKNET_TERMS.get(crop_key, [crop_key])
+    for item in raw_items:
+        raw_name = str(item.get("raw_crop") or item.get("crop") or "").lower()
+        if any(t in raw_name for t in terms) and (item.get("modal_price") or 0) > 0:
+            return {
+                "modal_price": int(item["modal_price"]),
+                "min_price": item.get("min_price"),
+                "max_price": item.get("max_price"),
+                "market": item.get("market") or "",
+                "arrival_date": item.get("arrival_date") or "",
+                "trend": item.get("trend") or "stable",
+                "change_pct": float(item.get("change_pct") or 0.0),
+                "unit": item.get("unit") or "₹ / Quintal",
+            }
+    return None
+
+
+def _attach_live_mandi_prices(result: Dict[str, Any], district: Optional[str], db: Session, lang: str) -> None:
+    """Enriches recommended crops with verified District APMC Mandi modal rates from memory/DB cache (no fabricated prices)."""
+    if not district:
+        return
+    try:
+        from server.app.core.maharashtra_districts import resolve_district_key, get_district_meta
+        from server.app.api.v1.weather_mandi import _MANDI_CACHE, _is_recent_mandi_date
+        from server.app.models.mandi import MandiPriceCache
+
+        d_key = resolve_district_key(district)
+        if not d_key:
+            return
+        _, meta = get_district_meta(district)
+        canonical = meta["name"]
+
+        raw_items: List[Dict[str, Any]] = []
+        # 1) Instant in-memory check (any language cached for this district has raw_crop + modal_price)
+        for ck, entry in _MANDI_CACHE.items():
+            if ck.startswith(f"{d_key}:all:"):
+                mandi_resp = entry.get("data")
+                coms = getattr(mandi_resp, "commodities", None) or []
+                if coms:
+                    raw_items = [
+                        {
+                            "raw_crop": getattr(c, "raw_crop", "") or getattr(c, "crop", ""),
+                            "crop": getattr(c, "crop", ""),
+                            "modal_price": getattr(c, "modal_price", 0),
+                            "min_price": getattr(c, "min_price", None),
+                            "max_price": getattr(c, "max_price", None),
+                            "market": getattr(c, "market", ""),
+                            "arrival_date": getattr(c, "arrival_date", ""),
+                            "trend": getattr(c, "trend", "stable"),
+                            "change_pct": getattr(c, "change_pct", 0.0),
+                            "unit": getattr(c, "unit", "₹ / Quintal"),
+                        }
+                        for c in coms
+                    ]
+                    break
+
+        # 2) DB cache check if memory cache cold
+        if not raw_items:
+            row = (
+                db.query(MandiPriceCache)
+                .filter(MandiPriceCache.district.ilike(canonical))
+                .first()
+            )
+            if (
+                row
+                and row.commodities_json
+                and row.record_count > 0
+                and (not row.last_api_arrival_date or _is_recent_mandi_date(row.last_api_arrival_date))
+            ):
+                parsed = json.loads(row.commodities_json)
+                if isinstance(parsed, list):
+                    raw_items = parsed
+
+        if not raw_items:
+            return
+
+        for r in result.get("rankings", []):
+            matched = _match_mandi_item(r.get("crop", ""), raw_items)
+            if matched:
+                r["mandi_price"] = matched
+        if result.get("rankings") and result["rankings"][0].get("mandi_price"):
+            result["top_mandi_rate"] = result["rankings"][0]["mandi_price"]
+    except Exception:
+        pass
+
+
 @router.post("/crop", response_model=CropRecommendationResponse)
 def recommend_crop(
     req: CropRecommendationRequest,
     accept_language: Optional[str] = Header(None),
     lang: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
 ):
     resolved_lang = _resolve_lang(accept_language, lang)
-    return crop_predictor.predict(
+    res = crop_predictor.predict(
         n=req.nitrogen,
         p=req.phosphorus,
         k=req.potassium,
@@ -173,7 +349,10 @@ def recommend_crop(
         lang=resolved_lang,
         season=req.season,
         irrigation=req.irrigation,
+        district=req.district,
     )
+    _attach_live_mandi_prices(res, req.district, db=db, lang=resolved_lang)
+    return res
 
 
 @router.post("/fertilizer", response_model=FertilizerResponse)

@@ -4,6 +4,7 @@ from server.app.models.soil import SoilHealthRecord
 from server.app.models.consultation import ConsultationTicket, ConsultationMessage
 from server.app.models.chat import ChatSession, ChatMessage
 from server.app.models.mandi import MandiPriceCache, MandiPriceHistory
+from server.app.models.advisory import OfficialAdvisory
 
 __all__ = [
     "User",
@@ -16,4 +17,5 @@ __all__ = [
     "ChatMessage",
     "MandiPriceCache",
     "MandiPriceHistory",
+    "OfficialAdvisory",
 ]

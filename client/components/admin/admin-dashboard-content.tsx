@@ -65,28 +65,28 @@ export function AdminDashboardContent() {
   const statsCards = [
     {
       title: t("admin.farmersCount"),
-      value: stats?.total_farmers ?? 0,
+      value: stats?.farmers_count ?? stats?.total_farmers ?? 0,
       icon: Users,
       color: "bg-blue-500/10 text-blue-500",
       description: language === "mr" ? "सत्यापित शेतकरी खाती" : language === "hi" ? "सत्यापित किसान खाते" : "Registered farmer profiles"
     },
     {
       title: t("admin.queriesCount"),
-      value: stats?.total_tickets ?? 0,
+      value: stats?.tickets_count ?? stats?.total_tickets ?? 0,
       icon: MessageSquare,
       color: "bg-primary/10 text-primary",
       description: language === "mr" ? "कृषी सल्लागार प्रश्न" : language === "hi" ? "परामर्श प्रश्न" : "Escalated consultation tickets"
     },
     {
       title: t("sidebar.diseaseDetection"),
-      value: stats?.total_scans ?? 0,
+      value: stats?.scans_count ?? stats?.total_scans ?? 0,
       icon: Camera,
       color: "bg-amber-500/10 text-amber-500",
       description: language === "mr" ? "नोंदवलेली पीक रोग निदाने" : language === "hi" ? "फसल रोग निदान" : "Model-diagnosed scans"
     },
     {
       title: t("sidebar.soilHealth"),
-      value: stats?.total_soil_records ?? 0,
+      value: stats?.soil_records_count ?? stats?.total_soil_records ?? 0,
       icon: FileSpreadsheet,
       color: "bg-emerald-500/10 text-emerald-500",
       description: language === "mr" ? "मृदा आरोग्य विश्लेषणे" : language === "hi" ? "मृदा स्वास्थ्य विश्लेषण" : "Soil Health Card records"

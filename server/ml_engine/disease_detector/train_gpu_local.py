@@ -115,6 +115,41 @@ ONION_MAP = {
     "Xanthomonas Leaf Blight": "Onion___Xanthomonas_leaf_blight",
 }
 
+# Kaggle Citrus / Orange (Leaf + Fruit) & Maharashtra Fruit Disease Dataset Maps
+CITRUS_ORANGE_MAP = {
+    "Black spot": "Orange___Black_spot",
+    "Black_spot": "Orange___Black_spot",
+    "blackspotted_orange": "Orange___Black_spot",
+    "Canker": "Orange___Citrus_canker",
+    "Citrus canker": "Orange___Citrus_canker",
+    "cankered_orange": "Orange___Citrus_canker",
+    "Greening": "Orange___Haunglongbing_(Citrus_greening)",
+    "green_orange": "Orange___Haunglongbing_(Citrus_greening)",
+    "Healthy": "Orange___healthy",
+    "healthy": "Orange___healthy",
+    "fresh_orange": "Orange___healthy",
+    "Melanose": "Orange___Melanose",
+    "Scab": "Orange___Citrus_scab",
+}
+
+POMEGRANATE_MAP = {
+    "Bacterial_Blight": "Pomegranate___Bacterial_blight",
+    "Bacterial blight": "Pomegranate___Bacterial_blight",
+    "Healthy": "Pomegranate___healthy",
+}
+
+BANANA_MAP = {
+    "Black Sigatoka": "Banana___Black_sigatoka",
+    "cordana": "Banana___Black_sigatoka",
+    "sigatoka": "Banana___Black_sigatoka",
+    "Healthy": "Banana___healthy",
+}
+
+MANGO_MAP = {
+    "Anthracnose": "Mango___Anthracnose",
+    "Healthy": "Mango___healthy",
+}
+
 
 class PathImageDataset(Dataset):
     def __init__(self, samples: List[Tuple[str, int]], transform):
@@ -149,16 +184,15 @@ def _collect_folder(root: str, mapping: Dict[str, str], cap: int, seen_hashes: s
     out: Dict[str, List[str]] = defaultdict(list)
     if not os.path.exists(root):
         return out
-    for folder_name in sorted(os.listdir(root)):
-        sub = os.path.join(root, folder_name)
-        if not os.path.isdir(sub):
-            continue
-        target_cls = mapping.get(folder_name)
+    low_map = {k.lower().strip(): v for k, v in mapping.items()}
+    for dirpath, _, filenames in sorted(os.walk(root)):
+        folder_name = os.path.basename(dirpath)
+        target_cls = mapping.get(folder_name) or low_map.get(folder_name.lower().strip())
         if not target_cls:
             continue
         files = [
-            os.path.join(sub, fn)
-            for fn in sorted(os.listdir(sub))
+            os.path.join(dirpath, fn)
+            for fn in sorted(filenames)
             if fn.lower().endswith(IMG_EXTS)
         ]
         rng.shuffle(files)
@@ -215,6 +249,11 @@ def gather_all_datasets():
         (os.path.join(DATASET_ROOT, "wheat", "wheat_leaf"), WHEAT_MAP, 0),
         (os.path.join(DATASET_ROOT, "sugarcane"), SUGARCANE_MAP, 0),
         (os.path.join(DATASET_ROOT, "onion", "onion datasets"), ONION_MAP, 450),
+        (os.path.join(DATASET_ROOT, "citrus"), CITRUS_ORANGE_MAP, 0),
+        (os.path.join(DATASET_ROOT, "orange"), CITRUS_ORANGE_MAP, 0),
+        (os.path.join(DATASET_ROOT, "pomegranate"), POMEGRANATE_MAP, 0),
+        (os.path.join(DATASET_ROOT, "banana"), BANANA_MAP, 0),
+        (os.path.join(DATASET_ROOT, "mango"), MANGO_MAP, 0),
     ]
     for src_dir, mapping, cap in sources:
         collected = _collect_folder(src_dir, mapping, cap=cap, seen_hashes=seen_hashes, rng=rng)
@@ -290,6 +329,11 @@ def main():
     classes, train_samples, val_samples, test_samples = gather_all_datasets()
     num_classes = len(classes)
     print(f"Total Classes: {num_classes}", flush=True)
+    if num_classes < 40:
+        raise RuntimeError(
+            f"Found only {num_classes} classes under {DATASET_ROOT}. Refusing to overwrite 66-class best_disease_model.pth. "
+            "Use server.ml_engine.disease_detector.train_orange_specialist for Orange/Citrus specialist training."
+        )
     print(f"Split -> Train: {len(train_samples)} | Val: {len(val_samples)} | Test: {len(test_samples)}", flush=True)
 
     train_tf = transforms.Compose([

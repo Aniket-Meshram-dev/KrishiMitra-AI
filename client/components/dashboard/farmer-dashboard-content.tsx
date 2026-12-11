@@ -26,6 +26,7 @@ import {
   CheckCircle2,
   Sprout,
   FileSpreadsheet,
+  Bell,
 } from "lucide-react"
 import { useLanguage } from "@/lib/language-context"
 import { apiClient } from "@/lib/api-client"
@@ -56,35 +57,103 @@ export function FarmerDashboardContent() {
   const { lang, t } = useLanguage()
   const [currentUser, setCurrentUser] = useState<any>(null)
   const [dashboardStats, setDashboardStats] = useState<any>(null)
+  const [publicStats, setPublicStats] = useState<any>(null)
   const [liveWeather, setLiveWeather] = useState<any>(null)
+  const [liveMandi, setLiveMandi] = useState<any>(null)
+  const [officialAdvisories, setOfficialAdvisories] = useState<any[]>([])
   const [isLoading, setIsLoading] = useState(true)
-
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      const stored = localStorage.getItem("krishimitra_user")
-      if (stored) {
-        try {
-          setCurrentUser(JSON.parse(stored))
-        } catch {}
-      }
-    }
-  }, [])
 
   useEffect(() => {
     let isMounted = true
 
     async function loadData() {
       setIsLoading(true)
+      let userObj: any = null
+      if (typeof window !== "undefined") {
+        const stored = localStorage.getItem("krishimitra_user")
+        if (stored) {
+          try {
+            userObj = JSON.parse(stored)
+          } catch {}
+        }
+      }
+      if (isMounted && userObj) {
+        setCurrentUser(userObj)
+      }
+
       try {
-        const stats = await apiClient.get<any>("/dashboard/farmer-stats").catch(() => null)
+        const [stats, pub] = await Promise.all([
+          apiClient.get<any>(`/dashboard/farmer-stats?lang=${lang}`).catch(() => null),
+          apiClient.getPublicStats().catch(() => null),
+        ])
         if (isMounted && stats) {
           setDashboardStats(stats)
         }
+        if (isMounted && pub) {
+          setPublicStats(pub)
+        }
 
-        const district = currentUser?.district || "Nashik"
-        const weather = await apiClient.getWeather(district, undefined, undefined, lang).catch(() => null)
+        let district = userObj?.district || "Nashik"
+        let taluka = userObj?.taluka || ""
+        let village = ""
+        if (typeof window !== "undefined") {
+          const savedPlace = localStorage.getItem("krishimitra_weather_place")
+          if (savedPlace) {
+            try {
+              const sp = JSON.parse(savedPlace)
+              if (sp?.district) district = sp.district
+              if (typeof sp?.taluka === "string") taluka = sp.taluka
+              if (typeof sp?.village === "string") village = sp.village
+            } catch {}
+          }
+        }
+
+        const isMobileDevice =
+          typeof navigator !== "undefined" &&
+          /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
+
+        let gpsCoords: { lat: number; lon: number } | null = null
+        if (isMobileDevice && typeof navigator !== "undefined" && navigator.permissions && navigator.geolocation) {
+          try {
+            const perm = await navigator.permissions.query({ name: "geolocation" as PermissionName })
+            if (perm.state === "granted") {
+              gpsCoords = await new Promise((resolve) => {
+                navigator.geolocation.getCurrentPosition(
+                  (p) => {
+                    const acc = typeof p.coords.accuracy === "number" ? p.coords.accuracy : 99999
+                    resolve(acc <= 1500 ? { lat: p.coords.latitude, lon: p.coords.longitude } : null)
+                  },
+                  () => resolve(null),
+                  { enableHighAccuracy: true, timeout: 3000, maximumAge: 60000 }
+                )
+              })
+            }
+          } catch {}
+        }
+
+        const [weather, mandi, advRes] = await Promise.all([
+          apiClient
+            .getWeather(
+              district,
+              gpsCoords?.lat,
+              gpsCoords?.lon,
+              lang,
+              false,
+              gpsCoords ? undefined : taluka,
+              gpsCoords ? undefined : village
+            )
+            .catch(() => null),
+          apiClient.getMandiPrices(district, lang, undefined, false).catch(() => null),
+          apiClient.getAdvisories(district).catch(() => null),
+        ])
         if (isMounted && weather) {
           setLiveWeather(weather)
+        }
+        if (isMounted && mandi) {
+          setLiveMandi(mandi)
+        }
+        if (isMounted && advRes?.advisories) {
+          setOfficialAdvisories(advRes.advisories)
         }
       } finally {
         if (isMounted) setIsLoading(false)
@@ -95,16 +164,17 @@ export function FarmerDashboardContent() {
     return () => {
       isMounted = false
     }
-  }, [currentUser, lang])
+  }, [lang])
 
   const cleanName = currentUser?.name?.replace(/\s*\([^)]*\)/g, "") || t("roles.farmer")
-  const districtName = currentUser?.district || "Nashik"
+  const districtName = liveWeather?.canonical_district || currentUser?.district || "Nashik"
+  const supportedCropsCount = publicStats?.supported_crops ?? 39
 
   const corePillars = [
     {
       id: "diseaseDetection",
       icon: Camera,
-      href: "/dashboard/disease-detection",
+      href: "/dashboard/disease-detection?camera=1",
       color: "bg-red-500/10 text-red-500 border-red-500/20",
       badge: "Vision AI",
       title: t("sidebar.diseaseDetection"),
@@ -115,7 +185,7 @@ export function FarmerDashboardContent() {
       icon: Sprout,
       href: "/dashboard/crop-recommendation",
       color: "bg-emerald-500/10 text-emerald-600 border-emerald-500/20",
-      badge: "30 Crops",
+      badge: `${supportedCropsCount} ${lang === "mr" ? "पिके" : lang === "hi" ? "फसलें" : "Crops"}`,
       title: t("sidebar.cropRecommendation"),
       desc: t("sidebar.cropRecommendationDesc"),
     },
@@ -140,7 +210,7 @@ export function FarmerDashboardContent() {
     {
       id: "mandi",
       icon: TrendingUp,
-      href: "/dashboard/weather?tab=mandi",
+      href: "/dashboard/mandi",
       color: "bg-green-500/10 text-green-600 border-green-500/20",
       badge: "APMC Live",
       title: lang === "mr" ? "APMC बाजारभाव" : lang === "hi" ? "APMC मंडी भाव" : "Mandi Prices",
@@ -170,13 +240,38 @@ export function FarmerDashboardContent() {
             {t("dashboard.overview")}
           </p>
         </div>
-        <Link href="/dashboard/disease-detection">
+        <Link href="/dashboard/disease-detection?camera=1">
           <Button size="lg" className="min-h-[48px] rounded-2xl gap-2 font-semibold shadow-lg shadow-primary/25">
             <Camera className="w-5 h-5" />
             {t("dashboard.scanCropCTA")}
           </Button>
         </Link>
       </div>
+
+      {/* Official Agricultural Broadcast Advisories (from Postgres DB when active) */}
+      {officialAdvisories.length > 0 && (
+        <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 space-y-2">
+          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">
+            <Bell className="w-4 h-4" />
+            {lang === "mr"
+              ? "अधिकृत कृषी विभाग सूचना"
+              : lang === "hi"
+              ? "आधिकारिक कृषि विभाग चेतावनी"
+              : "Official Agricultural Department Advisories"}
+          </div>
+          <div className="grid sm:grid-cols-2 gap-2.5">
+            {officialAdvisories.slice(0, 2).map((adv: any) => (
+              <div key={adv.id} className="p-3 rounded-xl bg-background/80 border border-border/60 text-xs space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-foreground">{adv.title}</span>
+                  <Badge variant="secondary" className="text-[10px]">{adv.district}</Badge>
+                </div>
+                {adv.content && <p className="text-muted-foreground line-clamp-2">{adv.content}</p>}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Real Database KPI Metrics */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -193,28 +288,40 @@ export function FarmerDashboardContent() {
               icon={Camera}
               title={t("dashboard.totalScans")}
               value={totalScans}
-              subtitle="Disease scans"
+              subtitle={lang === "mr" ? "पीक तपासण्या" : lang === "hi" ? "फसल जांच" : "Disease scans"}
               color="emerald"
             />
             <MetricCard
               icon={FileSpreadsheet}
               title={t("dashboard.soilRecords")}
               value={totalSoil}
-              subtitle="Soil health analyses"
+              subtitle={lang === "mr" ? "माती परीक्षण" : lang === "hi" ? "मृदा विश्लेषण" : "Soil health analyses"}
               color="sky"
             />
             <MetricCard
               icon={CheckCircle2}
               title={t("dashboard.cropHealthRate")}
               value={healthRate}
-              subtitle={totalScans > 0 ? "Healthy ratio" : "No scans logged"}
+              subtitle={
+                totalScans > 0
+                  ? lang === "mr"
+                    ? "निरोगी प्रमाण"
+                    : lang === "hi"
+                    ? "स्वस्थ अनुपात"
+                    : "Healthy ratio"
+                  : lang === "mr"
+                  ? "तपासणी नाही"
+                  : lang === "hi"
+                  ? "कोई जांच नहीं"
+                  : "No scans logged"
+              }
               color="primary"
             />
             <MetricCard
               icon={Sprout}
               title={lang === "mr" ? "समर्थित पिके" : lang === "hi" ? "समर्थित फसलें" : "Supported Crops"}
-              value="30"
-              subtitle="ML Crop Model"
+              value={supportedCropsCount}
+              subtitle={lang === "mr" ? "ML + कृषी झोन" : lang === "hi" ? "ML + कृषि क्षेत्र" : "ML + Agro-Zones"}
               color="amber"
             />
           </>
@@ -265,7 +372,7 @@ export function FarmerDashboardContent() {
                 </Badge>
               )}
             </div>
-            <CardDescription>{liveWeather?.district || districtName}, Maharashtra</CardDescription>
+            <CardDescription>{liveWeather?.location_label || liveWeather?.district || districtName}, Maharashtra</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             {liveWeather && !liveWeather.is_live && !liveWeather.current ? (
@@ -342,7 +449,13 @@ export function FarmerDashboardContent() {
                 {t("dashboard.recentQueriesTitle")}
               </CardTitle>
             </div>
-            <CardDescription>Real recorded telemetry from your farm scans & soil records</CardDescription>
+            <CardDescription>
+              {lang === "mr"
+                ? "तुमच्या पीक तपासण्या व मृदा नोंदींची प्रत्यक्ष माहिती"
+                : lang === "hi"
+                ? "आपकी फसल जांच और मृदा रिकॉर्ड का वास्तविक विवरण"
+                : "Real recorded telemetry from your farm scans & soil records"}
+            </CardDescription>
           </CardHeader>
           <CardContent>
             {recentActivities.length === 0 ? (
@@ -351,7 +464,7 @@ export function FarmerDashboardContent() {
                 title={t("dashboard.noActivityTitle")}
                 description={t("dashboard.noActivityDesc")}
                 actionLabel={t("dashboard.scanCropCTA")}
-                actionHref="/dashboard/disease-detection"
+                actionHref="/dashboard/disease-detection?camera=1"
                 actionIcon={Camera}
               />
             ) : (
@@ -359,7 +472,11 @@ export function FarmerDashboardContent() {
                 {recentActivities.map((act: any, idx: number) => (
                   <div key={idx} className="flex items-start gap-4 p-3.5 rounded-2xl border border-border/50 bg-background/50 hover:bg-muted/40 transition-colors">
                     <div className="w-10 h-10 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center flex-shrink-0 text-primary">
-                      <Camera className="w-5 h-5" />
+                      {act.type === "soil" ? (
+                        <FileSpreadsheet className="w-5 h-5" />
+                      ) : (
+                        <Camera className="w-5 h-5" />
+                      )}
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2">
@@ -375,6 +492,52 @@ export function FarmerDashboardContent() {
                     </div>
                   </div>
                 ))}
+              </div>
+            )}
+
+            {/* Live District Mandi Highlight */}
+            {Array.isArray(liveMandi?.commodities) && liveMandi.commodities.length > 0 && (
+              <div className="mt-5 pt-4 border-t border-border/60 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                    <TrendingUp className="w-3.5 h-3.5 text-emerald-600" />
+                    {lang === "mr"
+                      ? `${liveMandi.district} आजचे प्रमुख बाजारभाव`
+                      : lang === "hi"
+                      ? `${liveMandi.district} प्रमुख APMC मंडी भाव`
+                      : `${liveMandi.district} Top APMC Rates`}
+                  </span>
+                  <Link href="/dashboard/mandi" className="text-xs font-semibold text-primary hover:underline flex items-center gap-1">
+                    {t("dashboard.viewMandi")}
+                    <ArrowRight className="w-3 h-3" />
+                  </Link>
+                </div>
+                <div className="grid sm:grid-cols-3 gap-2.5">
+                  {liveMandi.commodities.slice(0, 3).map((item: any, idx: number) => (
+                    <Link
+                      key={idx}
+                      href="/dashboard/mandi"
+                      className="p-2.5 rounded-xl border border-border/60 bg-background/60 hover:border-primary/40 transition-colors"
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-xs font-semibold text-foreground truncate">{item.crop}</span>
+                        {typeof item.change_pct === "number" && item.change_pct !== 0 && (
+                          <span
+                            className={`text-[10px] font-bold ${
+                              item.change_pct > 0 ? "text-emerald-600" : "text-red-500"
+                            }`}
+                          >
+                            {item.change_pct > 0 ? `+${item.change_pct}%` : `${item.change_pct}%`}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-sm font-bold text-primary mt-0.5">₹{item.modal_price}/q</p>
+                      <p className="text-[10px] text-muted-foreground truncate">
+                        {item.market} · {item.arrival_date}
+                      </p>
+                    </Link>
+                  ))}
+                </div>
               </div>
             )}
           </CardContent>

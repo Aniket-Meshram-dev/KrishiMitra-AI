@@ -3,7 +3,7 @@ import os
 from typing import Tuple, List, Dict, Any
 import numpy as np
 
-# Complete 30-Crop Scope (22 Kaggle CSV crops + 8 Essential Maharashtra ICAR/MPKV crops)
+# Complete 39-Crop & Fruit Scope (22 Kaggle CSV crops + 17 Essential Maharashtra ICAR/MPKV/NRC-Citrus crops & fruits)
 SUPPORTED_CROPS = [
     # Major Maharashtra Staples & Cash Crops
     "wheat",
@@ -17,6 +17,9 @@ SUPPORTED_CROPS = [
     "cotton",
     "maize",
     "rice",
+    "turmeric",
+    "chilli",
+    "ginger",
     # Pulses
     "chickpea",
     "pigeonpeas",
@@ -25,15 +28,21 @@ SUPPORTED_CROPS = [
     "lentil",
     "mothbeans",
     "kidneybeans",
-    # Horticulture & Fruits
+    # Horticulture & Maharashtra Fruits (Vidarbha / Western MH / Marathwada / Konkan)
+    "orange",
+    "mosambi",
+    "lemon",
     "grapes",
     "banana",
     "pomegranate",
     "mango",
-    "orange",
+    "guava",
+    "custard_apple",
+    "chikoo",
     "watermelon",
     "muskmelon",
     "papaya",
+    "strawberry",
     "apple",
     "coconut",
     # Other Industrial / Commercial
@@ -44,7 +53,7 @@ SUPPORTED_CROPS = [
 # Backward-compatible alias
 MAHARASHTRA_CROPS = SUPPORTED_CROPS
 
-# Verified ICAR / MPKV Rahuri agronomic profiles for 8 Maharashtra crops not in raw CSV
+# Verified ICAR / MPKV Rahuri / PDKV Akola / NRC Citrus Nagpur agronomic profiles for 17 Maharashtra crops & fruits not in raw CSV
 # Format: (N_range, P_range, K_range, temp_C, humidity_%, ph, seasonal_rain_mm)
 MAHARASHTRA_EXTRA_PROFILES: Dict[str, Tuple[Tuple[float, float], ...]] = {
     "wheat": ((70, 120), (35, 65), (25, 55), (14, 24), (40, 65), (6.0, 7.8), (45, 95)),
@@ -55,6 +64,15 @@ MAHARASHTRA_EXTRA_PROFILES: Dict[str, Tuple[Tuple[float, float], ...]] = {
     "jowar": ((40, 80), (25, 50), (25, 50), (25, 34), (40, 65), (6.2, 8.2), (35, 80)),
     "bajra": ((30, 65), (20, 45), (20, 45), (26, 36), (32, 58), (6.5, 8.5), (22, 60)),
     "groundnut": ((15, 40), (45, 75), (35, 65), (24, 33), (50, 75), (6.0, 7.2), (65, 130)),
+    "mosambi": ((75, 115), (30, 55), (45, 75), (22, 33), (45, 70), (6.5, 8.0), (55, 95)),
+    "guava": ((55, 90), (25, 50), (45, 80), (22, 32), (48, 75), (5.8, 7.8), (65, 115)),
+    "lemon": ((50, 85), (20, 42), (35, 65), (23, 34), (40, 68), (6.2, 8.0), (45, 85)),
+    "custard_apple": ((20, 45), (15, 35), (20, 45), (24, 34), (35, 62), (6.0, 8.0), (35, 75)),
+    "chikoo": ((70, 110), (35, 60), (60, 100), (24, 33), (68, 90), (6.0, 7.6), (140, 230)),
+    "turmeric": ((85, 130), (45, 75), (80, 130), (22, 31), (68, 88), (5.5, 7.2), (110, 180)),
+    "chilli": ((70, 110), (35, 60), (40, 70), (21, 32), (50, 75), (6.0, 7.5), (55, 100)),
+    "ginger": ((65, 100), (40, 65), (75, 120), (20, 29), (72, 92), (5.5, 6.8), (130, 210)),
+    "strawberry": ((55, 90), (45, 75), (75, 115), (12, 22), (65, 85), (5.5, 6.5), (90, 160)),
 }
 
 CROP_METADATA: Dict[str, Dict[str, Any]] = {
@@ -179,12 +197,84 @@ CROP_METADATA: Dict[str, Dict[str, Any]] = {
         "major_districts": {"mr": "रत्नागिरी, सिंधुदुर्ग, रायगड, मराठवाडा", "hi": "रत्नागिरी, सिंधुदुर्ग, रायगढ़, मराठवाड़ा", "en": "Ratnagiri, Sindhudurg, Raigad, Marathwada"},
     },
     "orange": {
-        "displayName": "Orange",
-        "names": {"mr": "संत्रा", "hi": "संतरा", "en": "Orange"},
-        "season": {"mr": "बारमाही", "hi": "बारहमासी", "en": "Perennial"},
-        "soil": {"mr": "मध्यम ते भारी उत्तम निचऱ्याची जमीन", "hi": "मध्यम से गहरी अच्छी जल निकासी वाली दोमट मिट्टी", "en": "Medium to deep well-drained loamy soil"},
+        "displayName": "Orange (Nagpur Santra)",
+        "names": {"mr": "संत्रा (नागपुरी संत्रा)", "hi": "संतरा (नागपुरी संतरा)", "en": "Orange (Nagpur Santra)"},
+        "season": {"mr": "आंबिया / मृग बहार (बारमाही)", "hi": "अंबिया / मृग बहार (बारहमासी)", "en": "Perennial / Bahar management"},
+        "soil": {"mr": "मध्यम ते भारी उत्तम निचऱ्याची काळी दोमट जमीन (pH 6.0-7.5)", "hi": "मध्यम से गहरी अच्छी जल निकासी वाली दोमट मिट्टी", "en": "Medium to deep well-drained loamy soil (free of calcareous hardpan)"},
+        "duration": {"mr": "बारमाही (९-१० महिने बहार कालावधी)", "hi": "बारहमासी (9-10 माह बहार अवधि)", "en": "Perennial (9-10 month bahar cycle)"},
+        "major_districts": {"mr": "नागपूर, अमरावती (मोर्शी-वरूड), वर्धा, अकोला", "hi": "नागपुर, अमरावती (मोर्शी-वरुड), वर्धा, अकोला", "en": "Nagpur, Amravati (Morshi-Warud), Wardha, Akola"},
+    },
+    "mosambi": {
+        "displayName": "Mosambi (Sweet Lime)",
+        "names": {"mr": "मोसंबी", "hi": "मौसंबी", "en": "Mosambi (Sweet Lime)"},
+        "season": {"mr": "आंबिया / मृग बहार (बारमाही)", "hi": "अंबिया / मृग बहार (बारहमासी)", "en": "Perennial / Bahar management"},
+        "soil": {"mr": "मध्यम काळी व पाण्याचा उत्तम निचरा होणारी जमीन", "hi": "मध्यम काली व अच्छी जल निकासी वाली दोमट मिट्टी", "en": "Well-drained medium black to loamy soil"},
         "duration": {"mr": "बारमाही", "hi": "बारहमासी", "en": "Perennial"},
-        "major_districts": {"mr": "नागपूर, अमरावती, वर्धा", "hi": "नागपुर, अमरावती, वर्धा", "en": "Nagpur, Amravati, Wardha"},
+        "major_districts": {"mr": "जालना, छत्रपती संभाजीनगर, अहिल्यानगर, नांदेड", "hi": "जालना, छत्रपति संभाजीनगर, अहिल्यानगर, नांदेड़", "en": "Jalna, Chhatrapati Sambhajinagar, Ahilyanagar, Nanded"},
+    },
+    "lemon": {
+        "displayName": "Lemon (Kagzi Lime)",
+        "names": {"mr": "लिंबू (कागदी लिंबू)", "hi": "नींबू (कागज़ी नींबू)", "en": "Lemon (Kagzi Lime)"},
+        "season": {"mr": "हस्त / मृग बहार (बारमाही)", "hi": "हस्त / मृग बहार (बारहमासी)", "en": "Perennial / Bahar management"},
+        "soil": {"mr": "पाण्याचा निचरा होणारी मध्यम ते हलकी जमीन", "hi": "अच्छी जल निकासी वाली हल्की से मध्यम दोमट मिट्टी", "en": "Well-drained light to medium loamy soil"},
+        "duration": {"mr": "बारमाही", "hi": "बारहमासी", "en": "Perennial"},
+        "major_districts": {"mr": "अहिल्यानगर, सोलापूर, अकोला, अमरावती, बीड", "hi": "अहिल्यानगर, सोलापुर, अकोला, अमरावती, बीड", "en": "Ahilyanagar, Solapur, Akola, Amravati, Beed"},
+    },
+    "guava": {
+        "displayName": "Guava",
+        "names": {"mr": "पेरू", "hi": "अमरूद", "en": "Guava"},
+        "season": {"mr": "मृग / हस्त बहार (बारमाही)", "hi": "मृग / हस्त बहार (बारहमासी)", "en": "Perennial / Bahar management"},
+        "soil": {"mr": "भुसभुशीत, उत्तम निचऱ्याची मध्यम ते काळी जमीन", "hi": "भुरभुरी अच्छी जल निकासी वाली दोमट मिट्टी", "en": "Well-drained sandy loam to medium black soil"},
+        "duration": {"mr": "बारमाही", "hi": "बारहमासी", "en": "Perennial"},
+        "major_districts": {"mr": "पुणे, नाशिक, सातारा, अहिल्यानगर, अमरावती", "hi": "पुणे, नासिक, सतारा, अहिल्यानगर, अमरावती", "en": "Pune, Nashik, Satara, Ahilyanagar, Amravati"},
+    },
+    "custard_apple": {
+        "displayName": "Custard Apple (Sitaphal)",
+        "names": {"mr": "सीताफळ", "hi": "शरीफा (सीताफल)", "en": "Custard Apple (Sitaphal)"},
+        "season": {"mr": "खरीप / बहार (बारमाही)", "hi": "खरीफ / बहार (बारहमासी)", "en": "Perennial / Rainfed-hardy"},
+        "soil": {"mr": "हलकी, मुरमाड व डोंगरउताराची उत्तम निचऱ्याची जमीन", "hi": "हल्की, पथरीली व अच्छी जल निकासी वाली मिट्टी", "en": "Light rocky or shallow well-drained soil"},
+        "duration": {"mr": "बारमाही", "hi": "बारहमासी", "en": "Perennial"},
+        "major_districts": {"mr": "बीड (अंबेजोगाई), पुणे (पुरंदर), सोलापूर, धाराशिव", "hi": "बीड, पुणे (पुरंदर), सोलापुर, धाराशिव", "en": "Beed, Pune (Purandar), Solapur, Dharashiv"},
+    },
+    "chikoo": {
+        "displayName": "Chikoo (Sapota)",
+        "names": {"mr": "चिकू", "hi": "चीकू", "en": "Chikoo (Sapota)"},
+        "season": {"mr": "बारमाही", "hi": "बारहमासी", "en": "Perennial"},
+        "soil": {"mr": "खोल गाळाची किंवा किनारपट्टीची उत्तम निचऱ्याची जमीन", "hi": "गहरी जलोढ़ या तटीय अच्छी जल निकासी वाली मिट्टी", "en": "Deep alluvial or coastal sandy loam soil"},
+        "duration": {"mr": "बारमाही", "hi": "बारहमासी", "en": "Perennial"},
+        "major_districts": {"mr": "पालघर (डहाणू-घोलवड), ठाणे, रायगड, अमरावती", "hi": "पालघर (डहाणू), ठाणे, रायगढ़, अमरावती", "en": "Palghar (Dahanu-Gholvad), Thane, Raigad, Amravati"},
+    },
+    "turmeric": {
+        "displayName": "Turmeric",
+        "names": {"mr": "हळद", "hi": "हल्दी", "en": "Turmeric"},
+        "season": {"mr": "खरीप (मे-जून लागवड)", "hi": "खरीफ", "en": "Kharif"},
+        "soil": {"mr": "सेंद्रिय युक्त मध्यम ते भारी पाण्याचा निचरा होणारी जमीन", "hi": "जैविक युक्त मध्यम से गहरी अच्छी जल निकासी वाली मिट्टी", "en": "Well-drained loamy or alluvial black soil rich in organic matter"},
+        "duration": {"mr": "८-९ महिने", "hi": "8-9 महीने", "en": "8-9 months"},
+        "major_districts": {"mr": "सांगली, हिंगोली, सातारा, वाशिम, नांदेड", "hi": "सांगली, हिंगोली, सतारा, वाशिम, नांदेड़", "en": "Sangli, Hingoli, Satara, Washim, Nanded"},
+    },
+    "chilli": {
+        "displayName": "Chilli",
+        "names": {"mr": "मिरची", "hi": "मिर्च", "en": "Chilli"},
+        "season": {"mr": "खरीप / रब्बी / उन्हाळी", "hi": "खरीफ / रबी / जायद", "en": "All Seasons"},
+        "soil": {"mr": "मध्यम काळी किंवा गाळाची निचऱ्याची जमीन", "hi": "मध्यम काली या दोमट अच्छी जल निकासी वाली मिट्टी", "en": "Well-drained black loamy soil"},
+        "duration": {"mr": "१३०-१६० दिवस", "hi": "130-160 दिन", "en": "130-160 days"},
+        "major_districts": {"mr": "नंदुरबार, नागपूर (भिवपूर), धुळे, अमरावती, सांगली", "hi": "नंदुरबार, नागपुर, धुले, अमरावती, सांगली", "en": "Nandurbar, Nagpur, Dhule, Amravati, Sangli"},
+    },
+    "ginger": {
+        "displayName": "Ginger",
+        "names": {"mr": "आले (अद्रक)", "hi": "अदरक", "en": "Ginger"},
+        "season": {"mr": "खरीप", "hi": "खरीफ", "en": "Kharif"},
+        "soil": {"mr": "तांबडी किंवा सेंद्रिय युक्त भुसभुशीत जमीन", "hi": "लाल दोमट या भुरभुरी जैविक मिट्टी", "en": "Well-drained sandy loam or red loamy soil rich in humus"},
+        "duration": {"mr": "८-९ महिने", "hi": "8-9 महीने", "en": "8-9 months"},
+        "major_districts": {"mr": "सातारा, छत्रपती संभाजीनगर, सांगली, बीड", "hi": "सतारा, संभाजीनगर, सांगली, बीड", "en": "Satara, Chhatrapati Sambhajinagar, Sangli, Beed"},
+    },
+    "strawberry": {
+        "displayName": "Strawberry",
+        "names": {"mr": "स्ट्रॉबेरी", "hi": "स्ट्रॉबेरी", "en": "Strawberry"},
+        "season": {"mr": "रब्बी / थंड हवामान", "hi": "रबी / ठंडा मौसम", "en": "Rabi / Cool Climate"},
+        "soil": {"mr": "आम्लधर्मी ते तटस्थ सेंद्रिय गाळाची जमीन (pH 5.5-6.5)", "hi": "हल्की अम्लीय जैविक दोमट मिट्टी", "en": "Slightly acidic well-drained sandy loam soil"},
+        "duration": {"mr": "१००-१२० दिवस", "hi": "100-120 दिन", "en": "100-120 days"},
+        "major_districts": {"mr": "सातारा (महाबळेश्वर-पाचगणी), पुणे, नाशिक", "hi": "सतारा (महाबलेश्वर), पुणे, नासिक", "en": "Satara (Mahabaleshwar), Pune, Nashik"},
     },
     "chickpea": {
         "displayName": "Chickpea",

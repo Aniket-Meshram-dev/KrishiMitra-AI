@@ -48,6 +48,7 @@ yarn-error.log*
 *.sqlite3
 uploads/
 server/uploads/
+server/ml_engine/cache/
 
 # Test reports & artifacts
 playwright-report/

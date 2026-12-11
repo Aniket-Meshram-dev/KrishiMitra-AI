@@ -64,7 +64,7 @@ const sidebarItems = [
     icon: Cloud,
   },
   {
-    href: "/dashboard/weather?tab=mandi",
+    href: "/dashboard/mandi",
     id: "mandi",
     icon: TrendingUp,
     badge: "APMC",
@@ -75,61 +75,14 @@ interface DashboardLayoutProps {
   children: React.ReactNode
 }
 
-export function DashboardLayout({ children }: DashboardLayoutProps) {
-  const pathname = usePathname()
-  const router = useRouter()
-  const { lang, setLang, t } = useLanguage()
-  const [isMobileOpen, setIsMobileOpen] = useState(false)
-  const [currentUser, setCurrentUser] = useState<any>(null)
-
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      const stored = localStorage.getItem("krishimitra_user")
-      if (stored) {
-        try {
-          setCurrentUser(JSON.parse(stored))
-        } catch {
-          // ignore
-        }
-      }
-    }
-  }, [])
-
-  const handleLogout = () => {
-    if (typeof window !== "undefined") {
-      localStorage.removeItem("krishimitra_token")
-      localStorage.removeItem("krishimitra_user")
-    }
-    router.push("/login")
-  }
-
-  const cleanName = currentUser?.name?.replace(/\s*\([^)]*\)/g, "") || t("roles.farmer")
-  const userInitials = cleanName
-    ? cleanName.split(" ").map((n: string) => n[0]).slice(0, 2).join("").toUpperCase()
-    : "KM"
-  const roleLabel = t(`roles.${currentUser?.role || "farmer"}`)
-
-  const getPillarLabel = (id: string) => {
-    if (id === "weather") {
-      return lang === "mr" ? "हवामान अंदाज" : lang === "hi" ? "मौसम पूर्वानुमान" : "Weather Forecast"
-    }
-    if (id === "mandi") {
-      return lang === "mr" ? "APMC बाजारभाव" : lang === "hi" ? "APMC मंडी भाव" : "Mandi Prices"
-    }
-    return t(`sidebar.${id}`)
-  }
-
-  const getPillarDesc = (id: string) => {
-    if (id === "weather") {
-      return lang === "mr" ? "७ दिवसांचा अंदाज व फवारणी सल्ला" : lang === "hi" ? "7-दिन पूर्वानुमान व छिड़काव सलाह" : "7-day forecast & spray window"
-    }
-    if (id === "mandi") {
-      return lang === "mr" ? "थेट बाजारभाव व दर चार्ट" : lang === "hi" ? "लाइव मंडी दरें और रुझान" : "Live APMC rates & price trends"
-    }
-    return t(`sidebar.${id}Desc`)
-  }
-
-  const LanguageSwitcher = () => (
+function LanguageSwitcher({
+  lang,
+  setLang,
+}: {
+  lang: Language
+  setLang: (l: Language) => void
+}) {
+  return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant="outline" size="sm" className="h-8 gap-1.5 px-2.5 text-xs font-semibold rounded-lg border-primary/20 bg-background/80 hover:bg-primary/10">
@@ -144,14 +97,42 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
             onClick={() => setLang(l)}
             className={cn("text-xs font-medium cursor-pointer", lang === l && "bg-primary/10 font-bold text-primary")}
           >
-            {LOCALES[l].name}
+            <span>{LOCALES[l].name}</span>
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>
     </DropdownMenu>
   )
+}
 
-  const SidebarContent = () => (
+function SidebarContent({
+  pathname,
+  lang,
+  setLang,
+  t,
+  currentUser,
+  cleanName,
+  userInitials,
+  roleLabel,
+  getPillarLabel,
+  getPillarDesc,
+  onNavigate,
+  onLogout,
+}: {
+  pathname: string
+  lang: Language
+  setLang: (l: Language) => void
+  t: (key: string, fallback?: string) => string
+  currentUser: any
+  cleanName: string
+  userInitials: string
+  roleLabel: string
+  getPillarLabel: (id: string) => string
+  getPillarDesc: (id: string) => string
+  onNavigate: () => void
+  onLogout: () => void
+}) {
+  return (
     <div className="flex flex-col h-full">
       {/* Logo & Language Switcher */}
       <div className="p-4 border-b border-sidebar-border flex items-center justify-between">
@@ -164,7 +145,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
             <Badge variant="secondary" className="ml-1 text-[10px] px-1.5 py-0">AI</Badge>
           </div>
         </Link>
-        <LanguageSwitcher />
+        <LanguageSwitcher lang={lang} setLang={setLang} />
       </div>
 
       {/* Navigation */}
@@ -172,10 +153,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
         <nav className="px-3 space-y-1.5">
           {sidebarItems.map((link) => {
             const basePath = link.href.split("?")[0]
-            const isActive =
-              link.id === "mandi"
-                ? false
-                : pathname === basePath
+            const isActive = pathname === basePath
             const label = getPillarLabel(link.id)
             const desc = getPillarDesc(link.id)
 
@@ -183,7 +161,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
               <Link
                 key={link.href}
                 href={link.href}
-                onClick={() => setIsMobileOpen(false)}
+                onClick={onNavigate}
                 className={cn(
                   "flex items-center gap-3 px-3 py-3 rounded-xl text-sm font-medium transition-all group",
                   isActive
@@ -247,7 +225,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
                 <p className="text-sm font-semibold text-sidebar-foreground truncate">{cleanName}</p>
                 <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
                   <Badge variant="outline" className="text-[10px] py-0 px-1 capitalize">
-                    {roleLabel}
+                    <span>{roleLabel}</span>
                   </Badge>
                   <span className="truncate">
                     {currentUser?.district ? t(`districts.${currentUser.district}`, currentUser.district) : t("districts.Nashik")}
@@ -264,21 +242,89 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
               </div>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
-            <DropdownMenuItem className="text-destructive font-medium cursor-pointer" onClick={handleLogout}>
+            <DropdownMenuItem className="text-destructive font-medium cursor-pointer" onClick={onLogout}>
               <LogOut className="mr-2 h-4 w-4" />
-              {t("nav.signOut")}
+              <span>{t("nav.signOut")}</span>
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
     </div>
   )
+}
+
+export function DashboardLayout({ children }: DashboardLayoutProps) {
+  const pathname = usePathname()
+  const router = useRouter()
+  const { lang, setLang, t } = useLanguage()
+  const [isMobileOpen, setIsMobileOpen] = useState(false)
+  const [currentUser, setCurrentUser] = useState<any>(null)
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const stored = localStorage.getItem("krishimitra_user")
+      if (stored) {
+        try {
+          setCurrentUser(JSON.parse(stored))
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }, [])
+
+  const handleLogout = () => {
+    if (typeof window !== "undefined") {
+      localStorage.removeItem("krishimitra_token")
+      localStorage.removeItem("krishimitra_user")
+    }
+    router.push("/login")
+  }
+
+  const cleanName = currentUser?.name?.replace(/\s*\([^)]*\)/g, "") || t("roles.farmer")
+  const userInitials = cleanName
+    ? cleanName.split(" ").map((n: string) => n[0]).slice(0, 2).join("").toUpperCase()
+    : "KM"
+  const roleLabel = t(`roles.${currentUser?.role || "farmer"}`)
+
+  const getPillarLabel = (id: string) => {
+    if (id === "weather") {
+      return lang === "mr" ? "हवामान अंदाज" : lang === "hi" ? "मौसम पूर्वानुमान" : "Weather Forecast"
+    }
+    if (id === "mandi") {
+      return lang === "mr" ? "APMC बाजारभाव" : lang === "hi" ? "APMC मंडी भाव" : "Mandi Prices"
+    }
+    return t(`sidebar.${id}`)
+  }
+
+  const getPillarDesc = (id: string) => {
+    if (id === "weather") {
+      return lang === "mr" ? "७ दिवसांचा अंदाज व फवारणी सल्ला" : lang === "hi" ? "7-दिन पूर्वानुमान व छिड़काव सलाह" : "7-day forecast & spray window"
+    }
+    if (id === "mandi") {
+      return lang === "mr" ? "थेट बाजारभाव व दर चार्ट" : lang === "hi" ? "लाइव मंडी दरें और रुझान" : "Live APMC rates & price trends"
+    }
+    return t(`sidebar.${id}Desc`)
+  }
 
   return (
     <div className="min-h-screen bg-background">
       {/* Desktop Sidebar */}
       <aside className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:flex lg:w-72 lg:flex-col bg-sidebar border-r border-sidebar-border">
-        <SidebarContent />
+        <SidebarContent
+          pathname={pathname}
+          lang={lang}
+          setLang={setLang}
+          t={t}
+          currentUser={currentUser}
+          cleanName={cleanName}
+          userInitials={userInitials}
+          roleLabel={roleLabel}
+          getPillarLabel={getPillarLabel}
+          getPillarDesc={getPillarDesc}
+          onNavigate={() => setIsMobileOpen(false)}
+          onLogout={handleLogout}
+        />
       </aside>
 
       {/* Mobile Header */}
@@ -291,7 +337,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
         </Link>
 
         <div className="flex items-center gap-2">
-          <LanguageSwitcher />
+          <LanguageSwitcher lang={lang} setLang={setLang} />
           <Sheet open={isMobileOpen} onOpenChange={setIsMobileOpen}>
             <SheetTrigger asChild>
               <Button variant="ghost" size="icon">
@@ -301,7 +347,20 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
             <SheetContent side="left" className="w-72 p-0">
               <SheetTitle className="sr-only">Dashboard Menu</SheetTitle>
               <SheetDescription className="sr-only">Navigation sidebar</SheetDescription>
-              <SidebarContent />
+              <SidebarContent
+                pathname={pathname}
+                lang={lang}
+                setLang={setLang}
+                t={t}
+                currentUser={currentUser}
+                cleanName={cleanName}
+                userInitials={userInitials}
+                roleLabel={roleLabel}
+                getPillarLabel={getPillarLabel}
+                getPillarDesc={getPillarDesc}
+                onNavigate={() => setIsMobileOpen(false)}
+                onLogout={handleLogout}
+              />
             </SheetContent>
           </Sheet>
         </div>

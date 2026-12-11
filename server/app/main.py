@@ -16,6 +16,7 @@ from server.app.models import (  # noqa: F401 - register models before init_db
     ChatMessage,
     MandiPriceCache,
     MandiPriceHistory,
+    OfficialAdvisory,
 )
 from server.app.api.v1 import api_v1_router
 
@@ -107,13 +108,21 @@ def root():
 @app.get("/health")
 def health_check():
     from server.ml_engine.disease_detector.predictor import disease_predictor
+    from server.ml_engine.crop_recommender.dataset import SUPPORTED_CROPS
 
+    unique_classes = len(
+        set(disease_predictor.class_names or []) | set(disease_predictor.orange_classes or [])
+    )
     return {
         "status": "healthy",
         "env": settings.ENV,
         "confidence_threshold": settings.DISEASE_CONFIDENCE_THRESHOLD,
         "disease_model_status": disease_predictor.model_status,
+        "disease_model_arch": disease_predictor.model_arch,
         "disease_classes": len(disease_predictor.class_names),
+        "unique_disease_classes": unique_classes,
+        "orange_specialist_classes": len(disease_predictor.orange_classes or []),
+        "supported_crops": len(SUPPORTED_CROPS),
         "database": "configured",
     }
 

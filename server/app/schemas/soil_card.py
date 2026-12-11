@@ -40,6 +40,8 @@ class SoilCardParseResponse(BaseModel):
     micronutrient_status: Optional[Dict[str, str]] = {}
     recommended_amendments: List[str] = []
     suggested_crops: List[str] = []
+    agro_zone: Optional[str] = None
+    dominant_soil: Optional[str] = None
     crop_reco_prefill: Optional[Dict[str, Any]] = None
 
 

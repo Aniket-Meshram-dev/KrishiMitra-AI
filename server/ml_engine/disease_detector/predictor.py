@@ -31,7 +31,11 @@ class DiseasePredictor:
         self.timm_model_name = "convnext_tiny.fb_in22k_ft_in1k"
         self.temperature = 1.0
         self.class_names: List[str] = list(DISEASE_CLASSES)
+        self.orange_model = None
+        self.orange_classes: List[str] = []
+        self.orange_temp = 1.0
         self._init_model()
+        self._init_orange_specialist()
 
     def _build_architecture(self, arch: str, num_classes: int) -> nn.Module:
         arch_low = (arch or "mobilenet_v3_small").lower()
@@ -134,6 +138,28 @@ class DiseasePredictor:
             self.model_status = f"model_load_error: {exc}"
             print(f"[DiseasePredictor] ERROR: {exc}", flush=True)
 
+    def _init_orange_specialist(self):
+        orange_pth = os.path.join(os.path.dirname(self.model_path), "orange_disease_model.pth")
+        if not os.path.exists(orange_pth):
+            return
+        try:
+            ckpt = torch.load(orange_pth, map_location=self.device, weights_only=True)
+            classes = ckpt.get("class_names") or []
+            arch = ckpt.get("arch", "timm_convnext_tiny")
+            if not classes:
+                return
+            model = self._build_architecture(arch, len(classes))
+            model.load_state_dict(ckpt["model_state_dict"])
+            model = model.to(self.device)
+            model.eval()
+            self.orange_model = model
+            self.orange_classes = list(classes)
+            self.orange_temp = float(ckpt.get("temperature", 1.0))
+            print(f"[DiseasePredictor] Loaded Orange Specialist ({len(self.orange_classes)} classes)", flush=True)
+        except Exception as exc:
+            self.orange_model = None
+            print(f"[DiseasePredictor] Orange specialist skipped: {exc}", flush=True)
+
     def predict_image(
         self,
         image_bytes: bytes,
@@ -233,15 +259,23 @@ class DiseasePredictor:
         except Exception:
             pass
 
-        foliage_mask = (
-            (hsv[:, :, 0] >= 10)
-            & (hsv[:, :, 0] <= 130)
-            & (hsv[:, :, 1] >= 22)
-            & (hsv[:, :, 2] >= 22)
+        # Accept green foliage (hue 12-130) AND ripe fruit peel tones (orange/citrus/pomegranate/mango hue 0-25 & 165-179)
+        plant_mask = (
+            (
+                (hsv[:, :, 0] >= 10)
+                & (hsv[:, :, 0] <= 130)
+                & (hsv[:, :, 1] >= 22)
+                & (hsv[:, :, 2] >= 22)
+            )
+            | (
+                ((hsv[:, :, 0] <= 26) | (hsv[:, :, 0] >= 165))
+                & (hsv[:, :, 1] >= 55)
+                & (hsv[:, :, 2] >= 40)
+            )
         )
-        foliage_ratio = float(np.mean(foliage_mask))
+        foliage_ratio = float(np.mean(plant_mask))
         if foliage_ratio < 0.08:
-            return False, f"insufficient foliage coloration ({foliage_ratio * 100:.1f}% plant pixels)"
+            return False, f"insufficient plant/fruit coloration ({foliage_ratio * 100:.1f}% plant pixels)"
         return True, "ok"
 
     def _extract_leaf_roi_and_severity(self, img: Image.Image) -> Tuple[Image.Image, float]:
@@ -301,19 +335,25 @@ class DiseasePredictor:
         if lang == "mr":
             msg = "पानाचे स्पष्ट छायाचित्र नाही, कृपया पुन्हा फोटो काढा"
             sym = ["अपलोड केलेल्या छायाचित्रात पिकाचे पान स्पष्टपणे ओळखता येत नाही."]
+            causes = [f"पानाची गुणवत्ता किंवा स्पष्टता तपासणी अपयशी ठरली ({reason}). फोटो अंधुक किंवा चुकीचा असू शकतो."]
             prev = ["नैसर्गिक सूर्यप्रकाशात एका पानाचा स्पष्ट आणि केंद्रित फोटो काढा."]
+            crop_disp = "अज्ञात"
         elif lang == "hi":
             msg = "स्पष्ट पत्ती का चित्र नहीं, कृपया दोबारा फोटो लें"
             sym = ["अपलोड किए गए चित्र में फसल की पत्ती स्पष्ट रूप से दिखाई नहीं दे रही है।"]
+            causes = [f"पत्ती गुणवत्ता जांच असफल रही ({reason})। चित्र धुंधला या फसल के बाहर का हो सकता है।"]
             prev = ["प्राकृतिक रोशनी में एक पत्ती का स्पष्ट फोटो लें।"]
+            crop_disp = "अज्ञात"
         else:
             msg = "Not a clear leaf image, please retake"
             sym = ["The uploaded image does not appear to contain a clear, recognizable crop leaf."]
+            causes = [f"Image failed leaf sanity check ({reason}). It may be off-target, monochromatic, blurred, or outside the plant foliage distribution."]
             prev = ["Take a clear, focused photograph of an individual crop leaf in natural daylight."]
+            crop_disp = "Unknown"
 
         return {
             "status": "rejected",
-            "crop": "Unknown",
+            "crop": crop_disp,
             "disease_name": "Not a clear leaf image",
             "marathi_name": "पानाचे स्पष्ट छायाचित्र नाही",
             "hindi_name": "स्पष्ट पत्ती का चित्र नहीं",
@@ -323,9 +363,7 @@ class DiseasePredictor:
             "severity": "uncertain",
             "affected_area_pct": None,
             "symptoms": sym,
-            "causes": [
-                f"Image failed leaf sanity check ({reason}). It may be off-target, monochromatic, blurred, or outside the plant foliage distribution."
-            ],
+            "causes": causes,
             "organic_treatment": [],
             "chemical_treatment": [],
             "prevention": prev,
@@ -337,11 +375,102 @@ class DiseasePredictor:
             "top_predictions": [],
         }
 
-    def _build_top_predictions(self, probs: np.ndarray, lang: str) -> List[Dict[str, Any]]:
+    SUPPORTED_CROP_WHITELIST = (
+        "Tomato, Potato, Grape, Corn / Maize, Orange / Citrus / Mosambi, Lemon, "
+        "Soybean, Chilli / Bell Pepper, Strawberry, Apple, Squash, Peach, Cherry, "
+        "Blueberry, Raspberry, Cotton, Rice, Wheat, Sugarcane, Onion, Pomegranate, "
+        "Banana, Mango, Guava, Papaya, Custard Apple, Watermelon, Turmeric"
+    )
+
+    def _reject_unsupported_crop(
+        self,
+        detected_plant: str = "",
+        top_conf: float = 0.0,
+        threshold: float = 0.90,
+        lang: str = "en",
+    ) -> Dict[str, Any]:
+        plant_tag = f" ({detected_plant})" if detected_plant else ""
+        if lang == "mr":
+            msg = (
+                f"हा फोटो आमच्या यादीतील पिकाचा किंवा फळाचा वाटत नाही{plant_tag}. "
+                "कृपया संत्रा, मोसंबी, कापूस, सोयाबीन, कांदा, टोमॅटो, द्राक्ष, डाळिंब, आंबा, केळी किंवा गहू यांसारख्या समर्थित पिकाचा स्पष्ट फोटो अपलोड करा."
+            )
+            sym = [f"ओळखलेली वनस्पती आमच्या कृषी पीक/फळ यादीबाहेरील आहे{plant_tag}."]
+            causes = ["इतर जंगली वनस्पती, शोभेची झाडे किंवा यादीबाहेरील पानांवर चुकीचा औषध सल्ला टाळण्यासाठी ही सुरक्षा तपासणी लावली आहे."]
+            prev = ["कृपया वरील यादीतून योग्य पीक निवडून त्या पिकाचे स्पष्ट पान किंवा फळ स्कॅन करा."]
+            crop_disp = "यादीबाहेरील वनस्पती"
+        elif lang == "hi":
+            msg = (
+                f"यह फोटो हमारी सूचीबद्ध फसल या फल की पत्ती/फल नहीं लग रहा है{plant_tag}। "
+                "कृपया संतरा, मौसंबी, कपास, सोयाबीन, प्याज, टमाटर, अंगूर, अनार, आम, केला या गेहूं जैसी समर्थित फसल का स्पष्ट फोटो अपलोड करें।"
+            )
+            sym = [f"पहचाना गया पौधा हमारी समर्थित फसल/फल सूची से बाहर है{plant_tag}।"]
+            causes = ["गैर-कृषि पौधों, खरपतवार या सजावटी पत्तियों पर गलत दवा की सलाह रोकने के लिए यह सुरक्षा जांच लागू है।"]
+            prev = ["कृपया सूची से सही फसल चुनकर उसी फसल की पत्ती या फल की स्पष्ट फोटो लें।"]
+            crop_disp = "सूची से बाहर का पौधा"
+        else:
+            msg = (
+                f"This does not appear to be a leaf or fruit from our supported crops & fruits{plant_tag}. "
+                "Please upload a clear photo of a supported crop (e.g., Orange, Mosambi, Cotton, Soybean, Onion, Tomato, Grape, Pomegranate, Mango, Banana, Wheat, Rice)."
+            )
+            sym = [f"Detected foliage/object is outside KrishiMitra's supported agricultural crops & fruits{plant_tag}."]
+            causes = ["Unsupported-plant safety gate blocked diagnosis to prevent unsafe pesticide/fungicide suggestions on wild weeds or non-crop plants."]
+            prev = ["Upload a clear daylight photo of a leaf or fruit belonging to one of the supported crop chips above."]
+            crop_disp = "Unsupported Crop"
+
+        return {
+            "status": "rejected",
+            "crop": crop_disp,
+            "disease_name": "Unsupported plant / non-crop leaf",
+            "marathi_name": "सूचीबाहेरील वनस्पती / पीक नाही",
+            "hindi_name": "असमर्थित पौधा / फसल नहीं",
+            "confidence": round(float(top_conf), 4),
+            "is_uncertain": True,
+            "threshold_applied": threshold,
+            "severity": "uncertain",
+            "affected_area_pct": None,
+            "symptoms": sym,
+            "causes": causes,
+            "organic_treatment": [],
+            "chemical_treatment": [],
+            "prevention": prev,
+            "message": msg,
+            "escalation_available": False,
+            "model_engine": "Gemini Vision + Closed-Scope Crop Safety Gate",
+            "second_opinion_used": True,
+            "dual_ai_verified": False,
+            "top_predictions": [],
+        }
+
+    def _resolve_gemini_guard_flag(
+        self, gem_res: Optional[Dict[str, Any]], top_conf: float, threshold: float, lang: str
+    ) -> Optional[Dict[str, Any]]:
+        if not gem_res:
+            return None
+        if gem_res.get("_not_plant_leaf"):
+            return self._reject_ood_image(
+                reason="Gemini Vision confirmed image does not contain a plant leaf or fruit",
+                top_conf=top_conf,
+                threshold=threshold,
+                lang=lang,
+            )
+        if gem_res.get("_unsupported_crop"):
+            return self._reject_unsupported_crop(
+                detected_plant=gem_res.get("_detected_plant", ""),
+                top_conf=top_conf,
+                threshold=threshold,
+                lang=lang,
+            )
+        return None
+
+    def _build_top_predictions(
+        self, probs: np.ndarray, lang: str, class_list: Optional[List[str]] = None
+    ) -> List[Dict[str, Any]]:
+        names = class_list if class_list is not None else self.class_names
         top_indices = np.argsort(probs)[::-1][:3]
         results = []
         for idx in top_indices:
-            lbl = self.class_names[int(idx)]
+            lbl = names[int(idx)]
             det = get_localized_disease_details(lbl, lang=lang)
             d_name = (
                 det.get("name_mr") if lang == "mr"
@@ -368,7 +497,16 @@ class DiseasePredictor:
             "potato": ("potato", "बटाटा", "आलू"),
             "tomato": ("tomato", "टोमॅटो", "टमाटर"),
             "apple": ("apple", "सफरचंद", "सेब"),
-            "orange": ("orange", "citrus", "संत्रा", "संतरा", "मोसंबी"),
+            "orange": ("orange", "citrus", "mosambi", "संत्रा", "संतरा", "मोसंबी", "मौसंबी"),
+            "lemon": ("lemon", "lime", "लिंबू", "नींबू"),
+            "pomegranate": ("pomegranate", "डाळिंब", "अनार"),
+            "banana": ("banana", "केळी", "केला"),
+            "mango": ("mango", "आंबा", "आम"),
+            "guava": ("guava", "पेरू", "अमरूद"),
+            "papaya": ("papaya", "पपई", "पपीता"),
+            "custard_apple": ("custard", "sitaphal", "सीताफळ", "शरीफा"),
+            "watermelon": ("watermelon", "कलिंगड", "तरबूज"),
+            "turmeric": ("turmeric", "हळद", "हल्दी"),
             "pepper": ("pepper", "chilli", "chili", "मिरची", "मिर्च"),
             "soybean": ("soybean", "सोयाबीन"),
             "strawberry": ("strawberry", "स्ट्रॉबेरी"),
@@ -417,16 +555,20 @@ class DiseasePredictor:
             hint_clause = (
                 f"Farmer selected crop hint: '{crop_hint}'."
                 if crop_hint
-                else "No crop hint selected; identify the crop from the leaf."
+                else "No crop hint selected; identify the crop or fruit from the photo."
             )
             prompt = (
-                f"You are an expert Indian plant pathologist (ICAR/MPKV agronomy specialist). "
-                f"Inspect this leaf image. {hint_clause} "
+                f"You are an expert Indian plant pathologist (ICAR / MPKV Rahuri / NRC Citrus Nagpur agronomy specialist). "
+                f"Inspect this image. Supported agricultural crops & fruits ONLY: [{self.SUPPORTED_CROP_WHITELIST}]. {hint_clause} "
                 f"Respond strictly in JSON (all advice text in {lang_name} language). "
-                "If this is NOT a real plant/leaf photograph (e.g. synthetic texture, wall, sky, face, random object), "
-                "return {\"is_plant_leaf\": false, \"confidence\": 0.0}. "
-                "Otherwise return ONLY JSON: "
-                "{\"is_plant_leaf\": true, \"crop\": string, \"disease_name\": string, "
+                "1) If this is NOT a real plant, leaf, or agricultural fruit photograph (e.g. wall, sky, face, random non-plant object, synthetic noise), "
+                "return {\"is_plant_leaf\": false, \"is_supported_crop\": false, \"confidence\": 0.0}. "
+                "2) If it IS a plant/leaf/fruit, check if it genuinely belongs to one of the supported agricultural crops & fruits above. "
+                "If it is an unrelated wild weed, ornamental/garden plant (e.g., Neem, Rose, Money Plant, Grass, Banyan, Cactus), or unsupported tree, "
+                "return {\"is_plant_leaf\": true, \"is_supported_crop\": false, \"detected_plant_name\": string, \"confidence\": number}. "
+                "3) Otherwise (when it genuinely belongs to a supported crop or fruit) return ONLY JSON: "
+                "{\"is_plant_leaf\": true, \"is_supported_crop\": true, \"detected_plant_name\": string, "
+                "\"crop\": string, \"disease_name\": string, "
                 "\"marathi_name\": string, \"hindi_name\": string, \"confidence\": number (0.0-1.0), "
                 "\"severity\": \"none\"|\"low\"|\"medium\"|\"high\"|\"critical\", "
                 "\"symptoms\": [string], \"causes\": [string], "
@@ -455,6 +597,11 @@ class DiseasePredictor:
                 return None
             if not data.get("is_plant_leaf"):
                 return {"_not_plant_leaf": True}
+            if data.get("is_supported_crop") is False:
+                return {
+                    "_unsupported_crop": True,
+                    "_detected_plant": (data.get("detected_plant_name") or data.get("crop") or "").strip(),
+                }
             conf = float(data.get("confidence", 0.0))
             if conf < 0.72:
                 return None
@@ -546,19 +693,62 @@ class DiseasePredictor:
         top_predictions = self._build_top_predictions(probs, lang=lang)
         hint_status = self._crop_hint_in_local_model(crop_hint)
 
-        # Expanded external crop outside trained weights -> Gemini Vision
-        if hint_status == "external_crop":
-            gem_res = self._gemini_vision_second_opinion(image_bytes, crop_hint, lang, threshold)
-            if gem_res and gem_res.get("_not_plant_leaf"):
-                return self._reject_ood_image(
-                    reason="Gemini Vision confirmed image does not contain a plant leaf",
-                    top_conf=top_conf,
+        # If dedicated Orange specialist model is trained & farmer scanned Orange/Citrus (or Auto detected Orange),
+        # run specialist 4-class Citrus model before falling back to Gemini Vision.
+        if self.orange_model is not None and (
+            hint_status == "orange" or (hint_status is None and "orange" in self.class_names[top_idx].lower())
+        ):
+            with torch.inference_mode():
+                o_out = self.orange_model(batch_fast) / max(self.orange_temp, 0.05)
+                o_probs = torch.softmax(o_out, dim=1).mean(dim=0).cpu().numpy()
+            o_idx = int(np.argmax(o_probs))
+            o_conf = float(o_probs[o_idx])
+            o_label = self.orange_classes[o_idx]
+            o_top = self._build_top_predictions(o_probs, lang=lang, class_list=self.orange_classes)
+            if o_conf >= threshold:
+                return self._format_response(
+                    pred_label=o_label,
+                    confidence=o_conf,
                     threshold=threshold,
+                    model_type="ConvNeXt-Tiny Orange Specialist (2x TTA + ROI)",
                     lang=lang,
+                    top_predictions=o_top,
+                    affected_area_pct=0.0 if "healthy" in o_label.lower() else affected_pct,
                 )
+            if hint_status == "orange":
+                gem_res = self._gemini_vision_second_opinion(image_bytes, crop_hint, lang, threshold)
+                guard_rej = self._resolve_gemini_guard_flag(gem_res, o_conf, threshold, lang)
+                if guard_rej:
+                    return guard_rej
+                if gem_res:
+                    gem_res["top_predictions"] = o_top
+                    gem_res["affected_area_pct"] = 0.0 if "healthy" in gem_res.get("disease_name", "").lower() else affected_pct
+                    return gem_res
+                return self._format_response(
+                    pred_label=o_label,
+                    confidence=o_conf,
+                    threshold=threshold,
+                    model_type="ConvNeXt-Tiny Orange Specialist (2x TTA + ROI)",
+                    lang=lang,
+                    top_predictions=o_top,
+                    affected_area_pct=affected_pct,
+                )
+
+        # Expanded external crop outside trained weights -> Gemini Vision
+        # Also route Orange/Citrus through Gemini Vision when the active checkpoint only covers 1 Orange class (HLB),
+        # so Healthy Orange, Citrus Canker, Black Spot, Scab, Melanose, and fruit photos are classified accurately!
+        orange_class_count = len(self.orange_classes) if self.orange_model is not None else sum(
+            1 for cname in self.class_names if "orange" in cname.lower() or "citrus" in cname.lower()
+        )
+        needs_multi_orange_vision = hint_status == "orange" and orange_class_count <= 1
+        if hint_status == "external_crop" or needs_multi_orange_vision:
+            gem_res = self._gemini_vision_second_opinion(image_bytes, crop_hint, lang, threshold)
+            guard_rej = self._resolve_gemini_guard_flag(gem_res, top_conf, threshold, lang)
+            if guard_rej:
+                return guard_rej
             if gem_res:
                 gem_res["top_predictions"] = top_predictions
-                gem_res["affected_area_pct"] = affected_pct
+                gem_res["affected_area_pct"] = 0.0 if "healthy" in gem_res.get("disease_name", "").lower() else affected_pct
                 return gem_res
 
         # For 66 classes (max entropy ~4.19), only hard-reject as OOD if diffuse near-uniform entropy (>3.65)
@@ -614,6 +804,15 @@ class DiseasePredictor:
                     else:
                         top_conf = float(probs[best_in_crop_idx])
                 else:
+                    crop_disp = DISEASE_DETAILS.get(pred_label, {})
+                    expected_loc = expected
+                    for d_info in DISEASE_DETAILS.values():
+                        if expected in d_info.get("crop", "").lower():
+                            expected_loc = (
+                                d_info.get("crop_mr") if lang == "mr"
+                                else (d_info.get("crop_hi") if lang == "hi" else d_info.get("crop"))
+                            ) or expected
+                            break
                     mismatch_msg = (
                         "निवडलेले पीक आणि छायाचित्रातील पीक जुळत नाही. कृपया पीक निवड किंवा फोटो तपासा."
                         if lang == "mr"
@@ -625,7 +824,7 @@ class DiseasePredictor:
                     )
                     return {
                         "status": "uncertain",
-                        "crop": expected,
+                        "crop": expected_loc,
                         "disease_name": "Crop mismatch",
                         "marathi_name": "पीक जुळत नाही",
                         "hindi_name": "फसल मेल नहीं खाती",
@@ -647,27 +846,33 @@ class DiseasePredictor:
                         "top_predictions": top_predictions,
                     }
 
-        # Dual-AI Cross-Verification for borderline confidence (< threshold) or critical severity
+        # Dual-AI Cross-Verification for borderline confidence, strict Auto-Detect check (< 0.95), or critical severity
         severity = DISEASE_DETAILS.get(pred_label, {}).get("severity", "medium")
         dual_verified = False
         model_engine_label = f"PyTorch-{self.model_arch} ({tta_tag})"
+        needs_auto_verify = hint_status is None and (top_conf < 0.95 or margin < 0.85)
 
-        if top_conf < threshold:
+        if top_conf < threshold or needs_auto_verify:
             gem_res = self._gemini_vision_second_opinion(image_bytes, crop_hint, lang, threshold)
-            if gem_res and gem_res.get("_not_plant_leaf"):
-                return self._reject_ood_image(
-                    reason="Gemini Vision confirmed image does not contain a plant leaf",
-                    top_conf=top_conf,
-                    threshold=threshold,
-                    lang=lang,
-                )
-            if gem_res:
+            guard_rej = self._resolve_gemini_guard_flag(gem_res, top_conf, threshold, lang)
+            if guard_rej:
+                return guard_rej
+            if gem_res and top_conf < threshold:
                 gem_res["top_predictions"] = top_predictions
                 gem_res["affected_area_pct"] = 0.0 if "healthy" in gem_res.get("disease_name", "").lower() else affected_pct
                 return gem_res
+            if gem_res:
+                local_crop = DISEASE_DETAILS.get(pred_label, {}).get("crop", "").lower().split("/")[0].strip()
+                gem_crop = (gem_res.get("crop") or "").lower()
+                if local_crop and local_crop in gem_crop:
+                    dual_verified = True
+                    model_engine_label = f"ConvNeXt-Tiny ({tta_tag}) + Gemini Vision (Dual-AI Verified)"
         elif severity == "critical" and top_conf < 0.96:
             gem_res = self._gemini_vision_second_opinion(image_bytes, crop_hint, lang, threshold)
-            if gem_res and not gem_res.get("_not_plant_leaf"):
+            guard_rej = self._resolve_gemini_guard_flag(gem_res, top_conf, threshold, lang)
+            if guard_rej:
+                return guard_rej
+            if gem_res:
                 local_crop = DISEASE_DETAILS.get(pred_label, {}).get("crop", "").lower().split("/")[0].strip()
                 gem_crop = (gem_res.get("crop") or "").lower()
                 if local_crop and local_crop in gem_crop:
@@ -726,7 +931,8 @@ class DiseasePredictor:
 
             return {
                 "status": "uncertain",
-                "crop": details.get("crop_en", "Unknown"),
+                "crop": details.get("crop", "Unknown"),
+                "crop_en": details.get("crop_en", "Unknown"),
                 "disease_name": "Uncertain",
                 "marathi_name": "खात्रीशीर निदान नाही",
                 "hindi_name": "संदेहास्पद निदान",

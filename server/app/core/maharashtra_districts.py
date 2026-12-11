@@ -5,6 +5,7 @@ average annual/seasonal rainfall baseline (mm), and Agmarknet API district alias
 """
 
 from typing import Dict, List, Optional, Tuple
+from server.app.core.maharashtra_agro_zones import get_district_agronomy
 
 MAHARASHTRA_DISTRICTS: Dict[str, Dict] = {
     "ahmednagar": {
@@ -408,10 +409,12 @@ def resolve_district_key(district: str) -> Optional[str]:
 def get_district_meta(district: str) -> Tuple[str, Dict]:
     key = resolve_district_key(district)
     if key:
-        return key, MAHARASHTRA_DISTRICTS[key]
+        meta = dict(MAHARASHTRA_DISTRICTS[key])
+        meta.update(get_district_agronomy(key))
+        return key, meta
     # Unknown/custom district fallback metadata
     title = (district or "Nashik").strip().title()
-    return title.lower(), {
+    fallback = {
         "name": title,
         "mr": title,
         "hi": title,
@@ -421,19 +424,28 @@ def get_district_meta(district: str) -> Tuple[str, Dict]:
         "rainfall_mm": 800.0,
         "agmarknet_aliases": [title],
     }
+    fallback.update(get_district_agronomy(title.lower()))
+    return title.lower(), fallback
 
 
 def list_all_districts() -> List[Dict]:
-    return [
-        {
-            "key": k,
-            "name": v["name"],
-            "mr": v["mr"],
-            "hi": v["hi"],
-            "en": v["en"],
-            "lat": v["lat"],
-            "lon": v["lon"],
-            "rainfall_mm": v["rainfall_mm"],
-        }
-        for k, v in sorted(MAHARASHTRA_DISTRICTS.items(), key=lambda x: x[1]["en"])
-    ]
+    items: List[Dict] = []
+    for k, v in sorted(MAHARASHTRA_DISTRICTS.items(), key=lambda x: x[1]["en"]):
+        agro = get_district_agronomy(k)
+        items.append(
+            {
+                "key": k,
+                "name": v["name"],
+                "mr": v["mr"],
+                "hi": v["hi"],
+                "en": v["en"],
+                "lat": v["lat"],
+                "lon": v["lon"],
+                "rainfall_mm": v["rainfall_mm"],
+                "agro_zone": agro["agro_zone"],
+                "dominant_soil": agro["dominant_soil"],
+                "primary_crops": agro["primary_crops"],
+                "secondary_crops": agro["secondary_crops"],
+            }
+        )
+    return items
