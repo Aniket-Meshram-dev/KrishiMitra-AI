@@ -908,14 +908,14 @@ export default function FarmerProfilePage() {
                             : "First crop is treated as your #1 primary crop across Mandi, Scanner & AI Chat."}
                       </CardDescription>
                     </div>
-                    <div className="relative sm:w-64">
+                    <div className="relative sm:w-72 shrink-0">
                       <Input
                         value={cropFilter}
                         onChange={(e) => setCropFilter(e.target.value)}
                         onKeyDown={(e) => {
                           if (e.key === "Enter") e.preventDefault()
                         }}
-                        placeholder={lang === "mr" ? "पीक शोधा (उदा. संत्रा, कापूस)..." : lang === "hi" ? "फसल खोजें (जैसे संतरा, सोयाबीन)..." : "Search crop (e.g. Orange, Cotton)..."}
+                        placeholder={lang === "mr" ? "३९ पिके शोधा (उदा. संत्रा)..." : lang === "hi" ? "39 फसलें खोजें (जैसे संतरा)..." : "Search 39 crops (e.g. Orange)..."}
                         className="h-9 text-xs pr-8"
                       />
                       {cropFilter && (
@@ -1003,8 +1003,10 @@ export default function FarmerProfilePage() {
 
                   <div className="flex justify-end pt-2">
                     <Button type="submit" disabled={saving} className="gap-2 px-6">
-                      {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                      {lang === "mr" ? "प्रोफाइल जतन करा" : lang === "hi" ? "प्रोफ़ाइल सहेजें" : "Save Full Farmer Profile"}
+                      {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : saveSuccess ? <CheckCircle2 className="w-4 h-4" /> : <Save className="w-4 h-4" />}
+                      {saveSuccess
+                        ? lang === "mr" ? "सेव्ह झाले ✓" : lang === "hi" ? "सेव हो गया ✓" : "Saved ✓"
+                        : lang === "mr" ? "प्रोफाइल जतन करा" : lang === "hi" ? "प्रोफ़ाइल सहेजें" : "Save Profile"}
                     </Button>
                   </div>
                 </CardContent>
