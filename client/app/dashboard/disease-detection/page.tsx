@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useRef, useEffect } from "react"
+import Link from "next/link"
 import { DashboardLayout } from "@/components/dashboard/dashboard-layout"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -28,6 +29,10 @@ import {
   ChevronsUpDown,
   Volume2,
   VolumeX,
+  ArrowRight,
+  Bot,
+  Stethoscope,
+  Printer,
 } from "lucide-react"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import {
@@ -417,11 +422,11 @@ export default function DiseaseDetectionPage() {
   const localizeSeverity = (sev?: string) => {
     const s = (sev || "").toLowerCase()
     const map: Record<string, { mr: string; hi: string; en: string }> = {
-      none: { mr: "निरोगी", hi: "स्वस्थ", en: "None (Healthy)" },
-      low: { mr: "कमी तीव्रता", hi: "कम गंभीरता", en: "Low" },
-      medium: { mr: "मध्यम तीव्रता", hi: "मध्यम गंभीरता", en: "Medium" },
-      high: { mr: "जास्त तीव्रता", hi: "अधिक गंभीरता", en: "High" },
-      critical: { mr: "अतिगंभीर", hi: "अत्यधिक गंभीर", en: "Critical" },
+      none: { mr: "निरोगी", hi: "स्वस्थ", en: "Healthy (None)" },
+      low: { mr: "कमी तीव्रता", hi: "कम गंभीरता", en: "Severity: Low" },
+      medium: { mr: "मध्यम तीव्रता", hi: "मध्यम गंभीरता", en: "Severity: Medium" },
+      high: { mr: "जास्त तीव्रता", hi: "अधिक गंभीरता", en: "Severity: High" },
+      critical: { mr: "अतिगंभीर", hi: "अत्यधिक गंभीर", en: "Severity: Critical" },
     }
     return map[s] ? map[s][lang] : sev
   }
@@ -477,6 +482,7 @@ export default function DiseaseDetectionPage() {
                 size="sm"
                 className="text-xs h-8 rounded-full gap-1.5"
               >
+                <Sprout className="w-3.5 h-3.5" />
                 <span>
                   {!QUICK_CROP_KEYS.includes(selectedCrop)
                     ? (() => {
@@ -532,7 +538,7 @@ export default function DiseaseDetectionPage() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
           {/* Upload Area */}
           <Card className="border-border">
             <CardHeader>
@@ -780,10 +786,12 @@ export default function DiseaseDetectionPage() {
                           )}
                         </Button>
                       </div>
-                      <p className="text-[11px] text-muted-foreground flex items-center gap-1">
-                        <Microscope className="w-3 h-3" />
-                        {t("disease.verifiedScanLabel")}
-                      </p>
+                      {!(result.second_opinion_used || result.dual_ai_verified) && (
+                        <p className="text-[11px] text-muted-foreground flex items-center gap-1">
+                          <Microscope className="w-3 h-3" />
+                          {t("disease.verifiedScanLabel")}
+                        </p>
+                      )}
                     </div>
                   </div>
 
@@ -939,10 +947,44 @@ export default function DiseaseDetectionPage() {
                       </ul>
                     </div>
                   )}
+
+                  {/* Quick Next Actions after Diagnosis */}
+                  <div className="pt-3 border-t border-border/60 flex flex-wrap items-center gap-2">
+                    <Link
+                      href={`/dashboard/chatbot?q=${encodeURIComponent(
+                        lang === "mr"
+                          ? `${localizeCropName(result.crop)} पिकावरील ${getLocalizedDiseaseName(result)} बाबत मार्गदर्शन द्या.`
+                          : lang === "hi"
+                          ? `${localizeCropName(result.crop)} फसल में ${getLocalizedDiseaseName(result)} के बारे में विस्तार से सलाह दें।`
+                          : `Give detailed management advice for ${getLocalizedDiseaseName(result)} in ${localizeCropName(result.crop)}.`
+                      )}`}
+                    >
+                      <Button size="sm" variant="outline" className="rounded-xl text-xs gap-1.5">
+                        <Bot className="w-3.5 h-3.5 text-primary" />
+                        {t("sidebar.chatbot")}
+                      </Button>
+                    </Link>
+                    <Link href="/dashboard/expert-consult">
+                      <Button
+                        size="sm"
+                        variant={result.is_uncertain || result.severity === "high" || result.severity === "critical" ? "default" : "outline"}
+                        className="rounded-xl text-xs gap-1.5"
+                      >
+                        <Stethoscope className="w-3.5 h-3.5" />
+                        {t("sidebar.expertConsult")}
+                      </Button>
+                    </Link>
+                    <Link href="/dashboard/queries?type=scan">
+                      <Button size="sm" variant="ghost" className="rounded-xl text-xs gap-1.5">
+                        <Printer className="w-3.5 h-3.5" />
+                        {t("dashboard.viewAllQueries")}
+                      </Button>
+                    </Link>
+                  </div>
                 </CardContent>
               </Card>
             ) : (
-              <Card className="border-border border-dashed h-full min-h-[300px] flex items-center justify-center p-6 sm:p-8">
+              <Card className="border-border border-dashed min-h-[300px] flex items-center justify-center p-6 sm:p-8">
                 <div className="space-y-4 max-w-sm w-full">
                   <div className="text-center space-y-2">
                     <div className="w-12 h-12 rounded-full bg-primary/10 text-primary flex items-center justify-center mx-auto">
@@ -963,38 +1005,61 @@ export default function DiseaseDetectionPage() {
                 </div>
               </Card>
             )}
-
-            {scanHistory.length > 0 && (
-              <Card className="border-border">
-                <CardHeader className="py-3">
-                  <CardTitle className="text-sm flex items-center gap-1.5">
-                    <History className="w-4 h-4 text-primary" />
-                    {t("disease.historyTitle")}
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="py-2 space-y-2">
-                  {scanHistory.slice(0, 4).map((scan: any, idx: number) => (
-                    <div key={idx} className="flex items-center justify-between p-2 rounded-lg bg-muted/40 text-xs">
-                      <div>
-                        <span className="font-medium text-foreground">
-                          {scan.crop} — {scan.disease_predicted}
-                        </span>
-                        <p className="text-[11px] text-muted-foreground">
-                          {scan.is_uncertain
-                            ? `⚠️ ${t("disease.uncertainTitle")}`
-                            : `✓ ${(scan.confidence * 100).toFixed(0)}% ${t("disease.confidence")}`}
-                        </p>
-                      </div>
-                      <Badge variant={scan.is_uncertain ? "outline" : "secondary"}>
-                        {scan.is_uncertain ? t("statuses.pending") : t("statuses.resolved")}
-                      </Badge>
-                    </div>
-                  ))}
-                </CardContent>
-              </Card>
-            )}
           </div>
         </div>
+
+        {scanHistory.length > 0 && (
+          <Card className="border-border">
+            <CardHeader className="py-3.5 flex flex-row items-center justify-between gap-2">
+              <CardTitle className="text-sm flex items-center gap-1.5">
+                <History className="w-4 h-4 text-primary" />
+                {t("disease.historyTitle")}
+              </CardTitle>
+              <Link
+                href="/dashboard/queries?type=scan"
+                className="text-xs font-semibold text-primary hover:underline inline-flex items-center gap-1"
+              >
+                {t("dashboard.viewAllQueries")}
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </CardHeader>
+            <CardContent className="pt-0 pb-4 grid sm:grid-cols-2 gap-2.5">
+              {scanHistory.slice(0, 4).map((scan: any, idx: number) => {
+                const isHealthy = (scan.disease_predicted || "").toLowerCase().includes("healthy") ||
+                  (scan.disease_predicted || "").includes("निरोगी") ||
+                  (scan.disease_predicted || "").includes("स्वस्थ")
+                return (
+                  <Link
+                    key={scan.id || idx}
+                    href={`/dashboard/queries?id=SCN-${scan.id}`}
+                    className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border/60 bg-muted/30 hover:bg-muted/60 hover:border-primary/40 transition-colors text-xs group"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold text-foreground group-hover:text-primary transition-colors truncate">
+                        {scan.crop} — {scan.disease_predicted}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground mt-0.5">
+                        {scan.is_uncertain
+                          ? `⚠️ ${t("disease.uncertainTitle")}`
+                          : `✓ ${(scan.confidence * 100).toFixed(0)}% ${t("disease.confidence")}`}
+                      </p>
+                    </div>
+                    <Badge
+                      variant={scan.is_uncertain ? "warning" : isHealthy ? "success" : "secondary"}
+                      className="flex-shrink-0 text-[10px]"
+                    >
+                      {scan.is_uncertain
+                        ? t("statuses.uncertain")
+                        : isHealthy
+                        ? t("statuses.healthy")
+                        : t("statuses.resolved")}
+                    </Badge>
+                  </Link>
+                )
+              })}
+            </CardContent>
+          </Card>
+        )}
       </div>
     </DashboardLayout>
   )

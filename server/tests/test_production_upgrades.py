@@ -159,12 +159,19 @@ def test_agmarknet_live_spellings_resolve():
 
 
 def test_trilingual_disease_details():
+    from server.app.api.v1.disease import localize_scan_fields
+
     mr = get_localized_disease_details("Tomato___Early_blight", "mr")
     hi = get_localized_disease_details("Tomato___Early_blight", "hi")
     en = get_localized_disease_details("Tomato___Early_blight", "en")
     assert mr["symptoms"] != en["symptoms"]
     assert hi["symptoms"] != en["symptoms"]
     assert mr["chemical_treatment"] != hi["chemical_treatment"]
+
+    c_en, d_en = localize_scan_fields("Orange / Citrus", "सिट्रस कैंकर (Citrus Canker)", "en")
+    assert "citrus" in c_en.lower() or "orange" in c_en.lower()
+    assert "citrus canker" in d_en.lower()
+    assert all(ord(ch) < 128 or ch in "/() -" for ch in d_en)
 
 
 def test_soil_card_no_fake_ec_oc_or_amendment_defaults():

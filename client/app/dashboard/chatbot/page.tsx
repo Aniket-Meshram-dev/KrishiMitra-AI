@@ -98,6 +98,15 @@ export default function ChatbotPage() {
     ])
   }, [language])
 
+  // Prefill query input when navigated from Disease Scanner ("Ask KrishiMitra AI")
+  useEffect(() => {
+    if (typeof window === "undefined") return
+    const q = new URLSearchParams(window.location.search).get("q")
+    if (q && q.trim()) {
+      setInput(q.trim())
+    }
+  }, [])
+
   useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight

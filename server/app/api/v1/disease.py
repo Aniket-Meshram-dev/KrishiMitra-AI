@@ -141,8 +141,8 @@ def localize_scan_fields(crop_raw: Optional[str], disease_raw: Optional[str], la
                 ) or d_raw
                 matched = True
                 break
-        # 2. Crop + disease keyword overlap match (covers Gemini Vision variations like "Sugarcane Rust (Common Rust)")
-        if not matched and lang in ("mr", "hi"):
+        # 2. Crop + disease keyword overlap match (covers mixed-language / Gemini Vision variations like "सिट्रस कैंकर (Citrus Canker)")
+        if not matched:
             import re as _re
             d_tokens = {tok for tok in _re.findall(r"[a-z]+", d_low) if len(tok) >= 3 and tok not in {"common", "disease", "virus", "leaf"}}
             best_score = 0
@@ -157,7 +157,10 @@ def localize_scan_fields(crop_raw: Optional[str], disease_raw: Optional[str], la
                     best_score = overlap
                     best_info = info
             if best_info and best_score >= 1:
-                d_loc = (best_info.get("name_mr") if lang == "mr" else best_info.get("name_hi")) or d_raw
+                d_loc = (
+                    best_info.get("name_mr") if lang == "mr"
+                    else (best_info.get("name_hi") if lang == "hi" else best_info.get("disease"))
+                ) or d_raw
 
     c_loc = c_raw
     if c_raw.lower() in ("unknown", "अज्ञात"):
