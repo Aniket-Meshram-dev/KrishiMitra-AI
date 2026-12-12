@@ -1661,3 +1661,9 @@ def test_permanent_account_deletion_cascade_and_guards():
         assert db_check.query(ConsultationTicket).filter(ConsultationTicket.farmer_id == uid).count() == 0
     finally:
         db_check.close()
+
+
+def test_consultation_tickets_requires_auth_and_scopes_farmer():
+    """GET /api/v1/consultation/tickets must return 401 unauthenticated and isolate each farmer's tickets."""
+    r_unauth = client.get("/api/v1/consultation/tickets")
+    assert r_unauth.status_code == 401

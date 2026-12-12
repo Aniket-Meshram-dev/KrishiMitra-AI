@@ -149,13 +149,12 @@ async def create_consultation_ticket_with_image(
 def get_tickets(
     lang: Optional[str] = None,
     accept_language: Optional[str] = Header(None, alias="Accept-Language"),
-    current_user: Optional[User] = Depends(get_current_user),
+    current_user: User = Depends(require_current_user),
     db: Session = Depends(get_db)
 ):
     query = db.query(ConsultationTicket)
-    if current_user and current_user.role == "farmer":
+    if current_user.role not in ["officer", "admin"]:
         query = query.filter(ConsultationTicket.farmer_id == current_user.id)
-    # Officers and Admins can view all tickets
     tickets = query.order_by(ConsultationTicket.created_at.desc()).limit(50).all()
     return [_serialize_ticket(t) for t in tickets]
 

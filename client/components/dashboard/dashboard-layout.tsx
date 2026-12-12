@@ -33,11 +33,14 @@ import {
   Stethoscope,
   User as UserIcon,
   HelpCircle,
+  Loader2,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { BrandLogo } from "@/components/brand-logo"
 import { useLanguage } from "@/lib/language-context"
 import { LOCALES, Language } from "@/lib/i18n"
+import { apiClient } from "@/lib/api-client"
+import { clearAuthSession } from "@/lib/auth-utils"
 
 // Core Agricultural Pillars + Query History & AI Assistant
 const sidebarItems = [
@@ -295,31 +298,83 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
   const { lang, setLang, t } = useLanguage()
   const [isMobileOpen, setIsMobileOpen] = useState(false)
   const [currentUser, setCurrentUser] = useState<any>(null)
+  const [authStatus, setAuthStatus] = useState<"checking" | "authorized" | "unauthorized">("checking")
 
   useEffect(() => {
-    const syncUser = () => {
-      if (typeof window !== "undefined") {
-        const stored = localStorage.getItem("krishimitra_user")
-        if (stored) {
-          try {
-            setCurrentUser(JSON.parse(stored))
-          } catch {
-            // ignore
-          }
+    let active = true
+    const redirectToLogin = () => {
+      if (!active) return
+      clearAuthSession()
+      setAuthStatus("unauthorized")
+      const nextTarget = pathname && pathname.startsWith("/dashboard") ? pathname : "/dashboard"
+      router.replace(`/login?next=${encodeURIComponent(nextTarget)}`)
+    }
+
+    const verifyAuth = async () => {
+      if (typeof window === "undefined") return
+      const token = localStorage.getItem("krishimitra_token")
+      const storedRaw = localStorage.getItem("krishimitra_user")
+      if (!token || !storedRaw) {
+        redirectToLogin()
+        return
+      }
+
+      try {
+        const parsed = JSON.parse(storedRaw)
+        setCurrentUser(parsed)
+      } catch {
+        redirectToLogin()
+        return
+      }
+
+      try {
+        const me = await apiClient.getMe()
+        if (!active) return
+        if (!me) {
+          redirectToLogin()
+          return
         }
+        setCurrentUser((prev: any) => {
+          const merged = { ...(prev || {}), ...me }
+          try {
+            localStorage.setItem("krishimitra_user", JSON.stringify(merged))
+          } catch {}
+          return merged
+        })
+        setAuthStatus("authorized")
+      } catch {
+        if (active) setAuthStatus("authorized")
       }
     }
-    syncUser()
+
+    const syncUser = () => {
+      if (typeof window === "undefined") return
+      const token = localStorage.getItem("krishimitra_token")
+      const stored = localStorage.getItem("krishimitra_user")
+      if (!token || !stored) {
+        redirectToLogin()
+        return
+      }
+      try {
+        setCurrentUser(JSON.parse(stored))
+      } catch {}
+    }
+
+    verifyAuth()
     window.addEventListener("profileUpdated", syncUser)
-    return () => window.removeEventListener("profileUpdated", syncUser)
-  }, [])
+    window.addEventListener("authExpired", redirectToLogin)
+    window.addEventListener("storage", syncUser)
+    return () => {
+      active = false
+      window.removeEventListener("profileUpdated", syncUser)
+      window.removeEventListener("authExpired", redirectToLogin)
+      window.removeEventListener("storage", syncUser)
+    }
+  }, [pathname, router])
 
   const handleLogout = () => {
-    if (typeof window !== "undefined") {
-      localStorage.removeItem("krishimitra_token")
-      localStorage.removeItem("krishimitra_user")
-    }
-    router.push("/login")
+    clearAuthSession()
+    router.replace("/login")
   }
 
   const cleanName = currentUser?.name?.replace(/\s*\([^)]*\)/g, "") || t("roles.farmer")
@@ -346,6 +401,24 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
       return lang === "mr" ? "थेट बाजारभाव व दर चार्ट" : lang === "hi" ? "लाइव मंडी दरें और रुझान" : "Live APMC rates & price trends"
     }
     return t(`sidebar.${id}Desc`)
+  }
+
+  if (authStatus !== "authorized") {
+    return (
+      <div className="min-h-screen bg-background flex flex-col items-center justify-center p-6 gap-4">
+        <BrandLogo size="lg" badge="AI" />
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="w-4 h-4 animate-spin text-primary" />
+          <span>
+            {lang === "mr"
+              ? "खाते सुरक्षितपणे तपासत आहे..."
+              : lang === "hi"
+                ? "खाता सुरक्षित रूप से सत्यापित किया जा रहा है..."
+                : "Verifying authenticated session..."}
+          </span>
+        </div>
+      </div>
+    )
   }
 
   return (

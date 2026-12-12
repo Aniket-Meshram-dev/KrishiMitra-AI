@@ -17,9 +17,11 @@ import {
 } from "lucide-react"
 import { useLanguage } from "@/lib/language-context"
 import { apiClient } from "@/lib/api-client"
+import { getRoleHomePath, useAuthSession } from "@/lib/auth-utils"
 
 export function HeroSection() {
   const { lang, t } = useLanguage()
+  const { hydrated, isAuthenticated, user, portalHref } = useAuthSession()
   const sectionRef = useRef<HTMLElement>(null)
   const shouldReduceMotion = useReducedMotion()
 
@@ -152,8 +154,8 @@ export function HeroSection() {
                 size="lg"
                 className="rounded-2xl px-7 text-base font-semibold shadow-lg shadow-primary/25 hover:shadow-xl hover:shadow-primary/30 transition-all"
               >
-                <Link href="/register">
-                  <span>{t("landing.ctaPrimary")}</span>
+                <Link href={hydrated && isAuthenticated ? getRoleHomePath(user?.role) : "/register"}>
+                  <span>{hydrated && isAuthenticated ? t("nav.dashboard") : t("landing.ctaPrimary")}</span>
                   <ArrowRight className="w-4 h-4 ml-1" />
                 </Link>
               </Button>
@@ -245,7 +247,7 @@ export function HeroSection() {
                   className="absolute top-3 left-3 sm:top-4 sm:left-4 max-w-[calc(100%-1.5rem)]"
                 >
                   <Link
-                    href="/dashboard/weather"
+                    href={portalHref("/dashboard/weather")}
                     className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-2xl bg-background/90 backdrop-blur-md border border-white/40 shadow-lg hover:scale-[1.02] transition-transform"
                   >
                     <span className="w-8 h-8 rounded-xl bg-sky-500/15 text-sky-600 flex items-center justify-center shrink-0">
@@ -275,7 +277,7 @@ export function HeroSection() {
                   className="absolute bottom-3 left-3 right-3 sm:bottom-4 sm:left-4 sm:right-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5"
                 >
                   <Link
-                    href="/dashboard/disease-detection"
+                    href={portalHref("/dashboard/disease-detection")}
                     className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl bg-background/92 backdrop-blur-md border border-white/40 shadow-lg hover:border-primary/50 transition-all"
                   >
                     <span className="w-9 h-9 rounded-xl bg-primary/15 text-primary flex items-center justify-center shrink-0">
@@ -290,7 +292,7 @@ export function HeroSection() {
                   </Link>
 
                   <Link
-                    href="/dashboard/mandi"
+                    href={portalHref("/dashboard/mandi")}
                     className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl bg-background/92 backdrop-blur-md border border-white/40 shadow-lg hover:border-primary/50 transition-all"
                   >
                     <span className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">

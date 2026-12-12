@@ -10,13 +10,15 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Menu, Languages } from "lucide-react"
+import { Menu, Languages, LayoutDashboard, ArrowRight } from "lucide-react"
 import { useLanguage } from "@/lib/language-context"
 import { LOCALES } from "@/lib/i18n"
 import { BrandLogo } from "@/components/brand-logo"
+import { getRoleHomePath, useAuthSession } from "@/lib/auth-utils"
 
 export function Navbar() {
   const { lang, setLanguage, t } = useLanguage()
+  const { hydrated, isAuthenticated, user } = useAuthSession()
   const [scrolled, setScrolled] = useState(false)
   const [isOpen, setIsOpen] = useState(false)
 
@@ -25,9 +27,9 @@ export function Navbar() {
     { href: "#showcase", label: lang === "mr" ? "प्लॅटफॉर्म पहा" : lang === "hi" ? "प्लेटफॉर्म देखें" : "Platform" },
     { href: "#features", label: t("nav.features") },
     { href: "#how-it-works", label: t("nav.howItWorks") },
-    { href: "/dashboard", label: t("nav.dashboard") },
     { href: "#contact", label: t("nav.contact") },
   ]
+  const dashboardHref = getRoleHomePath(user?.role)
 
   useEffect(() => {
     const handleScroll = () => {
@@ -88,12 +90,24 @@ export function Navbar() {
               </DropdownMenuContent>
             </DropdownMenu>
 
-            <Button asChild variant="ghost" size="sm" className="font-medium h-9 px-4 rounded-xl">
-              <Link href="/login">{t("nav.signIn")}</Link>
-            </Button>
-            <Button asChild size="sm" className="font-semibold h-9 px-4 rounded-xl bg-primary hover:bg-primary/90 shadow-sm">
-              <Link href="/register">{t("nav.getStarted")}</Link>
-            </Button>
+            {hydrated && isAuthenticated ? (
+              <Button asChild size="sm" className="font-semibold h-9 px-4 rounded-xl bg-primary hover:bg-primary/90 shadow-sm gap-1.5">
+                <Link href={dashboardHref}>
+                  <LayoutDashboard className="w-4 h-4" />
+                  <span>{t("nav.dashboard")}</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+              </Button>
+            ) : (
+              <>
+                <Button asChild variant="ghost" size="sm" className="font-medium h-9 px-4 rounded-xl">
+                  <Link href="/login">{t("nav.signIn")}</Link>
+                </Button>
+                <Button asChild size="sm" className="font-semibold h-9 px-4 rounded-xl bg-primary hover:bg-primary/90 shadow-sm">
+                  <Link href="/register">{t("nav.getStarted")}</Link>
+                </Button>
+              </>
+            )}
           </div>
 
           {/* Mobile Menu */}
@@ -143,16 +157,27 @@ export function Navbar() {
                 </div>
 
                 <div className="p-4 border-t space-y-2">
-                  <Button asChild variant="outline" className="w-full">
-                    <Link href="/login" onClick={() => setIsOpen(false)}>
-                      {t("nav.signIn")}
-                    </Link>
-                  </Button>
-                  <Button asChild className="w-full bg-primary hover:bg-primary/90">
-                    <Link href="/register" onClick={() => setIsOpen(false)}>
-                      {t("nav.getStarted")}
-                    </Link>
-                  </Button>
+                  {hydrated && isAuthenticated ? (
+                    <Button asChild className="w-full bg-primary hover:bg-primary/90 gap-1.5">
+                      <Link href={dashboardHref} onClick={() => setIsOpen(false)}>
+                        <LayoutDashboard className="w-4 h-4" />
+                        <span>{t("nav.dashboard")}</span>
+                      </Link>
+                    </Button>
+                  ) : (
+                    <>
+                      <Button asChild variant="outline" className="w-full">
+                        <Link href="/login" onClick={() => setIsOpen(false)}>
+                          {t("nav.signIn")}
+                        </Link>
+                      </Button>
+                      <Button asChild className="w-full bg-primary hover:bg-primary/90">
+                        <Link href="/register" onClick={() => setIsOpen(false)}>
+                          {t("nav.getStarted")}
+                        </Link>
+                      </Button>
+                    </>
+                  )}
                 </div>
               </div>
             </SheetContent>

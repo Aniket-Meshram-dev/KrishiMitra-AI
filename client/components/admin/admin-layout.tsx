@@ -42,6 +42,8 @@ import { cn } from "@/lib/utils"
 import { BrandLogo } from "@/components/brand-logo"
 import { useLanguage } from "@/lib/language-context"
 import { Language } from "@/lib/i18n"
+import { apiClient } from "@/lib/api-client"
+import { clearAuthSession } from "@/lib/auth-utils"
 
 interface AdminLayoutProps {
   children: React.ReactNode
@@ -97,38 +99,51 @@ export function AdminLayout({ children }: AdminLayoutProps) {
   ]
 
   useEffect(() => {
-    if (typeof window !== "undefined") {
+    let active = true
+    const verifyAdmin = async () => {
+      if (typeof window === "undefined") return
       const token = localStorage.getItem("krishimitra_token")
       const stored = localStorage.getItem("krishimitra_user")
-
       if (!token || !stored) {
+        if (!active) return
+        clearAuthSession()
         setIsAuthorized(false)
-        router.push("/login")
+        router.replace("/login?next=%2Fadmin")
         return
       }
 
       try {
-        const parsed = JSON.parse(stored)
-        setCurrentUser(parsed)
-        if (parsed.role !== "admin") {
+        const me = await apiClient.getMe()
+        if (!active) return
+        if (!me) {
+          clearAuthSession()
           setIsAuthorized(false)
-          router.push("/dashboard")
+          router.replace("/login?next=%2Fadmin")
+          return
+        }
+        setCurrentUser(me)
+        if (me.role !== "admin") {
+          setIsAuthorized(false)
+          router.replace("/dashboard")
           return
         }
         setIsAuthorized(true)
       } catch {
+        if (!active) return
+        clearAuthSession()
         setIsAuthorized(false)
-        router.push("/login")
+        router.replace("/login?next=%2Fadmin")
       }
+    }
+    verifyAdmin()
+    return () => {
+      active = false
     }
   }, [router])
 
   const handleLogout = () => {
-    if (typeof window !== "undefined") {
-      localStorage.removeItem("krishimitra_token")
-      localStorage.removeItem("krishimitra_user")
-    }
-    router.push("/login")
+    clearAuthSession()
+    router.replace("/login")
   }
 
   const SidebarContent = () => (
@@ -256,16 +271,18 @@ export function AdminLayout({ children }: AdminLayoutProps) {
     </div>
   )
 
-  if (isAuthorized === false) {
+  if (isAuthorized !== true) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background p-6">
         <div className="text-center space-y-4 max-w-md">
-          <div className="w-16 h-16 rounded-2xl bg-destructive/10 text-destructive flex items-center justify-center mx-auto">
-            <Shield className="w-8 h-8" />
+          <div className="w-16 h-16 rounded-2xl bg-primary/10 text-primary flex items-center justify-center mx-auto">
+            <Shield className="w-8 h-8 animate-pulse" />
           </div>
-          <h2 className="text-xl font-bold text-foreground">{t("statuses.rejected")}</h2>
+          <h2 className="text-xl font-bold text-foreground">
+            {isAuthorized === false ? t("statuses.rejected") : t("common.loading", "Verifying access...")}
+          </h2>
           <p className="text-sm text-muted-foreground">
-            {t("common.noData")}
+            {isAuthorized === false ? t("common.noData") : t("auth.signInSubtitle")}
           </p>
         </div>
       </div>

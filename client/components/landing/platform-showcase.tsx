@@ -18,9 +18,11 @@ import {
 } from "lucide-react"
 import { useLanguage } from "@/lib/language-context"
 import { apiClient } from "@/lib/api-client"
+import { useAuthSession } from "@/lib/auth-utils"
 
 export function PlatformShowcase() {
   const { lang } = useLanguage()
+  const { portalHref } = useAuthSession()
   const [activeTab, setActiveTab] = useState<"vision" | "mandi" | "voice">("vision")
   const [stats, setStats] = useState<any>(null)
   const [mandi, setMandi] = useState<any>(null)
@@ -266,13 +268,13 @@ export function PlatformShowcase() {
 
                   <div className="pt-2 flex flex-wrap items-center gap-3">
                     <Button asChild className="rounded-xl font-semibold gap-1.5">
-                      <Link href={current.ctaHref}>
+                      <Link href={portalHref(current.ctaHref)}>
                         <span>{current.ctaLabel}</span>
                         <ArrowRight className="w-4 h-4" />
                       </Link>
                     </Button>
                     <Button asChild variant="ghost" className="rounded-xl gap-1.5 text-muted-foreground hover:text-primary">
-                      <Link href="/dashboard/help">
+                      <Link href={portalHref("/dashboard/help")}>
                         <HelpCircle className="w-4 h-4" />
                         <span>{lang === "mr" ? "कसे वापरावे?" : lang === "hi" ? "कैसे चलाएं?" : "See Guide"}</span>
                       </Link>

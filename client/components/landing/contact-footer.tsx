@@ -20,16 +20,18 @@ import {
 } from "lucide-react"
 import { useLanguage } from "@/lib/language-context"
 import { BrandLogo } from "@/components/brand-logo"
+import { getRoleHomePath, useAuthSession } from "@/lib/auth-utils"
 
 const quickActionLinks = [
   { icon: Mail, href: "mailto:support@krishimitra.ai", label: "Email Support" },
   { icon: Phone, href: "tel:18001801551", label: "Kisan Call Centre 1800-180-1551" },
-  { icon: MapPin, href: "/dashboard/weather", label: "Maharashtra Weather" },
-  { icon: Leaf, href: "/dashboard/mandi", label: "Live Mandi Rates" },
+  { icon: MapPin, href: "/login?next=%2Fdashboard%2Fweather", label: "Maharashtra Weather" },
+  { icon: Leaf, href: "/login?next=%2Fdashboard%2Fmandi", label: "Live Mandi Rates" },
 ]
 
 export function ContactSection() {
   const { t } = useLanguage()
+  const { hydrated, isAuthenticated, user, portalHref } = useAuthSession()
   const shouldReduceMotion = useReducedMotion()
   const [sent, setSent] = useState(false)
   const [contactName, setContactName] = useState("")
@@ -203,13 +205,13 @@ export function ContactSection() {
                 </div>
                 <div className="flex flex-wrap gap-2.5">
                   <Button asChild>
-                    <Link href="/register">
-                      {t("nav.getStarted")}
+                    <Link href={hydrated && isAuthenticated ? getRoleHomePath(user?.role) : "/register"}>
+                      {hydrated && isAuthenticated ? t("nav.dashboard") : t("nav.getStarted")}
                       <ArrowRight className="ml-2 w-4 h-4" />
                     </Link>
                   </Button>
                   <Button asChild variant="outline">
-                    <Link href="/dashboard/help">
+                    <Link href={portalHref("/dashboard/help")}>
                       <HelpCircle className="w-4 h-4 mr-1.5 text-primary" />
                       {t("landing.feat12Title")}
                     </Link>
@@ -226,6 +228,13 @@ export function ContactSection() {
 
 export function Footer() {
   const { t } = useLanguage()
+  const { hydrated, isAuthenticated, user, portalHref } = useAuthSession()
+  const footerLinks = [
+    { icon: Mail, href: "mailto:support@krishimitra.ai", label: "Email Support" },
+    { icon: Phone, href: "tel:18001801551", label: "Kisan Call Centre 1800-180-1551" },
+    { icon: MapPin, href: portalHref("/dashboard/weather"), label: "Maharashtra Weather" },
+    { icon: Leaf, href: portalHref("/dashboard/mandi"), label: "Live Mandi Rates" },
+  ]
 
   return (
     <footer className="bg-foreground text-background">
@@ -240,7 +249,7 @@ export function Footer() {
               {t("landing.footerAboutDesc")}
             </p>
             <div className="flex items-center gap-3">
-              {quickActionLinks.map((item, index) => (
+              {footerLinks.map((item, index) => (
                 <Link
                   key={index}
                   href={item.href}
@@ -269,13 +278,19 @@ export function Footer() {
                 </Link>
               </li>
               <li>
-                <Link href="/dashboard" className="hover:text-background transition-colors">
-                  {t("nav.dashboard")}
+                <Link
+                  href={hydrated && isAuthenticated ? getRoleHomePath(user?.role) : "/login"}
+                  className="hover:text-background transition-colors"
+                >
+                  {hydrated && isAuthenticated ? t("nav.dashboard") : t("nav.signIn")}
                 </Link>
               </li>
               <li>
-                <Link href="/dashboard/help" className="hover:text-background transition-colors">
-                  {t("landing.feat12Title")}
+                <Link
+                  href={hydrated && isAuthenticated ? "/dashboard/help" : "/register"}
+                  className="hover:text-background transition-colors"
+                >
+                  {hydrated && isAuthenticated ? t("landing.feat12Title") : t("nav.getStarted")}
                 </Link>
               </li>
             </ul>

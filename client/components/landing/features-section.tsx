@@ -20,9 +20,11 @@ import {
   ArrowUpRight,
 } from "lucide-react"
 import { useLanguage } from "@/lib/language-context"
+import { useAuthSession } from "@/lib/auth-utils"
 
 export function FeaturesSection() {
   const { t } = useLanguage()
+  const { portalHref } = useAuthSession()
   const shouldReduceMotion = useReducedMotion()
 
   const features = [
@@ -169,7 +171,7 @@ export function FeaturesSection() {
               transition={{ duration: 0.38, delay: (index % 3) * 0.05 }}
               className="min-w-0"
             >
-              <Link href={feature.href} className="block h-full">
+              <Link href={portalHref(feature.href)} className="block h-full">
                 <Card className="group relative overflow-hidden border-border/60 bg-card hover:border-primary/40 hover:shadow-xl hover:shadow-primary/5 transition-all duration-300 hover:-translate-y-1 h-full rounded-2xl">
                   <CardContent className="p-6 flex flex-col h-full">
                     <div className="flex items-start justify-between gap-2 mb-4">

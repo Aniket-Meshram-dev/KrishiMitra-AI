@@ -1,0 +1,120 @@
+"use client"
+
+import { useEffect, useState } from "react"
+import { useRouter } from "next/navigation"
+import { Loader2, ShieldCheck } from "lucide-react"
+import { BrandLogo } from "@/components/brand-logo"
+import { apiClient } from "@/lib/api-client"
+import { clearAuthSession, getRoleHomePath } from "@/lib/auth-utils"
+import { useLanguage } from "@/lib/language-context"
+
+interface AuthGuardProps {
+  children: React.ReactNode
+  allowedRoles?: string[]
+  loginPath?: string
+}
+
+/**
+ * Route-level authentication & RBAC guard that blocks child page mounting
+ * (and therefore prevents unauthenticated data-fetching effects) until the
+ * active session token is verified with `/api/v1/auth/me`.
+ */
+export function AuthGuard({
+  children,
+  allowedRoles = ["farmer", "officer", "admin"],
+  loginPath = "/login",
+}: AuthGuardProps) {
+  const router = useRouter()
+  const { language } = useLanguage()
+  const [status, setStatus] = useState<"checking" | "authorized" | "unauthorized">("checking")
+
+  useEffect(() => {
+    let active = true
+
+    const redirectToLogin = () => {
+      if (typeof window === "undefined") return
+      const currentTarget = `${window.location.pathname}${window.location.search}`
+      const nextQuery = currentTarget && currentTarget !== "/" ? `?next=${encodeURIComponent(currentTarget)}` : ""
+      router.replace(`${loginPath}${nextQuery}`)
+    }
+
+    const verify = async () => {
+      if (typeof window === "undefined") return
+      const token = localStorage.getItem("krishimitra_token")
+      const stored = localStorage.getItem("krishimitra_user")
+      if (!token || !stored) {
+        clearAuthSession()
+        if (active) setStatus("unauthorized")
+        redirectToLogin()
+        return
+      }
+
+      try {
+        const me = await apiClient.getMe()
+        if (!active) return
+        if (!me || !me.role) {
+          clearAuthSession()
+          setStatus("unauthorized")
+          redirectToLogin()
+          return
+        }
+        if (!allowedRoles.includes(me.role)) {
+          setStatus("unauthorized")
+          router.replace(getRoleHomePath(me.role))
+          return
+        }
+        setStatus("authorized")
+      } catch {
+        if (!active) return
+        clearAuthSession()
+        setStatus("unauthorized")
+        redirectToLogin()
+      }
+    }
+
+    verify()
+
+    const handleAuthExpired = () => {
+      if (!active) return
+      clearAuthSession()
+      setStatus("unauthorized")
+      redirectToLogin()
+    }
+
+    window.addEventListener("authExpired", handleAuthExpired)
+    return () => {
+      active = false
+      window.removeEventListener("authExpired", handleAuthExpired)
+    }
+  }, [allowedRoles, loginPath, router])
+
+  if (status !== "authorized") {
+    return (
+      <div className="min-h-screen bg-background flex flex-col items-center justify-center p-6 gap-4">
+        <BrandLogo size="lg" />
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          {status === "checking" ? (
+            <Loader2 className="w-4 h-4 animate-spin text-primary" />
+          ) : (
+            <ShieldCheck className="w-4 h-4 text-primary" />
+          )}
+          <span>
+            {status === "checking"
+              ? language === "mr"
+                ? "सत्र तपासत आहे..."
+                : language === "hi"
+                  ? "सत्र सत्यापित हो रहा है..."
+                  : "Verifying secure session..."
+              : language === "mr"
+                ? "लॉगिन पृष्ठावर पाठवत आहे..."
+                : language === "hi"
+                  ? "लॉगिन पृष्ठ पर ले जाया जा रहा है..."
+                  : "Redirecting to sign in..."}
+          </span>
+        </div>
+      </div>
+    )
+  }
+
+  return <>{children}</>
+}

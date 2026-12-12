@@ -56,7 +56,13 @@ class ApiClient {
       const err = await res.json().catch(() => ({ detail: "Registration failed" }));
       throw new Error(err.detail || "Registration failed");
     }
-    return res.json();
+    const payload = await res.json();
+    if (typeof window !== "undefined" && payload?.access_token) {
+      localStorage.setItem("krishimitra_token", payload.access_token);
+      localStorage.setItem("krishimitra_user", JSON.stringify(payload.user));
+      window.dispatchEvent(new Event("profileUpdated"));
+    }
+    return payload;
   }
 
   async login(phone: string, password: string) {
@@ -73,6 +79,7 @@ class ApiClient {
     if (typeof window !== "undefined" && data.access_token) {
       localStorage.setItem("krishimitra_token", data.access_token);
       localStorage.setItem("krishimitra_user", JSON.stringify(data.user));
+      window.dispatchEvent(new Event("profileUpdated"));
     }
     return data;
   }
@@ -81,6 +88,14 @@ class ApiClient {
     const res = await fetch(`${getApiBaseUrl()}/auth/me`, {
       headers: this.getHeaders(),
     });
+    if (res.status === 401) {
+      if (typeof window !== "undefined") {
+        localStorage.removeItem("krishimitra_token");
+        localStorage.removeItem("krishimitra_user");
+        window.dispatchEvent(new Event("authExpired"));
+      }
+      return null;
+    }
     if (!res.ok) return null;
     return res.json();
   }
