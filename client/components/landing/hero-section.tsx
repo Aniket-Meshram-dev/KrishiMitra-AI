@@ -4,147 +4,96 @@ import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-import { motion, useAnimation, useInView } from "framer-motion"
-import { 
-  Leaf, 
-  Bot, 
-  Cloud, 
-  TrendingUp, 
-  Smartphone,
+import { motion, useReducedMotion, useScroll, useSpring, useTransform } from "framer-motion"
+import {
   ArrowRight,
   Sparkles,
-  Mic,
-  Camera,
-  Sun,
-  Droplets,
-  Wind,
-  ThermometerSun,
+  Cloud,
+  TrendingUp,
   ScanLine,
-  MessageSquare,
-  BarChart3
+  Mic,
+  CheckCircle2,
+  ShieldCheck,
 } from "lucide-react"
 import { useLanguage } from "@/lib/language-context"
-import { LOCALES } from "@/lib/i18n"
 import { apiClient } from "@/lib/api-client"
-
-const FloatingCard = ({ 
-  children, 
-  className = "", 
-  delay = 0,
-  duration = 6,
-  y = 20
-}: { 
-  children: React.ReactNode
-  className?: string
-  delay?: number
-  duration?: number
-  y?: number
-}) => (
-  <motion.div
-    className={className}
-    initial={{ opacity: 0, y: 40 }}
-    animate={{ 
-      opacity: 1, 
-      y: [0, -y, 0],
-    }}
-    transition={{
-      opacity: { duration: 0.8, delay },
-      y: {
-        duration,
-        repeat: Infinity,
-        ease: "easeInOut",
-        delay
-      }
-    }}
-  >
-    {children}
-  </motion.div>
-)
-
-const GlassCard = ({ children, className = "" }: { children: React.ReactNode; className?: string }) => (
-  <div className={`backdrop-blur-xl bg-white/70 dark:bg-card/70 border border-white/20 dark:border-white/10 shadow-2xl ${className}`}>
-    {children}
-  </div>
-)
-
-const PARTICLES = [
-  { left: "12%", top: "25%", duration: 6.5, delay: 0.2 },
-  { left: "28%", top: "65%", duration: 7.2, delay: 0.8 },
-  { left: "45%", top: "15%", duration: 5.8, delay: 1.1 },
-  { left: "62%", top: "80%", duration: 8.5, delay: 0.5 },
-  { left: "78%", top: "35%", duration: 6.2, delay: 1.4 },
-  { left: "88%", top: "70%", duration: 7.0, delay: 0.3 },
-  { left: "15%", top: "85%", duration: 6.6, delay: 1.7 },
-  { left: "35%", top: "40%", duration: 8.8, delay: 0.9 },
-  { left: "52%", top: "90%", duration: 5.4, delay: 1.3 },
-  { left: "70%", top: "20%", duration: 7.1, delay: 0.6 },
-  { left: "82%", top: "55%", duration: 6.9, delay: 1.5 },
-  { left: "95%", top: "10%", duration: 8.4, delay: 0.4 },
-  { left: "8%", top: "45%", duration: 6.7, delay: 1.0 },
-  { left: "22%", top: "18%", duration: 7.3, delay: 1.8 },
-  { left: "40%", top: "75%", duration: 5.3, delay: 0.7 },
-  { left: "58%", top: "30%", duration: 8.6, delay: 1.2 },
-  { left: "73%", top: "68%", duration: 6.5, delay: 0.1 },
-  { left: "85%", top: "92%", duration: 7.7, delay: 1.6 },
-  { left: "18%", top: "58%", duration: 5.1, delay: 0.5 },
-  { left: "67%", top: "48%", duration: 8.2, delay: 1.0 },
-]
 
 export function HeroSection() {
   const { lang, t } = useLanguage()
-  const ref = useRef(null)
-  const isInView = useInView(ref, { once: true })
-  const controls = useAnimation()
+  const sectionRef = useRef<HTMLElement>(null)
+  const shouldReduceMotion = useReducedMotion()
+
+  const { scrollYProgress } = useScroll({
+    target: sectionRef,
+    offset: ["start start", "end start"],
+  })
+  const smoothProgress = useSpring(scrollYProgress, {
+    stiffness: 120,
+    damping: 24,
+    restDelta: 0.001,
+  })
+
+  const yOrb = useTransform(smoothProgress, [0, 1], [0, shouldReduceMotion ? 0 : 90])
+  const yVisual = useTransform(smoothProgress, [0, 1], [0, shouldReduceMotion ? 0 : 56])
+  const yFloatTop = useTransform(smoothProgress, [0, 1], [0, shouldReduceMotion ? 0 : -28])
+  const yFloatBottom = useTransform(smoothProgress, [0, 1], [0, shouldReduceMotion ? 0 : -42])
+
   const [liveStats, setLiveStats] = useState<{
-    districts: number
-    crops: number
+    districts: number | null
+    crops: number | null
     farmers: number | null
     scans: number | null
-    soilRecords: number | null
     diseaseClasses: number | null
+    confidenceThreshold: number | null
   }>({
-    districts: 36,
-    crops: 39,
+    districts: null,
+    crops: null,
     farmers: null,
     scans: null,
-    soilRecords: null,
     diseaseClasses: null,
+    confidenceThreshold: null,
   })
   const [heroWeather, setHeroWeather] = useState<any>(null)
   const [heroMandi, setHeroMandi] = useState<any>(null)
 
   useEffect(() => {
     let active = true
-    let sampleDistrict = "Nashik"
+    let activeDistrict = "Amravati"
     if (typeof window !== "undefined") {
       try {
         const u = JSON.parse(localStorage.getItem("krishimitra_user") || "{}")
-        if (u?.district) sampleDistrict = u.district
+        if (u?.district) activeDistrict = u.district
       } catch {}
     }
 
-    apiClient.getPublicStats()
-      .then(data => {
+    apiClient
+      .getPublicStats()
+      .then((data) => {
         if (active && data) {
           setLiveStats({
-            districts: data.districts_covered ?? 36,
-            crops: data.supported_crops ?? 39,
+            districts: data.districts_covered ?? null,
+            crops: data.supported_crops ?? null,
             farmers: data.farmers_count ?? null,
             scans: data.scans_count ?? null,
-            soilRecords: data.soil_records_count ?? null,
             diseaseClasses: data.disease_classes ?? null,
+            confidenceThreshold:
+              typeof data.confidence_threshold === "number"
+                ? Math.round(data.confidence_threshold * 100)
+                : null,
           })
         }
       })
       .catch(() => {})
 
-    apiClient.getWeather(sampleDistrict, undefined, undefined, lang, false)
+    apiClient
+      .getWeather(activeDistrict, undefined, undefined, lang, false)
       .then((w) => {
         if (active && w) setHeroWeather(w)
       })
       .catch(() => {})
 
-    apiClient.getMandiPrices(sampleDistrict, lang, undefined, false)
+    apiClient
+      .getMandiPrices(activeDistrict, lang, undefined, false)
       .then((m) => {
         if (active && m) setHeroMandi(m)
       })
@@ -155,562 +104,215 @@ export function HeroSection() {
     }
   }, [lang])
 
-  useEffect(() => {
-    if (isInView) {
-      controls.start("visible")
-    }
-  }, [isInView, controls])
-
-  const containerVariants = {
-    hidden: { opacity: 0 },
-    visible: {
-      opacity: 1,
-      transition: { staggerChildren: 0.1, delayChildren: 0.2 }
-    }
-  }
-
-  const itemVariants = {
-    hidden: { opacity: 0, y: 30 },
-    visible: { 
-      opacity: 1, 
-      y: 0,
-      transition: { duration: 0.6, ease: "easeOut" as const }
-    }
-  }
+  const topMandiItem = heroMandi?.commodities?.[0]
 
   return (
-    <section id="home" ref={ref} className="relative min-h-screen flex items-center pt-20 overflow-hidden">
-      {/* Animated Background Gradients */}
-      <div className="absolute inset-0 bg-gradient-to-br from-primary/5 via-background to-accent/10" />
-      
-      {/* Floating Gradient Orbs */}
-      <motion.div 
-        className="absolute top-20 left-[10%] w-[500px] h-[500px] bg-gradient-to-br from-primary/20 to-emerald-500/10 rounded-full blur-[100px]"
-        animate={{
-          scale: [1, 1.2, 1],
-          x: [0, 30, 0],
-          y: [0, -20, 0],
-        }}
-        transition={{ duration: 15, repeat: Infinity, ease: "easeInOut" }}
+    <section
+      id="home"
+      ref={sectionRef}
+      className="relative pt-24 pb-16 sm:pt-28 sm:pb-24 lg:pt-32 lg:pb-28 overflow-x-clip bg-gradient-to-b from-primary/[0.06] via-background to-background"
+    >
+      {/* Subtle GPU-Composited Parallax Ambient Gradients */}
+      <motion.div
+        style={{ y: yOrb }}
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-24 right-[-10%] w-[520px] h-[520px] rounded-full bg-gradient-to-br from-primary/15 via-emerald-400/10 to-amber-400/10 blur-3xl"
       />
-      <motion.div 
-        className="absolute bottom-20 right-[10%] w-[600px] h-[600px] bg-gradient-to-br from-amber-500/15 to-primary/10 rounded-full blur-[120px]"
-        animate={{
-          scale: [1, 1.15, 1],
-          x: [0, -40, 0],
-          y: [0, 30, 0],
-        }}
-        transition={{ duration: 18, repeat: Infinity, ease: "easeInOut" }}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_right,#15803d08_1px,transparent_1px),linear-gradient(to_bottom,#15803d08_1px,transparent_1px)] bg-[size:56px_56px] [mask-image:radial-gradient(ellipse_75%_65%_at_50%_20%,#000_55%,transparent_100%)]"
       />
-      <motion.div 
-        className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[400px] h-[400px] bg-gradient-to-br from-cyan-500/10 to-primary/5 rounded-full blur-[80px]"
-        animate={{
-          scale: [1, 1.3, 1],
-          rotate: [0, 180, 360],
-        }}
-        transition={{ duration: 25, repeat: Infinity, ease: "linear" }}
-      />
-      
-      {/* Subtle Grid Pattern */}
-      <div className="absolute inset-0 bg-[linear-gradient(to_right,#80808008_1px,transparent_1px),linear-gradient(to_bottom,#80808008_1px,transparent_1px)] bg-[size:48px_48px]" />
 
-      {/* Floating Particles */}
-      <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        {PARTICLES.map((p, i) => (
+      <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="grid lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+          {/* Left Column: Clear Value Prop + Real Verifiable DB Telemetry */}
           <motion.div
-            key={i}
-            className="absolute w-2 h-2 bg-primary/20 rounded-full"
-            style={{
-              left: p.left,
-              top: p.top,
-            }}
-            animate={{
-              y: [0, -100, 0],
-              opacity: [0.2, 0.8, 0.2],
-            }}
-            transition={{
-              duration: p.duration,
-              repeat: Infinity,
-              delay: p.delay,
-              ease: "easeInOut"
-            }}
-          />
-        ))}
-      </div>
-
-      <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 lg:py-20">
-        <motion.div 
-          className="grid lg:grid-cols-2 gap-12 lg:gap-8 items-center"
-          variants={containerVariants}
-          initial="hidden"
-          animate={controls}
-        >
-          {/* Content */}
-          <div className="text-center lg:text-left space-y-8 z-10">
-            <motion.div variants={itemVariants} className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-gradient-to-r from-primary/20 to-emerald-500/20 border border-primary/30 backdrop-blur-sm">
-              <motion.div
-                animate={{ rotate: 360 }}
-                transition={{ duration: 4, repeat: Infinity, ease: "linear" }}
-              >
-                <Sparkles className="w-4 h-4 text-primary" />
-              </motion.div>
-              <span className="text-sm font-semibold bg-gradient-to-r from-primary to-emerald-600 bg-clip-text text-transparent">{t("landing.badge")}</span>
-            </motion.div>
-            
-            <motion.h1 variants={itemVariants} className="text-4xl sm:text-5xl lg:text-6xl xl:text-7xl font-bold text-foreground leading-[1.15] text-balance">
-              {t("landing.heroTitle")}
-            </motion.h1>
-            
-            <motion.p variants={itemVariants} className="text-lg sm:text-xl text-muted-foreground max-w-xl mx-auto lg:mx-0 leading-relaxed text-pretty">
-              {t("landing.heroSubtitle")}
-            </motion.p>
-
-            <motion.div variants={itemVariants} className="flex flex-col sm:flex-row gap-4 justify-center lg:justify-start">
-              <motion.div whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}>
-                <Button asChild size="lg" className="w-full sm:w-auto bg-gradient-to-r from-primary to-emerald-600 hover:from-primary/90 hover:to-emerald-600/90 text-primary-foreground font-semibold px-8 py-6 text-lg rounded-2xl shadow-xl shadow-primary/30 hover:shadow-2xl hover:shadow-primary/40 transition-all border-0">
-                  <Link href="/register">
-                    {t("landing.ctaPrimary")}
-                    <ArrowRight className="ml-2 w-5 h-5" />
-                  </Link>
-                </Button>
-              </motion.div>
-              <motion.div whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}>
-                <Button asChild size="lg" variant="outline" className="w-full sm:w-auto font-semibold px-8 py-6 text-lg rounded-2xl border-2 border-primary/30 hover:border-primary/50 hover:bg-primary/5 transition-all backdrop-blur-sm">
-                  <Link href="#features">
-                    {t("landing.ctaSecondary")}
-                  </Link>
-                </Button>
-              </motion.div>
-            </motion.div>
-
-            {/* Real Verifiable System Stats */}
-            <motion.div variants={itemVariants}>
-              <GlassCard className="rounded-2xl p-6 mt-8 inline-flex flex-wrap items-center justify-center lg:justify-start gap-8">
-                <motion.div 
-                  className="text-center lg:text-left"
-                  whileHover={{ scale: 1.05 }}
-                >
-                  <div className="text-3xl font-bold bg-gradient-to-r from-primary to-emerald-600 bg-clip-text text-transparent">
-                    {liveStats.districts}
-                  </div>
-                  <div className="text-sm text-muted-foreground">{t("landing.statDistricts")}</div>
-                </motion.div>
-                <div className="w-px h-12 bg-border/50 hidden sm:block" />
-                <motion.div 
-                  className="text-center lg:text-left"
-                  whileHover={{ scale: 1.05 }}
-                >
-                  <div className="text-3xl font-bold bg-gradient-to-r from-emerald-600 to-cyan-600 bg-clip-text text-transparent">
-                    {liveStats.crops}
-                  </div>
-                  <div className="text-sm text-muted-foreground">{t("landing.statCrops")}</div>
-                </motion.div>
-                <div className="w-px h-12 bg-border/50 hidden sm:block" />
-                <motion.div 
-                  className="text-center lg:text-left"
-                  whileHover={{ scale: 1.05 }}
-                >
-                  <div className="text-3xl font-bold bg-gradient-to-r from-cyan-600 to-primary bg-clip-text text-transparent">
-                    {liveStats.farmers !== null ? liveStats.farmers : "Live"}
-                  </div>
-                  <div className="text-sm text-muted-foreground">{t("landing.statFarmers")}</div>
-                </motion.div>
-              </GlassCard>
-            </motion.div>
-          </div>
-
-          {/* Premium 3D Hero Visual */}
-          <motion.div 
-            className="relative hidden lg:block h-[650px]"
-            initial={{ opacity: 0, x: 100 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 1, delay: 0.5 }}
+            className="lg:col-span-6 space-y-6 text-center lg:text-left"
+            initial={shouldReduceMotion ? false : { opacity: 0, y: 24 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.65, ease: "easeOut" }}
           >
-            {/* Ambient Maharashtra Precision Farming Backdrop */}
-            <div className="absolute inset-6 rounded-3xl overflow-hidden border border-primary/20 shadow-2xl opacity-40 dark:opacity-25 pointer-events-none">
-              <img 
-                src="/images/hero_smart_farming.webp" 
-                alt="Maharashtra Smart Agriculture" 
-                className="w-full h-full object-cover filter blur-[1px]"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-background via-background/60 to-transparent" />
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-primary/10 border border-primary/25 text-primary text-xs sm:text-sm font-semibold">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>{t("landing.badge")}</span>
             </div>
-            {/* AI Assistant Orb - Central Element */}
-            <motion.div 
-              className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20"
-              animate={{
-                y: [0, -15, 0],
-              }}
-              transition={{ duration: 4, repeat: Infinity, ease: "easeInOut" }}
-            >
-              <div className="relative">
-                {/* Outer Glow Ring */}
-                <motion.div 
-                  className="absolute inset-0 rounded-full bg-gradient-to-r from-primary/40 via-emerald-500/40 to-cyan-500/40 blur-2xl"
-                  animate={{
-                    scale: [1, 1.3, 1],
-                    opacity: [0.5, 0.8, 0.5],
-                  }}
-                  transition={{ duration: 3, repeat: Infinity }}
-                  style={{ width: 200, height: 200, left: -30, top: -30 }}
-                />
-                
-                {/* Main Orb */}
-                <div className="relative w-36 h-36 rounded-full bg-gradient-to-br from-primary via-emerald-500 to-cyan-500 p-1 shadow-2xl shadow-primary/50">
-                  <div className="w-full h-full rounded-full bg-gradient-to-br from-white/90 to-white/70 dark:from-card/90 dark:to-card/70 backdrop-blur-xl flex items-center justify-center">
-                    <motion.div
-                      animate={{ rotate: 360 }}
-                      transition={{ duration: 20, repeat: Infinity, ease: "linear" }}
-                    >
-                      <Bot className="w-16 h-16 text-primary" />
-                    </motion.div>
-                  </div>
+
+            <h1 className="text-3xl sm:text-5xl lg:text-[3.25rem] xl:text-6xl font-bold text-foreground tracking-tight leading-[1.12] text-balance">
+              {t("landing.heroTitle")}
+            </h1>
+
+            <p className="text-base sm:text-lg text-muted-foreground max-w-xl mx-auto lg:mx-0 leading-relaxed text-pretty">
+              {t("landing.heroSubtitle")}
+            </p>
+
+            {/* Primary & Secondary CTAs */}
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center lg:justify-start gap-3 pt-1">
+              <Button
+                asChild
+                size="lg"
+                className="rounded-2xl px-7 text-base font-semibold shadow-lg shadow-primary/25 hover:shadow-xl hover:shadow-primary/30 transition-all"
+              >
+                <Link href="/register">
+                  <span>{t("landing.ctaPrimary")}</span>
+                  <ArrowRight className="w-4 h-4 ml-1" />
+                </Link>
+              </Button>
+              <Button
+                asChild
+                size="lg"
+                variant="outline"
+                className="rounded-2xl px-7 text-base font-semibold border-primary/25 hover:bg-primary/5"
+              >
+                <Link href="#showcase">
+                  {t("landing.ctaSecondary")}
+                </Link>
+              </Button>
+            </div>
+
+            {/* Trust Micro-Badges (Voice, Multilingual, Free) */}
+            <div className="flex flex-wrap items-center justify-center lg:justify-start gap-x-5 gap-y-2 text-xs text-muted-foreground pt-1">
+              <span className="inline-flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-primary" />
+                {lang === "mr" ? "मराठी · हिंदी · English" : lang === "hi" ? "हिंदी · मराठी · English" : "Marathi · Hindi · English"}
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <Mic className="w-3.5 h-3.5 text-primary" />
+                {t("landing.voiceInput")} & Audio
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 text-primary" />
+                {liveStats.confidenceThreshold ? `≥${liveStats.confidenceThreshold}% Safety Gate` : "ICAR Grounded"}
+              </span>
+            </div>
+
+            {/* Real Database Metrics Bar (Zero Hardcoded Fake Numbers) */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
+              <div className="rounded-2xl bg-card/90 border border-border/70 p-3.5 shadow-xs text-center lg:text-left">
+                <div className="text-2xl font-bold text-primary">
+                  {liveStats.districts !== null ? liveStats.districts : "—"}
                 </div>
-                
-                {/* Orbiting Ring */}
+                <div className="text-[11px] font-medium text-muted-foreground mt-0.5">
+                  {t("landing.statDistricts")}
+                </div>
+              </div>
+              <div className="rounded-2xl bg-card/90 border border-border/70 p-3.5 shadow-xs text-center lg:text-left">
+                <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
+                  {liveStats.crops !== null ? liveStats.crops : "—"}
+                </div>
+                <div className="text-[11px] font-medium text-muted-foreground mt-0.5">
+                  {t("landing.statCrops")}
+                </div>
+              </div>
+              <div className="rounded-2xl bg-card/90 border border-border/70 p-3.5 shadow-xs text-center lg:text-left">
+                <div className="text-2xl font-bold text-foreground">
+                  {liveStats.diseaseClasses !== null ? liveStats.diseaseClasses : "—"}
+                </div>
+                <div className="text-[11px] font-medium text-muted-foreground mt-0.5">
+                  {lang === "mr" ? "रोग वर्ग" : lang === "hi" ? "रोग श्रेणियां" : "Disease Classes"}
+                </div>
+              </div>
+              <div className="rounded-2xl bg-card/90 border border-border/70 p-3.5 shadow-xs text-center lg:text-left">
+                <div className="text-2xl font-bold text-amber-700 dark:text-amber-400">
+                  {liveStats.farmers !== null ? liveStats.farmers : "—"}
+                </div>
+                <div className="text-[11px] font-medium text-muted-foreground mt-0.5">
+                  {t("landing.statFarmers")}
+                </div>
+              </div>
+            </div>
+          </motion.div>
+
+          {/* Right Column: Clean Parallax SaaS Photography Frame + Non-Overlapping Live Cards */}
+          <motion.div
+            className="lg:col-span-6 relative"
+            style={{ y: yVisual }}
+            initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.97 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ duration: 0.75, delay: 0.15, ease: "easeOut" }}
+          >
+            <div className="relative rounded-3xl p-2 sm:p-3 bg-gradient-to-br from-primary/15 via-card to-amber-500/10 border border-primary/20 shadow-2xl">
+              <div className="relative aspect-[16/10] sm:aspect-[16/11] w-full overflow-hidden rounded-2xl bg-muted">
+                <img
+                  src="/images/landing-hero-farm.webp"
+                  alt="Indian farmer inspecting crop leaves with smartphone in Maharashtra orchard"
+                  className="w-full h-full object-cover"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/10 to-transparent" />
+
+                {/* Top-Left Clean Live Weather Telemetry Chip */}
                 <motion.div
-                  className="absolute inset-[-20px] rounded-full border-2 border-dashed border-primary/30"
-                  animate={{ rotate: 360 }}
-                  transition={{ duration: 15, repeat: Infinity, ease: "linear" }}
+                  style={{ y: yFloatTop }}
+                  className="absolute top-3 left-3 sm:top-4 sm:left-4 max-w-[calc(100%-1.5rem)]"
                 >
-                  <div className="absolute -top-2 left-1/2 -translate-x-1/2 w-4 h-4 bg-primary rounded-full shadow-lg shadow-primary/50" />
+                  <Link
+                    href="/dashboard/weather"
+                    className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-2xl bg-background/90 backdrop-blur-md border border-white/40 shadow-lg hover:scale-[1.02] transition-transform"
+                  >
+                    <span className="w-8 h-8 rounded-xl bg-sky-500/15 text-sky-600 flex items-center justify-center shrink-0">
+                      <Cloud className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0 text-left">
+                      <div className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                        <span>
+                          {heroWeather?.current?.temp !== undefined
+                            ? `${Math.round(heroWeather.current.temp)}°C`
+                            : t("landing.weatherCardTitle")}
+                        </span>
+                        <span className="text-[10px] font-medium text-muted-foreground truncate">
+                          {heroWeather?.canonical_district || t("landing.weatherCardSubtitle")}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-primary font-medium truncate">
+                        {heroWeather?.current?.condition || t("landing.weatherCardBadge")}
+                      </p>
+                    </div>
+                  </Link>
                 </motion.div>
-                
-                {/* Second Orbiting Ring */}
+
+                {/* Bottom Overlay Bar Inside Frame (Never Collides, Works on Mobile & Desktop) */}
                 <motion.div
-                  className="absolute inset-[-40px] rounded-full border border-emerald-500/20"
-                  animate={{ rotate: -360 }}
-                  transition={{ duration: 25, repeat: Infinity, ease: "linear" }}
+                  style={{ y: yFloatBottom }}
+                  className="absolute bottom-3 left-3 right-3 sm:bottom-4 sm:left-4 sm:right-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5"
                 >
-                  <div className="absolute top-0 left-1/2 -translate-x-1/2 w-3 h-3 bg-emerald-500 rounded-full" />
-                  <div className="absolute bottom-0 left-1/2 -translate-x-1/2 w-2 h-2 bg-cyan-500 rounded-full" />
+                  <Link
+                    href="/dashboard/disease-detection"
+                    className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl bg-background/92 backdrop-blur-md border border-white/40 shadow-lg hover:border-primary/50 transition-all"
+                  >
+                    <span className="w-9 h-9 rounded-xl bg-primary/15 text-primary flex items-center justify-center shrink-0">
+                      <ScanLine className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-foreground truncate">{t("landing.diseaseCardTitle")}</p>
+                      <p className="text-[11px] text-muted-foreground truncate">
+                        {liveStats.diseaseClasses ? `${liveStats.diseaseClasses} Classes · ≥90% Gate` : t("landing.diseaseCardSubtitle")}
+                      </p>
+                    </div>
+                  </Link>
+
+                  <Link
+                    href="/dashboard/mandi"
+                    className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl bg-background/92 backdrop-blur-md border border-white/40 shadow-lg hover:border-primary/50 transition-all"
+                  >
+                    <span className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                      <TrendingUp className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-foreground truncate">
+                        {topMandiItem ? `${topMandiItem.crop}` : t("landing.mandiCardTitle")}
+                      </p>
+                      <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 truncate">
+                        {topMandiItem
+                          ? `₹${topMandiItem.modal_price}/q · ${heroMandi.district}`
+                          : t("landing.mandiCardSubtitle")}
+                      </p>
+                    </div>
+                  </Link>
                 </motion.div>
               </div>
-            </motion.div>
-
-            {/* Glassmorphism Dashboard Mockup - Top Right */}
-            <FloatingCard 
-              className="absolute top-0 right-0 z-10" 
-              delay={0.3}
-              y={15}
-              duration={7}
-            >
-              <GlassCard className="rounded-3xl p-5 w-72 transform perspective-1000 rotate-y-[-5deg] hover:rotate-y-0 transition-transform duration-500">
-                <div className="flex items-center gap-3 mb-4 pb-3 border-b border-border/50">
-                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary to-emerald-500 flex items-center justify-center shadow-lg shadow-primary/30">
-                    <BarChart3 className="w-5 h-5 text-white" />
-                  </div>
-                  <div>
-                    <div className="font-semibold text-card-foreground text-sm">{t("landing.dashboardCardTitle")}</div>
-                    <div className="text-xs text-muted-foreground">{t("landing.dashboardCardSubtitle")}</div>
-                  </div>
-                </div>
-                
-                {/* Mini Chart (Real 7-day forecast highs when live weather arrives) */}
-                <div className="flex items-end gap-1 h-16 mb-3">
-                  {(Array.isArray(heroWeather?.forecast_7day) && heroWeather.forecast_7day.length > 0
-                    ? heroWeather.forecast_7day.slice(0, 7).map((d: any) =>
-                        Math.max(25, Math.min(100, Math.round(((d.temp_max ?? 28) / 45) * 100)))
-                      )
-                    : [liveStats.districts, liveStats.crops, liveStats.diseaseClasses, Math.max(20, (liveStats.farmers ?? 10) * 5), Math.max(20, (liveStats.scans ?? 10) * 4), Math.max(20, (liveStats.soilRecords ?? 8) * 5), 85]
-                        .map((v) => Math.max(25, Math.min(100, Number(v) || 40)))
-                  ).map((h: number, i: number) => (
-                    <motion.div
-                      key={i}
-                      className="flex-1 bg-gradient-to-t from-primary to-emerald-500 rounded-t-sm"
-                      initial={{ height: 0 }}
-                      animate={{ height: `${h}%` }}
-                      transition={{ duration: 0.8, delay: 0.5 + i * 0.1 }}
-                    />
-                  ))}
-                </div>
-                
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="bg-primary/10 rounded-lg p-2 text-center">
-                    <div className="text-base font-bold text-primary">
-                      {liveStats.scans !== null ? liveStats.scans : "ConvNeXt"}
-                    </div>
-                    <div className="text-[11px] text-muted-foreground">
-                      {liveStats.scans !== null ? t("landing.statQueries") : "Vision AI"}
-                    </div>
-                  </div>
-                  <div className="bg-emerald-500/10 rounded-lg p-2 text-center">
-                    <div className="text-base font-bold text-emerald-600">
-                      {liveStats.diseaseClasses !== null ? liveStats.diseaseClasses : "—"}
-                    </div>
-                    <div className="text-[11px] text-muted-foreground">Disease Classes</div>
-                  </div>
-                </div>
-              </GlassCard>
-            </FloatingCard>
-
-            {/* AI Chatbot Card - Bottom Right */}
-            <FloatingCard 
-              className="absolute bottom-8 right-8 z-10" 
-              delay={0.6}
-              y={12}
-              duration={6}
-            >
-              <GlassCard className="rounded-3xl p-5 w-80 transform perspective-1000 rotate-y-[5deg] hover:rotate-y-0 transition-transform duration-500">
-                <div className="flex items-center gap-3 mb-4">
-                  <motion.div 
-                    className="w-12 h-12 rounded-2xl bg-gradient-to-br from-primary to-emerald-500 flex items-center justify-center shadow-lg shadow-primary/30"
-                    animate={{ scale: [1, 1.1, 1] }}
-                    transition={{ duration: 2, repeat: Infinity }}
-                  >
-                    <MessageSquare className="w-6 h-6 text-white" />
-                  </motion.div>
-                  <div>
-                    <div className="font-semibold text-card-foreground">KrishiMitra AI</div>
-                    <div className="flex items-center gap-1.5">
-                      <span className="w-2 h-2 bg-green-500 rounded-full animate-pulse" />
-                      <span className="text-xs text-muted-foreground">{t("landing.onlineReady")}</span>
-                    </div>
-                  </div>
-                </div>
-                
-                <div className="space-y-3">
-                  <div className="bg-muted/80 rounded-2xl rounded-bl-sm p-3 max-w-[85%]">
-                    <p className="text-sm text-muted-foreground">{t("chatbot.chatSampleQuestion")}</p>
-                  </div>
-                  <motion.div 
-                    className="bg-gradient-to-r from-primary/20 to-emerald-500/20 rounded-2xl rounded-br-sm p-3 ml-auto max-w-[90%] border border-primary/20"
-                    initial={{ opacity: 0, x: 20 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    transition={{ delay: 1.5 }}
-                  >
-                    <p className="text-sm text-foreground">{t("chatbot.chatSampleAnswer")}</p>
-                  </motion.div>
-                </div>
-                
-                <div className="flex items-center gap-2 mt-4 pt-3 border-t border-border/50">
-                  <div className="flex-1 bg-muted/50 rounded-xl px-3 py-2 text-sm text-muted-foreground">{t("chatbot.askPlaceholder")}</div>
-                  <Button size="icon" variant="ghost" className="rounded-xl bg-primary/10 text-primary hover:bg-primary/20">
-                    <Mic className="w-4 h-4" />
-                  </Button>
-                </div>
-              </GlassCard>
-            </FloatingCard>
-
-            {/* Weather Card - Top Left */}
-            <FloatingCard 
-              className="absolute top-8 left-0 z-10" 
-              delay={0.2}
-              y={18}
-              duration={8}
-            >
-              <GlassCard className="rounded-2xl p-4 w-52 transform perspective-1000 rotate-y-[8deg] hover:rotate-y-0 transition-transform duration-500">
-                <div className="flex items-center gap-2 mb-3">
-                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center shadow-lg shadow-amber-500/30">
-                    <Sun className="w-5 h-5 text-white" />
-                  </div>
-                  <div>
-                    <div className="font-semibold text-card-foreground text-sm">{t("landing.weatherCardTitle")}</div>
-                    <div className="text-xs text-muted-foreground">
-                      {heroWeather?.district || t("landing.weatherCardSubtitle")}
-                    </div>
-                  </div>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <div className="text-xl font-bold text-foreground">
-                    {heroWeather?.current?.temp !== undefined
-                      ? `${Math.round(heroWeather.current.temp)}°C`
-                      : "Open-Meteo"}
-                  </div>
-                  <div className="text-right">
-                    <div className="flex items-center justify-end gap-1 text-xs text-muted-foreground">
-                      <Droplets className="w-3 h-3 text-blue-500" />
-                      {heroWeather?.current?.humidity !== undefined ? `${heroWeather.current.humidity}% RH` : "UV & ET₀"}
-                    </div>
-                    <div className="flex items-center justify-end gap-1 text-xs text-muted-foreground">
-                      <Wind className="w-3 h-3 text-cyan-500" />
-                      {heroWeather?.current?.wind_speed_kmh !== undefined ? `${heroWeather.current.wind_speed_kmh} km/h` : "7-Day Live"}
-                    </div>
-                  </div>
-                </div>
-                <Badge className="mt-3 bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 font-medium truncate max-w-full">
-                  {heroWeather?.current?.condition || t("landing.weatherCardBadge")}
-                </Badge>
-              </GlassCard>
-            </FloatingCard>
-
-            {/* Crop Disease Detection Card - Middle Left */}
-            <FloatingCard 
-              className="absolute top-1/2 -translate-y-1/2 left-[-20px] z-10" 
-              delay={0.8}
-              y={14}
-              duration={7}
-            >
-              <GlassCard className="rounded-2xl p-4 w-56 transform perspective-1000 rotate-y-[10deg] hover:rotate-y-0 transition-transform duration-500">
-                <div className="flex items-center gap-2 mb-3">
-                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-red-500 to-rose-600 flex items-center justify-center shadow-lg shadow-red-500/30">
-                    <ScanLine className="w-5 h-5 text-white" />
-                  </div>
-                  <div>
-                    <div className="font-semibold text-card-foreground text-sm">{t("landing.diseaseCardTitle")}</div>
-                    <div className="text-xs text-muted-foreground">{t("landing.diseaseCardSubtitle")}</div>
-                  </div>
-                </div>
-                <div className="relative w-full h-20 bg-gradient-to-br from-green-100 to-emerald-100 dark:from-green-900/30 dark:to-emerald-900/30 rounded-xl overflow-hidden mb-3">
-                  <div className="absolute inset-0 flex items-center justify-center">
-                    <Leaf className="w-12 h-12 text-green-600/50" />
-                  </div>
-                  <motion.div 
-                    className="absolute inset-0 bg-gradient-to-b from-primary/40 to-transparent"
-                    animate={{ y: ["-100%", "100%"] }}
-                    transition={{ duration: 2, repeat: Infinity, ease: "linear" }}
-                    style={{ height: "50%" }}
-                  />
-                </div>
-                <div className="flex items-center justify-between">
-                  <Badge className="bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400">
-                    Dual-AI Gate
-                  </Badge>
-                  <span className="text-xs font-medium text-primary">≥90% {t("landing.diseaseCardConfidence")}</span>
-                </div>
-              </GlassCard>
-            </FloatingCard>
-
-            {/* Mandi Price Card - Bottom Left */}
-            <FloatingCard 
-              className="absolute bottom-16 left-8 z-10" 
-              delay={0.4}
-              y={16}
-              duration={6.5}
-            >
-              <GlassCard className="rounded-2xl p-4 w-48 transform perspective-1000 rotate-y-[6deg] hover:rotate-y-0 transition-transform duration-500">
-                <div className="flex items-center gap-2 mb-3">
-                  <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-green-500 to-emerald-600 flex items-center justify-center shadow-lg shadow-green-500/30">
-                    <TrendingUp className="w-4 h-4 text-white" />
-                  </div>
-                  <div>
-                    <div className="font-semibold text-card-foreground text-sm">{t("landing.mandiCardTitle")}</div>
-                    <div className="text-xs text-muted-foreground">
-                      {heroMandi?.district || t("landing.mandiCardSubtitle")}
-                    </div>
-                  </div>
-                </div>
-                <div className="space-y-1.5">
-                  {heroMandi?.commodities?.[0] ? (
-                    <>
-                      <div className="flex items-center justify-between text-xs gap-1">
-                        <span className="text-muted-foreground truncate">{heroMandi.commodities[0].crop}</span>
-                        <span className="font-semibold text-green-600 flex-shrink-0">₹{heroMandi.commodities[0].modal_price}/q</span>
-                      </div>
-                      <div className="flex items-center justify-between text-xs gap-1">
-                        <span className="text-muted-foreground">Date</span>
-                        <span className="font-semibold text-foreground">{heroMandi.last_updated}</span>
-                      </div>
-                      <div className="flex items-center justify-between text-xs gap-1">
-                        <span className="text-muted-foreground">Lots</span>
-                        <span className="font-semibold text-amber-600">{heroMandi.commodities.length} Live</span>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-muted-foreground">Data Source</span>
-                        <span className="font-semibold text-green-600">Agmarknet API</span>
-                      </div>
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-muted-foreground">Coverage</span>
-                        <span className="font-semibold text-foreground">{liveStats.districts} Districts</span>
-                      </div>
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-muted-foreground">Unit & Spread</span>
-                        <span className="font-semibold text-amber-600">₹ / Quintal</span>
-                      </div>
-                    </>
-                  )}
-                </div>
-              </GlassCard>
-            </FloatingCard>
-
-            {/* Voice & Camera Feature Pills */}
-            <FloatingCard 
-              className="absolute top-24 right-1/3 z-10" 
-              delay={1}
-              y={10}
-              duration={5}
-            >
-              <GlassCard className="rounded-full px-4 py-2 flex items-center gap-2">
-                <Mic className="w-4 h-4 text-primary" />
-                <span className="text-sm font-medium text-foreground">{t("landing.voiceInput")}</span>
-              </GlassCard>
-            </FloatingCard>
-
-            <FloatingCard 
-              className="absolute bottom-1/3 right-4 z-10" 
-              delay={1.2}
-              y={12}
-              duration={5.5}
-            >
-              <GlassCard className="rounded-full px-4 py-2 flex items-center gap-2">
-                <Camera className="w-4 h-4 text-emerald-600" />
-                <span className="text-sm font-medium text-foreground">{t("landing.scanCrops")}</span>
-              </GlassCard>
-            </FloatingCard>
-
-            {/* Language Badge */}
-            <FloatingCard 
-              className="absolute bottom-4 left-1/3 z-10" 
-              delay={0.9}
-              y={8}
-              duration={4.5}
-            >
-              <GlassCard className="rounded-full px-4 py-2">
-                <span className="text-sm font-medium text-foreground">🇮🇳 {t("landing.langSupportBadge")}</span>
-              </GlassCard>
-            </FloatingCard>
-
-            {/* PWA Badge */}
-            <FloatingCard 
-              className="absolute top-1/4 left-1/4 z-10" 
-              delay={1.4}
-              y={14}
-              duration={6}
-            >
-              <GlassCard className="rounded-xl p-3 flex items-center gap-2">
-                <Smartphone className="w-5 h-5 text-primary" />
-                <div>
-                  <div className="text-xs font-semibold text-foreground">{t("landing.pwaReady")}</div>
-                  <div className="text-xs text-muted-foreground">{t("landing.installPhone")}</div>
-                </div>
-              </GlassCard>
-            </FloatingCard>
+            </div>
           </motion.div>
-        </motion.div>
+        </div>
       </div>
-
-      {/* Custom CSS for 3D effects and gradient animation */}
-      <style jsx global>{`
-        @keyframes gradient {
-          0% { background-position: 0% 50%; }
-          50% { background-position: 100% 50%; }
-          100% { background-position: 0% 50%; }
-        }
-        .animate-gradient {
-          animation: gradient 4s ease infinite;
-        }
-        .perspective-1000 {
-          perspective: 1000px;
-        }
-        .rotate-y-\\[-5deg\\] {
-          transform: rotateY(-5deg);
-        }
-        .rotate-y-\\[5deg\\] {
-          transform: rotateY(5deg);
-        }
-        .rotate-y-\\[8deg\\] {
-          transform: rotateY(8deg);
-        }
-        .rotate-y-\\[10deg\\] {
-          transform: rotateY(10deg);
-        }
-        .rotate-y-0 {
-          transform: rotateY(0deg);
-        }
-      `}</style>
     </section>
   )
 }

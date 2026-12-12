@@ -28,6 +28,7 @@ import {
   Languages
 } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
+import { BrandLogo } from "@/components/brand-logo"
 import { useLanguage } from "@/lib/language-context"
 import { Language } from "@/lib/i18n"
 import { MaharashtraLocationFields } from "@/components/location/maharashtra-location-fields"
@@ -204,11 +205,8 @@ export default function RegisterPage() {
         <div className="absolute bottom-20 -right-20 w-80 h-80 bg-white/10 rounded-full blur-3xl" />
         
         <div className="relative z-10 flex flex-col justify-center p-12 text-primary-foreground">
-          <Link href="/" className="flex items-center gap-3 mb-12">
-            <div className="w-14 h-14 rounded-2xl bg-white/20 flex items-center justify-center backdrop-blur-sm">
-              <Leaf className="w-8 h-8" />
-            </div>
-            <span className="text-3xl font-bold">KrishiMitra</span>
+          <Link href="/" className="mb-12 inline-flex">
+            <BrandLogo size="xl" inverted />
           </Link>
           
           <h1 className="text-4xl font-bold mb-4 text-balance">
@@ -240,11 +238,8 @@ export default function RegisterPage() {
       <div className="flex-1 flex items-center justify-center p-6 sm:p-12 bg-background">
         <div className="w-full max-w-md">
           {/* Mobile Logo */}
-          <Link href="/" className="flex items-center gap-2 mb-8 lg:hidden">
-            <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center">
-              <Leaf className="w-6 h-6 text-primary-foreground" />
-            </div>
-            <span className="text-xl font-bold">KrishiMitra</span>
+          <Link href="/" className="inline-flex mb-8 lg:hidden">
+            <BrandLogo size="md" />
           </Link>
 
           <Card className="border-border/50 shadow-xl">

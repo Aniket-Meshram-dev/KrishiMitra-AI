@@ -35,6 +35,7 @@ import {
   HelpCircle,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { BrandLogo } from "@/components/brand-logo"
 import { useLanguage } from "@/lib/language-context"
 import { LOCALES, Language } from "@/lib/i18n"
 
@@ -171,14 +172,8 @@ function SidebarContent({
     <div className="flex flex-col h-full min-h-0 overflow-hidden">
       {/* Logo & Language Switcher */}
       <div className="p-4 border-b border-sidebar-border flex items-center justify-between shrink-0">
-        <Link href="/" className="flex items-center gap-2">
-          <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center">
-            <Leaf className="w-6 h-6 text-primary-foreground" />
-          </div>
-          <div>
-            <span className="text-lg font-bold text-sidebar-foreground">KrishiMitra</span>
-            <Badge variant="secondary" className="ml-1 text-[10px] px-1.5 py-0">AI</Badge>
-          </div>
+        <Link href="/" className="hover:opacity-90 transition-opacity">
+          <BrandLogo size="md" badge="AI" />
         </Link>
         <LanguageSwitcher lang={lang} setLang={setLang} />
       </div>
@@ -375,11 +370,8 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
 
       {/* Mobile Header */}
       <header className="lg:hidden fixed top-0 left-0 right-0 z-50 h-16 bg-background/80 backdrop-blur-xl border-b border-border flex items-center justify-between px-4 print:hidden">
-        <Link href="/" className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center">
-            <Leaf className="w-5 h-5 text-primary-foreground" />
-          </div>
-          <span className="text-lg font-bold">KrishiMitra AI</span>
+        <Link href="/" className="hover:opacity-90 transition-opacity">
+          <BrandLogo size="sm" />
         </Link>
 
         <div className="flex items-center gap-2">

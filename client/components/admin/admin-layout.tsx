@@ -39,6 +39,7 @@ import {
   Languages
 } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { BrandLogo } from "@/components/brand-logo"
 import { useLanguage } from "@/lib/language-context"
 import { Language } from "@/lib/i18n"
 
@@ -134,16 +135,8 @@ export function AdminLayout({ children }: AdminLayoutProps) {
     <div className="flex flex-col h-full bg-foreground text-background">
       {/* Logo */}
       <div className="p-4 border-b border-background/10 flex items-center justify-between">
-        <Link href="/admin" className="flex items-center gap-2">
-          <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center">
-            <Shield className="w-6 h-6 text-primary-foreground" />
-          </div>
-          <div>
-            <span className="text-lg font-bold text-background">KrishiMitra</span>
-            <Badge className="ml-1 text-[10px] px-1.5 py-0 bg-primary text-primary-foreground">
-              {t("roles.admin")}
-            </Badge>
-          </div>
+        <Link href="/admin" className="hover:opacity-90 transition-opacity">
+          <BrandLogo size="md" inverted badge={t("roles.admin")} />
         </Link>
       </div>
 
@@ -288,11 +281,8 @@ export function AdminLayout({ children }: AdminLayoutProps) {
 
       {/* Mobile Header */}
       <header className="lg:hidden fixed top-0 left-0 right-0 z-50 h-16 bg-foreground text-background flex items-center justify-between px-4">
-        <Link href="/admin" className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center">
-            <Shield className="w-5 h-5 text-primary-foreground" />
-          </div>
-          <span className="text-lg font-bold">KrishiMitra</span>
+        <Link href="/admin" className="hover:opacity-90 transition-opacity">
+          <BrandLogo size="sm" inverted />
         </Link>
 
         <div className="flex items-center gap-2">
