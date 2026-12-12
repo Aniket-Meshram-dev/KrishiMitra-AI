@@ -1,7 +1,10 @@
 from fastapi import APIRouter, Depends, Header, Query
+from sqlalchemy.orm import Session
 from typing import Optional, Dict, Any, List
 from server.app.api.v1.auth import get_current_user
+from server.app.core.database import get_db
 from server.app.models.user import User
+from server.app.models.system_setting import SystemSetting
 from server.app.core.config import settings
 from server.app.core.maharashtra_districts import MAHARASHTRA_DISTRICTS, get_district_meta, resolve_district_key
 from server.app.core.maharashtra_agro_zones import get_district_agronomy
@@ -35,6 +38,7 @@ def get_help_guide(
     q: Optional[str] = Query(""),
     accept_language: Optional[str] = Header(None, alias="Accept-Language"),
     current_user: Optional[User] = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
     """Returns dynamic multilingual beginner guide, visual step-by-step manuals, photo rules, and searchable FAQs."""
     from server.ml_engine.disease_detector.predictor import disease_predictor
@@ -45,7 +49,14 @@ def get_help_guide(
     disease_classes_count = len(
         set(disease_predictor.class_names or []) | set(disease_predictor.orange_classes or [])
     )
-    confidence_pct = int(round(settings.DISEASE_CONFIDENCE_THRESHOLD * 100))
+    sys_map = {s.key: s.value for s in db.query(SystemSetting).all()}
+    saved_thresh = sys_map.get("disease_confidence_threshold")
+    try:
+        thresh_val = float(saved_thresh) if saved_thresh else settings.DISEASE_CONFIDENCE_THRESHOLD
+    except Exception:
+        thresh_val = settings.DISEASE_CONFIDENCE_THRESHOLD
+    confidence_pct = int(round(thresh_val * 100))
+    kisan_helpline = sys_map.get("kisan_helpline") or "1800-180-1551"
 
     raw_district = (current_user.district if current_user and current_user.district else "Amravati")
     d_key = resolve_district_key(raw_district) or "amravati"
@@ -769,7 +780,7 @@ def get_help_guide(
             "supported_crops": crops_count,
             "disease_classes": disease_classes_count,
             "confidence_threshold_pct": confidence_pct,
-            "kisan_call_centre": "1800-180-1551",
+            "kisan_call_centre": kisan_helpline,
             "user_district": district_display,
             "agro_zone": agro_zone_display,
             "dominant_soil": dominant_soil_display,

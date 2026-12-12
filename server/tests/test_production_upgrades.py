@@ -2019,26 +2019,47 @@ def test_admin_connected_overview_reports_assign_and_settings():
         assert tkt_hi["status_label"] == "सुलझाया गया"
         assert tkt_hi["district_label"] == "अमरावती"
 
-        # 5. Admin Settings read/update roundtrip (restore announcement cleanly after)
+        # 5. Admin Settings read/update roundtrip (restore announcement, helpline & auto_escalate cleanly after)
         prev_settings = client.get("/api/v1/admin/settings", headers={"Authorization": f"Bearer {admin_tok}"})
         assert prev_settings.status_code == 200
-        old_ann = prev_settings.json().get("portal_announcement", "")
-        old_thresh = prev_settings.json().get("disease_confidence_threshold", 0.90)
+        prev_js = prev_settings.json()
+        assert prev_js["runtime"]["database_status"] == "Connected"
+        assert prev_js["runtime"]["database_latency_ms"] is not None
+        assert prev_js["runtime"].get("database_dialect")
+        old_ann = prev_js.get("portal_announcement", "")
+        old_thresh = prev_js.get("disease_confidence_threshold", 0.90)
+        old_helpline = prev_js.get("kisan_helpline", "1800-180-1551")
+        old_auto = prev_js.get("auto_escalate_uncertain", True)
 
         r_put = client.put(
             "/api/v1/admin/settings",
             headers={"Authorization": f"Bearer {admin_tok}"},
-            json={"disease_confidence_threshold": 0.91, "portal_announcement": "QA Test Alert"},
+            json={
+                "disease_confidence_threshold": 0.91,
+                "portal_announcement": "QA Test Alert",
+                "kisan_helpline": "1800-180-9999",
+                "auto_escalate_uncertain": False,
+            },
         )
         assert r_put.status_code == 200
         assert r_put.json()["disease_confidence_threshold"] == 0.91
-        assert client.get("/api/v1/public/stats").json()["portal_announcement"] == "QA Test Alert"
+        pub_js = client.get("/api/v1/public/stats").json()
+        assert pub_js["portal_announcement"] == "QA Test Alert"
+        assert pub_js["kisan_helpline"] == "1800-180-9999"
+        assert pub_js["auto_escalate_uncertain"] is False
+        assert client.get("/api/v1/help/guide").json()["platform_specs"]["kisan_call_centre"] == "1800-180-9999"
+        assert client.get("/api/v1/consultation/desk?district=Amravati").json()["kvk_helpline"] == "1800-180-9999"
 
         # Restore original setting values
         client.put(
             "/api/v1/admin/settings",
             headers={"Authorization": f"Bearer {admin_tok}"},
-            json={"disease_confidence_threshold": old_thresh, "portal_announcement": old_ann},
+            json={
+                "disease_confidence_threshold": old_thresh,
+                "portal_announcement": old_ann,
+                "kisan_helpline": old_helpline,
+                "auto_escalate_uncertain": old_auto,
+            },
         )
     finally:
         if ticket_id:

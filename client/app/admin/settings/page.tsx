@@ -10,9 +10,10 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
-import { Shield, Cpu, Database, RefreshCw, Save, CheckCircle2, Cloud, AlertCircle, Loader2, Sparkles, BarChart3 } from "lucide-react"
+import { Shield, Cpu, Database, RefreshCw, Save, CheckCircle2, Cloud, AlertCircle, Loader2, Sparkles, BarChart3, X } from "lucide-react"
 import { useLanguage } from "@/lib/language-context"
 import { apiClient } from "@/lib/api-client"
+import { formatDate } from "@/lib/i18n"
 
 export default function AdminSettingsPage() {
   const { language, t } = useLanguage()
@@ -246,29 +247,53 @@ export default function AdminSettingsPage() {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="portal-announcement">
-                  {language === "mr"
-                    ? "शेतकरी डॅशबोर्ड मुख्य सूचना (ऐच्छिक)"
-                    : language === "hi"
-                      ? "किसान डैशबोर्ड मुख्य सूचना (वैकल्पिक)"
-                      : "Farmer Portal Announcement Banner (Optional)"}
-                </Label>
-                <Input
-                  id="portal-announcement"
-                  value={announcement}
-                  onChange={(e) => setAnnouncement(e.target.value)}
-                  placeholder={
-                    language === "mr"
-                      ? "उदा. रब्बी पीक विमा नोंदणी ३१ डिसेंबरपर्यंत सुरू आहे."
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Label htmlFor="portal-announcement">
+                    {language === "mr"
+                      ? "शेतकरी डॅशबोर्ड मुख्य सूचना (ऐच्छिक)"
                       : language === "hi"
-                        ? "उदा. रबी फसल बीमा पंजीकरण 31 दिसंबर तक खुला है।"
-                        : "e.g. Heavy monsoon wind alert across Vidarbha — avoid foliar spraying today."
-                  }
-                />
+                        ? "किसान डैशबोर्ड मुख्य सूचना (वैकल्पिक)"
+                        : "Farmer Portal Announcement Banner (Optional)"}
+                  </Label>
+                  <Badge
+                    variant={announcement.trim() ? "default" : "secondary"}
+                    className={announcement.trim() ? "bg-emerald-600 text-white text-[11px]" : "text-[11px]"}
+                  >
+                    {announcement.trim()
+                      ? (language === "mr" ? "शेतकरी होमवर सक्रिय" : language === "hi" ? "किसान होम पर सक्रिय" : "Active on Farmer Home")
+                      : (language === "mr" ? "बंद (रिकामे)" : language === "hi" ? "बंद (खाली)" : "Inactive (Empty)")}
+                  </Badge>
+                </div>
+                <div className="relative flex items-center gap-2">
+                  <Input
+                    id="portal-announcement"
+                    value={announcement}
+                    onChange={(e) => setAnnouncement(e.target.value)}
+                    placeholder={
+                      language === "mr"
+                        ? "उदा. रब्बी पीक विमा नोंदणी ३१ डिसेंबरपर्यंत सुरू आहे."
+                        : language === "hi"
+                          ? "उदा. रबी फसल बीमा पंजीकरण 31 दिसंबर तक खुला है।"
+                          : "e.g. Heavy monsoon wind alert across Vidarbha — avoid foliar spraying today."
+                    }
+                  />
+                  {announcement.trim().length > 0 && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => setAnnouncement("")}
+                      aria-label={language === "mr" ? "सूचना पुसा" : language === "hi" ? "सूचना हटाएं" : "Clear announcement"}
+                      className="shrink-0"
+                    >
+                      <X className="w-4 h-4" />
+                    </Button>
+                  )}
+                </div>
               </div>
 
-              <div className="flex items-center justify-between p-3.5 rounded-xl border border-border/70 bg-muted/20">
-                <div>
+              <div className="flex items-center justify-between gap-4 p-3.5 rounded-xl border border-border/70 bg-muted/20">
+                <div className="min-w-0">
                   <Label className="text-sm font-medium">
                     {language === "mr"
                       ? "अनिश्चित रोग स्कॅनसाठी अधिकारी सल्ला सुचवा"
@@ -284,11 +309,16 @@ export default function AdminSettingsPage() {
                         : "Automatically display one-click officer escalation when leaf scan confidence falls below threshold."}
                   </p>
                 </div>
-                <Switch checked={autoEscalate} onCheckedChange={setAutoEscalate} />
+                <Switch checked={autoEscalate} onCheckedChange={setAutoEscalate} className="shrink-0" />
               </div>
 
-              <div className="flex justify-end">
-                <Button type="submit" disabled={saving || loading} className="gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <p className="text-xs text-muted-foreground">
+                  {settingsData?.last_updated_at
+                    ? `${language === "mr" ? "शेवटचा बदल:" : language === "hi" ? "अंतिम अपडेट:" : "Last saved:"} ${formatDate(settingsData.last_updated_at, language)}`
+                    : ""}
+                </p>
+                <Button type="submit" disabled={saving || loading} className="gap-2 ml-auto">
                   {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
                   {language === "mr" ? "सेटिंग्ज जतन करा" : language === "hi" ? "सेटिंग्स सहेजें" : "Save Settings"}
                 </Button>
@@ -311,18 +341,19 @@ export default function AdminSettingsPage() {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
-              <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-card">
-                <div>
+              <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-card">
+                <div className="min-w-0">
                   <h4 className="font-semibold text-sm text-foreground">
                     {language === "mr" ? "पीक रोग ओळख सेवा" : language === "hi" ? "फसल रोग पहचान सेवा" : "Leaf Disease Scanner"}
                   </h4>
                   <p className="text-xs text-muted-foreground">
                     {runtime.disease_classes ?? "142"} {language === "mr" ? "रोग प्रकार आणि संत्रा विशेष तपासणी तयार" : language === "hi" ? "फसल रोग प्रकार व संतरा विशेष जांच उपलब्ध" : "Crop Disease Classes Supported"}
+                    {runtime.disease_model_arch ? ` · ${runtime.disease_model_arch}` : ""}
                   </p>
                 </div>
                 <Badge
                   variant={runtime.disease_model_status?.includes("loaded") ? "default" : "secondary"}
-                  className={runtime.disease_model_status?.includes("loaded") ? "bg-emerald-600 text-white text-xs" : "text-xs"}
+                  className={runtime.disease_model_status?.includes("loaded") ? "bg-emerald-600 text-white text-xs shrink-0" : "text-xs shrink-0"}
                 >
                   {runtime.disease_model_status?.includes("loaded")
                     ? (language === "mr" ? "सक्रिय व तयार" : language === "hi" ? "सक्रिय व तैयार" : "Ready")
@@ -332,29 +363,37 @@ export default function AdminSettingsPage() {
                 </Badge>
               </div>
 
-              <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-card">
-                <div>
+              <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-card">
+                <div className="min-w-0">
                   <h4 className="font-semibold text-sm text-foreground flex items-center gap-1.5">
-                    <Database className="w-3.5 h-3.5 text-primary" />
+                    <Database className="w-3.5 h-3.5 text-primary shrink-0" />
                     {language === "mr" ? "शेतकरी व शेती माहिती साठा" : language === "hi" ? "किसान व खेती डेटा भंडार" : "Farm Data Storage"}
                   </h4>
                   <p className="text-xs text-muted-foreground">
+                    {runtime.database_dialect ? `${runtime.database_dialect} · ` : ""}
                     {runtime.districts_covered ?? 36} {language === "mr" ? "जिल्हे" : language === "hi" ? "जिले" : "Districts"} · {runtime.supported_crops ?? 39} {language === "mr" ? "पिके व फळे" : language === "hi" ? "फसलें व फल" : "Crops Supported"}
                   </p>
                 </div>
-                <Badge variant="outline" className="text-xs border-emerald-500/40 text-emerald-700 dark:text-emerald-300">
-                  {runtime.database_status
-                    ? (language === "mr" ? "जोडलेले" : language === "hi" ? "जुड़ा हुआ" : runtime.database_status)
+                <Badge
+                  variant="outline"
+                  className={
+                    runtime.database_status === "Offline"
+                      ? "text-xs border-destructive/40 text-destructive shrink-0"
+                      : "text-xs border-emerald-500/40 text-emerald-700 dark:text-emerald-300 shrink-0"
+                  }
+                >
+                  {runtime.database_status === "Offline"
+                    ? (language === "mr" ? "बंद" : language === "hi" ? "बंद" : "Offline")
                     : loading
                       ? (language === "mr" ? "तपासत आहे..." : language === "hi" ? "जांच हो रही है..." : "Checking...")
-                      : (language === "mr" ? "जोडलेले" : language === "hi" ? "जुड़ा हुआ" : "Connected")}
+                      : `${language === "mr" ? "जोडलेले" : language === "hi" ? "जुड़ा हुआ" : "Connected"}${runtime.database_latency_ms != null ? ` (${runtime.database_latency_ms} ms)` : ""}`}
                 </Badge>
               </div>
 
-              <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-card">
-                <div>
+              <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-card">
+                <div className="min-w-0">
                   <h4 className="font-semibold text-sm text-foreground flex items-center gap-1.5">
-                    <Cloud className="w-3.5 h-3.5 text-primary" />
+                    <Cloud className="w-3.5 h-3.5 text-primary shrink-0" />
                     {language === "mr" ? "पानांचे व माती कार्ड फोटो जतन" : language === "hi" ? "पत्ती व मृदा कार्ड फोटो भंडारण" : "Cloud Photo Backup"}
                   </h4>
                   <p className="text-xs text-muted-foreground">
@@ -365,7 +404,7 @@ export default function AdminSettingsPage() {
                         : "Free cloud storage for leaf scan and soil card photos"}
                   </p>
                 </div>
-                <Badge variant="secondary" className="text-xs">
+                <Badge variant="secondary" className="text-xs shrink-0">
                   {runtime.cloudinary_configured
                     ? (language === "mr" ? "सक्रिय" : language === "hi" ? "सक्रिय" : "Active")
                     : (language === "mr" ? "ऐच्छिक सेटअप" : language === "hi" ? "वैकल्पिक सेटअप" : "Optional Setup")}

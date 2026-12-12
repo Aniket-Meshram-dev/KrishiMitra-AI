@@ -8,6 +8,7 @@ from server.app.core.maharashtra_agro_zones import get_district_agronomy
 from server.app.api.v1.auth import get_current_user, require_current_user
 from server.app.models.user import User
 from server.app.models.consultation import ConsultationTicket
+from server.app.models.system_setting import SystemSetting
 from server.app.schemas.consultation import (
     ConsultationAssignRequest,
     ConsultationCreate,
@@ -115,6 +116,7 @@ def get_consultation_desk_info(
     district: str = "Amravati",
     lang: Optional[str] = None,
     accept_language: Optional[str] = Header(None, alias="Accept-Language"),
+    db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
     """Returns district KVK/SAU agro-zone desk metadata and all 39 supported crops."""
     resolved_lang = _resolve_lang(lang, accept_language)
@@ -138,6 +140,9 @@ def get_consultation_desk_info(
             "label": (cmeta.get("names") or {}).get(resolved_lang) or ck.title(),
         })
 
+    helpline_row = db.query(SystemSetting).filter(SystemSetting.key == "kisan_helpline").first()
+    kvk_helpline = (helpline_row.value or "").strip() if helpline_row and helpline_row.value else "1800-180-1551"
+
     return {
         "district": d_meta.get(resolved_lang) or d_meta.get("name", district),
         "district_key": d_meta.get("name", district),
@@ -145,7 +150,7 @@ def get_consultation_desk_info(
         "soil_type": (agro.get("dominant_soil") or {}).get(resolved_lang) or (agro.get("dominant_soil") or {}).get("en", ""),
         "primary_crops": primary_crops,
         "supported_crops": crops_catalog,
-        "kvk_helpline": "1800-180-1551",
+        "kvk_helpline": kvk_helpline,
     }
 
 

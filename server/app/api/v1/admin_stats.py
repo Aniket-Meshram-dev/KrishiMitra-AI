@@ -2,11 +2,12 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, status, Header, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import func
+from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 from typing import List, Dict, Any, Optional
 import json
 import re
+import time
 from server.app.core.database import get_db
 from server.app.core.security import get_password_hash
 from server.app.api.v1.auth import (
@@ -38,12 +39,33 @@ from server.ml_engine.crop_recommender.dataset import SUPPORTED_CROPS, CROP_META
 
 router = APIRouter(tags=["Admin & Dashboard Statistics"])
 
+def _measure_db_health(db: Session) -> Dict[str, Any]:
+    """Runs a real SELECT 1 ping against the configured database and captures engine + latency."""
+    started = time.perf_counter()
+    dialect = "PostgreSQL"
+    try:
+        bind = db.get_bind()
+        raw_name = getattr(getattr(bind, "dialect", None), "name", "") or ""
+        if "sqlite" in raw_name.lower():
+            dialect = "SQLite"
+        elif "postgres" in raw_name.lower():
+            dialect = "PostgreSQL"
+        elif raw_name:
+            dialect = raw_name.capitalize()
+        db.execute(text("SELECT 1"))
+        latency_ms = round((time.perf_counter() - started) * 1000, 1)
+        return {"status": "Connected", "latency_ms": latency_ms, "dialect": dialect}
+    except Exception:
+        return {"status": "Offline", "latency_ms": None, "dialect": dialect}
+
+
 @router.get("/public/stats")
 def get_public_stats(db: Session = Depends(get_db)):
     """Live system metrics computed from database records and verified configuration."""
     from server.app.core.config import settings
     from server.ml_engine.disease_detector.predictor import disease_predictor
 
+    db_health = _measure_db_health(db)
     farmer_count = db.query(User).filter(User.role == "farmer").count()
     officer_count = db.query(User).filter(User.role == "officer").count()
     scan_count = db.query(DiseaseScan).count()
@@ -52,6 +74,11 @@ def get_public_stats(db: Session = Depends(get_db)):
     advisories_active_count = db.query(OfficialAdvisory).filter(OfficialAdvisory.is_active == True).count()  # noqa: E712
 
     sys_map = {s.key: s.value for s in db.query(SystemSetting).all()}
+    saved_thresh = sys_map.get("disease_confidence_threshold")
+    try:
+        active_thresh = float(saved_thresh) if saved_thresh else settings.DISEASE_CONFIDENCE_THRESHOLD
+    except Exception:
+        active_thresh = settings.DISEASE_CONFIDENCE_THRESHOLD
 
     unique_disease_classes = len(
         set(disease_predictor.class_names or []) | set(disease_predictor.orange_classes or [])
@@ -69,10 +96,12 @@ def get_public_stats(db: Session = Depends(get_db)):
         "disease_classes": unique_disease_classes,
         "disease_model_arch": disease_predictor.model_arch,
         "disease_model_status": disease_predictor.model_status,
-        "confidence_threshold": settings.DISEASE_CONFIDENCE_THRESHOLD,
+        "confidence_threshold": active_thresh,
         "kisan_helpline": sys_map.get("kisan_helpline") or "1800-180-1551",
         "portal_announcement": sys_map.get("portal_announcement") or "",
-        "database_status": "Connected",
+        "auto_escalate_uncertain": sys_map.get("auto_escalate_uncertain", "true").lower() == "true",
+        "database_status": db_health["status"],
+        "database_latency_ms": db_health["latency_ms"],
         "regional_languages": 3,   # Marathi, Hindi, English
     }
 
@@ -1893,16 +1922,26 @@ def get_admin_settings(
     admin_user: User = Depends(_require_admin),
     db: Session = Depends(get_db),
 ):
-    """Returns persisted runtime platform settings alongside ML/DB/Cloud health."""
+    """Returns persisted runtime platform settings alongside real ML/DB/Cloud health."""
     from server.app.core.config import settings
     from server.ml_engine.disease_detector.predictor import disease_predictor
 
-    sys_map = {s.key: s.value for s in db.query(SystemSetting).all()}
+    db_health = _measure_db_health(db)
+    setting_rows = db.query(SystemSetting).all()
+    sys_map = {s.key: s.value for s in setting_rows}
     saved_thresh = sys_map.get("disease_confidence_threshold")
     try:
         thresh_val = float(saved_thresh) if saved_thresh else settings.DISEASE_CONFIDENCE_THRESHOLD
     except Exception:
         thresh_val = settings.DISEASE_CONFIDENCE_THRESHOLD
+
+    updated_times = [s.updated_at for s in setting_rows if getattr(s, "updated_at", None)]
+    last_updated_iso = None
+    if updated_times:
+        latest_dt = max(updated_times)
+        if latest_dt.tzinfo is None:
+            latest_dt = latest_dt.replace(tzinfo=timezone.utc)
+        last_updated_iso = latest_dt.isoformat()
 
     cloudinary_ok = bool(
         settings.CLOUDINARY_CLOUD_NAME
@@ -1915,6 +1954,7 @@ def get_admin_settings(
         "kisan_helpline": sys_map.get("kisan_helpline") or "1800-180-1551",
         "portal_announcement": sys_map.get("portal_announcement") or "",
         "auto_escalate_uncertain": sys_map.get("auto_escalate_uncertain", "true").lower() == "true",
+        "last_updated_at": last_updated_iso,
         "runtime": {
             "env": settings.ENV,
             "disease_model_arch": disease_predictor.model_arch,
@@ -1925,7 +1965,9 @@ def get_admin_settings(
             "cloudinary_configured": cloudinary_ok,
             "gemini_configured": bool(settings.GEMINI_API_KEY),
             "openweather_configured": bool(settings.OPENWEATHER_API_KEY),
-            "database_status": "Connected",
+            "database_status": db_health["status"],
+            "database_latency_ms": db_health["latency_ms"],
+            "database_dialect": db_health["dialect"],
         },
     }
 

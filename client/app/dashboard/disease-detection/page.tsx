@@ -72,6 +72,7 @@ interface DiseaseResult {
   chemical_treatment: string[]
   prevention: string[]
   message?: string
+  escalation_available?: boolean
   model_engine?: string
   second_opinion_used?: boolean
   dual_ai_verified?: boolean
@@ -897,12 +898,29 @@ export default function DiseaseDetectionPage() {
                       </Button>
                     </div>
                   ) : result.is_uncertain ? (
-                    <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-900 dark:text-amber-200 space-y-2">
+                    <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-900 dark:text-amber-200 space-y-2.5">
                       <div className="flex items-center gap-2 font-bold text-sm">
                         <ShieldAlert className="w-5 h-5 text-amber-600 flex-shrink-0" />
                         <span>{t("disease.uncertainTitle")}</span>
                       </div>
                       <p className="text-xs leading-relaxed">{result.message || t("disease.uncertainDesc")}</p>
+                      {(result.escalation_available ?? publicStats?.auto_escalate_uncertain ?? true) && (
+                        <Link
+                          href={`/dashboard/expert-consult?crop=${encodeURIComponent(result.crop || "Orange")}&subject=${encodeURIComponent(
+                            lang === "mr"
+                              ? `${localizeCropName(result.crop)} पान तपासणी सल्ला (${Math.round((result.confidence || 0) * 100)}% खात्री)`
+                              : lang === "hi"
+                                ? `${localizeCropName(result.crop)} पत्ती जांच परामर्श (${Math.round((result.confidence || 0) * 100)}% सटीकता)`
+                                : `${localizeCropName(result.crop)} uncertain leaf scan (${Math.round((result.confidence || 0) * 100)}% confidence)`
+                          )}`}
+                          className="inline-block"
+                        >
+                          <Button size="sm" variant="default" className="rounded-xl text-xs gap-1.5 shadow-sm">
+                            <Stethoscope className="w-3.5 h-3.5" />
+                            {t("sidebar.expertConsult")}
+                          </Button>
+                        </Link>
+                      )}
                     </div>
                   ) : null}
 
@@ -1021,10 +1039,24 @@ export default function DiseaseDetectionPage() {
                         {t("sidebar.chatbot")}
                       </Button>
                     </Link>
-                    <Link href="/dashboard/expert-consult">
+                    <Link
+                      href={`/dashboard/expert-consult?crop=${encodeURIComponent(result.crop || "Orange")}&subject=${encodeURIComponent(
+                        lang === "mr"
+                          ? `${localizeCropName(result.crop)} — ${getLocalizedDiseaseName(result)}`
+                          : lang === "hi"
+                            ? `${localizeCropName(result.crop)} — ${getLocalizedDiseaseName(result)}`
+                            : `${localizeCropName(result.crop)} — ${getLocalizedDiseaseName(result)}`
+                      )}`}
+                    >
                       <Button
                         size="sm"
-                        variant={result.is_uncertain || result.severity === "high" || result.severity === "critical" ? "default" : "outline"}
+                        variant={
+                          (result.is_uncertain && (result.escalation_available ?? publicStats?.auto_escalate_uncertain ?? true)) ||
+                          result.severity === "high" ||
+                          result.severity === "critical"
+                            ? "default"
+                            : "outline"
+                        }
                         className="rounded-xl text-xs gap-1.5"
                       >
                         <Stethoscope className="w-3.5 h-3.5" />

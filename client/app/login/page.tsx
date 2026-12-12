@@ -56,6 +56,16 @@ export default function LoginPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [deletedBanner, setDeletedBanner] = useState(false)
   const [nextParam, setNextParam] = useState<string | null>(null)
+  const [helpline, setHelpline] = useState("1800-180-1551")
+
+  useEffect(() => {
+    apiClient
+      .getPublicStats()
+      .then((st) => {
+        if (st?.kisan_helpline) setHelpline(String(st.kisan_helpline))
+      })
+      .catch(() => {})
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -204,10 +214,10 @@ export default function LoginPage() {
             <ShieldCheck className="w-4 h-4 text-emerald-300 shrink-0" />
             <span>
               {language === "mr"
-                ? "सुरक्षित JWT लॉगिन · किसान कॉल सेंटर: १८००-१८०-१५५१"
+                ? `सुरक्षित JWT लॉगिन · किसान कॉल सेंटर: ${helpline}`
                 : language === "hi"
-                  ? "सुरक्षित JWT लॉगिन · किसान कॉल सेंटर: 1800-180-1551"
-                  : "Encrypted JWT Auth · Kisan Call Centre: 1800-180-1551"}
+                  ? `सुरक्षित JWT लॉगिन · किसान कॉल सेंटर: ${helpline}`
+                  : `Encrypted JWT Auth · Kisan Call Centre: ${helpline}`}
             </span>
           </div>
         </motion.div>

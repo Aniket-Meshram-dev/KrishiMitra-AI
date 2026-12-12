@@ -7,6 +7,8 @@ from server.app.core.storage import upload_image_to_cloud
 from server.app.api.v1.auth import get_current_user
 from server.app.models.user import User
 from server.app.models.disease import DiseaseScan
+from server.app.models.system_setting import SystemSetting
+from server.app.core.config import settings
 from server.app.schemas.disease import DiseaseDetectionResponse
 from server.ml_engine.disease_detector.predictor import disease_predictor
 from server.ml_engine.disease_detector.labels import DISEASE_DETAILS, get_localized_disease_details
@@ -50,7 +52,20 @@ async def detect_crop_disease(
 
     resolved_lang = _resolve_lang(accept_language, lang)
 
+    # Sync runtime threshold & escalation flag from Admin Settings in PostgreSQL
+    sys_map = {s.key: s.value for s in db.query(SystemSetting).all()}
+    saved_thresh = sys_map.get("disease_confidence_threshold")
+    if saved_thresh:
+        try:
+            t_val = float(saved_thresh)
+            if 0.5 <= t_val <= 0.99:
+                settings.DISEASE_CONFIDENCE_THRESHOLD = t_val
+        except Exception:
+            pass
+    auto_escalate = sys_map.get("auto_escalate_uncertain", "true").lower() == "true"
+
     result = disease_predictor.predict_image(image_bytes, crop_hint=crop_hint, lang=resolved_lang)
+    result["escalation_available"] = auto_escalate
 
     if result.get("status") == "error":
         raise HTTPException(
