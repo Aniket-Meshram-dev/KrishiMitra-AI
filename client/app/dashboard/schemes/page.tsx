@@ -36,6 +36,7 @@ export default function SchemesPage() {
   const [activeCategory, setActiveCategory] = useState<SchemeCategory>("all")
   const [farmerDistrict, setFarmerDistrict] = useState<string>("")
   const [farmerCrops, setFarmerCrops] = useState<string[]>([])
+  const [farmHectares, setFarmHectares] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
   const { speakingId, speak, stop } = useSpeechTts(language)
 
@@ -45,11 +46,14 @@ export default function SchemesPage() {
 
   useEffect(() => {
     let active = true
-    apiClient.getFarmerDashboardStats(language)
-      .then((stats: any) => {
-        if (!active || !stats) return
-        if (stats.district) setFarmerDistrict(stats.district)
-        if (Array.isArray(stats.primary_crops)) setFarmerCrops(stats.primary_crops)
+    apiClient.getFullProfile(language)
+      .then((prof: any) => {
+        if (!active || !prof) return
+        if (prof.district) setFarmerDistrict(prof.district)
+        if (Array.isArray(prof.crops)) setFarmerCrops(prof.crops)
+        if (prof.farm?.land_area_hectares && Number(prof.farm.land_area_hectares) > 0) {
+          setFarmHectares(Number(prof.farm.land_area_hectares))
+        }
       })
       .catch(() => {})
     return () => {
@@ -90,6 +94,51 @@ export default function SchemesPage() {
     const universal =
       cropsJoined.includes("all crops") || cropsJoined.includes("सर्व पिके") || cropsJoined.includes("सभी फसल")
     return cropMatch || vidarbhaMatch || universal
+  }
+
+  const getLandEligibilityNote = (scheme: any): string | null => {
+    if (farmHectares == null || farmHectares <= 0) return null
+    const id = scheme.id
+    if (id === "magel_tyala_shet_tale") {
+      if (farmHectares >= 0.6) {
+        return language === "mr"
+          ? `पात्र: तुमची जमीन (${farmHectares} ha) ≥ 0.60 ha अटीनुसार आहे`
+          : language === "hi"
+            ? `पात्र: आपकी ज़मीन (${farmHectares} ha) ≥ 0.60 ha मानदंड पूरा करती है`
+            : `Eligible: Your farm (${farmHectares} ha) meets ≥ 0.60 ha requirement`
+      }
+      return language === "mr"
+        ? `अपूर्ण क्षेत्र: तुमच्या जमिनीचे क्षेत्र (${farmHectares} ha) 0.60 ha पेक्षा कमी आहे`
+        : language === "hi"
+          ? `कम क्षेत्र: आपकी ज़मीन (${farmHectares} ha) 0.60 ha से कम है`
+          : `Requires ≥ 0.60 ha (Your farm: ${farmHectares} ha)`
+    }
+    if (id === "bhausaheb_fundkar_phalbag") {
+      if (farmHectares >= 0.1 && farmHectares <= 6.0) {
+        return language === "mr"
+          ? `पात्र: ${farmHectares} ha फळबाग अनुदान मर्यादेत (0.10–6.0 ha)`
+          : language === "hi"
+            ? `पात्र: ${farmHectares} ha बागवानी सीमा (0.10–6.0 ha) में आता है`
+            : `Eligible: ${farmHectares} ha is within 0.10–6.0 ha orchard limit`
+      }
+    }
+    if (id === "pmksy_per_drop_more_crop") {
+      if (farmHectares <= 2.0) {
+        return language === "mr"
+          ? `अल्पभूधारक गट (${farmHectares} ha): ८०% अनुदान पात्र`
+          : language === "hi"
+            ? `लघु किसान श्रेणी (${farmHectares} ha): 80% सब्सिडी के लिए पात्र`
+            : `Small/Marginal Farmer (${farmHectares} ha): Eligible for 80% drip subsidy`
+      }
+      if (farmHectares <= 5.0) {
+        return language === "mr"
+          ? `तुमची जमीन (${farmHectares} ha): ७५% अनुदान पात्र`
+          : language === "hi"
+            ? `आपकी ज़मीन (${farmHectares} ha): 75% सब्सिडी के लिए पात्र`
+            : `Your Land (${farmHectares} ha): Eligible for 75% drip subsidy`
+      }
+    }
+    return null
   }
 
   const categoryTabs: Array<{ key: SchemeCategory; label: string }> = [
@@ -256,6 +305,14 @@ export default function SchemesPage() {
                         <p className="text-muted-foreground pl-4 leading-relaxed">
                           {scheme.eligibility}
                         </p>
+                        {(() => {
+                          const note = getLandEligibilityNote(scheme)
+                          return note ? (
+                            <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 pl-4 mt-1">
+                              ✓ {note}
+                            </p>
+                          ) : null
+                        })()}
                       </div>
 
                       {scheme.target_crops && scheme.target_crops.length > 0 && (

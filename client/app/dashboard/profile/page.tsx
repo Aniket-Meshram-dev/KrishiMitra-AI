@@ -41,6 +41,7 @@ interface CropItem {
   key: string
   value: string
   label: string
+  search_text?: string
 }
 
 interface DistrictItem {
@@ -122,13 +123,30 @@ export default function FarmerProfilePage() {
   useEffect(() => {
     let active = true
 
-    // Instant paint from cached profile so navigation feels instantaneous
+    // Instant paint from cached profile + catalog metadata so ALL 39 crops & dropdowns render in 0ms
     if (typeof window !== "undefined") {
       try {
         const rawU = localStorage.getItem("krishimitra_user")
         const rawPlace = localStorage.getItem("krishimitra_weather_place")
+        const rawMeta = localStorage.getItem(`krishimitra_profile_meta_${lang}`)
+        const rawDist = localStorage.getItem("krishimitra_districts_cache_v1")
         const u = rawU ? JSON.parse(rawU) : null
         const sp = rawPlace ? JSON.parse(rawPlace) : null
+        const cachedMeta = rawMeta ? JSON.parse(rawMeta) : null
+        const cachedDist = rawDist ? JSON.parse(rawDist) : null
+
+        if (Array.isArray(cachedDist) && cachedDist.length > 0) setDistrictsList(cachedDist)
+        if (cachedMeta) {
+          if (Array.isArray(cachedMeta.supported_crops)) setSupportedCrops(cachedMeta.supported_crops)
+          if (cachedMeta.farm_options) {
+            if (Array.isArray(cachedMeta.farm_options.soil_types)) setSoilOptions(cachedMeta.farm_options.soil_types)
+            if (Array.isArray(cachedMeta.farm_options.irrigation_sources)) setIrrigationOptions(cachedMeta.farm_options.irrigation_sources)
+            if (Array.isArray(cachedMeta.farm_options.seasons)) setSeasonOptions(cachedMeta.farm_options.seasons)
+          }
+          if (cachedMeta.regional_desk) setRegionalDesk(cachedMeta.regional_desk)
+          if (Array.isArray(cachedMeta.district_markets)) setDistrictMarkets(cachedMeta.district_markets)
+        }
+
         if (u) {
           if (u.phone) setPhone(u.phone)
           if (u.role) setRole(u.role)
@@ -140,7 +158,7 @@ export default function FarmerProfilePage() {
           else if (u.primary_crop) setSelectedCrops([u.primary_crop])
           if (u.farm) {
             if (u.farm.farm_name) setFarmName(u.farm.farm_name)
-            if (u.farm.land_area_acres) setLandAreaAcres(String(u.farm.land_area_acres))
+            if (u.farm.land_area_acres != null) setLandAreaAcres(String(u.farm.land_area_acres))
             if (u.farm.soil_type) setSoilType(u.farm.soil_type)
             if (u.farm.irrigation_source) setIrrigationSource(u.farm.irrigation_source)
             if (u.farm.cropping_season) setCroppingSeason(u.farm.cropping_season)
@@ -160,7 +178,14 @@ export default function FarmerProfilePage() {
           apiClient.getDistricts().catch(() => ({ districts: [] })),
         ])
         if (!active) return
-        if (Array.isArray(distRes?.districts)) setDistrictsList(distRes.districts)
+        if (Array.isArray(distRes?.districts) && distRes.districts.length > 0) {
+          setDistrictsList(distRes.districts)
+          if (typeof window !== "undefined") {
+            try {
+              localStorage.setItem("krishimitra_districts_cache_v1", JSON.stringify(distRes.districts))
+            } catch {}
+          }
+        }
 
         if (prof) {
           setPhone(prof.phone || "")
@@ -208,6 +233,19 @@ export default function FarmerProfilePage() {
             setIrrigationSource(prof.farm.irrigation_source || "")
             setCroppingSeason(prof.farm.cropping_season || "")
             setPreferredApmc(prof.farm.preferred_apmc || "")
+          }
+          if (typeof window !== "undefined") {
+            try {
+              localStorage.setItem(
+                `krishimitra_profile_meta_${lang}`,
+                JSON.stringify({
+                  supported_crops: catalog,
+                  farm_options: prof.farm_options,
+                  regional_desk: prof.regional_desk,
+                  district_markets: prof.district_markets || [],
+                })
+              )
+            } catch {}
           }
         }
       } finally {
@@ -427,12 +465,10 @@ export default function FarmerProfilePage() {
   const filteredSupportedCrops = useMemo(() => {
     const q = cropFilter.trim().toLowerCase()
     if (!q) return supportedCrops
-    return supportedCrops.filter(
-      (c) =>
-        c.label.toLowerCase().includes(q) ||
-        c.value.toLowerCase().includes(q) ||
-        c.key.toLowerCase().includes(q)
-    )
+    return supportedCrops.filter((c) => {
+      const hay = `${c.label} ${c.value} ${c.key} ${c.search_text || ""}`.toLowerCase()
+      return hay.includes(q)
+    })
   }, [supportedCrops, cropFilter])
 
   const completenessPct = useMemo(() => {
@@ -533,8 +569,10 @@ export default function FarmerProfilePage() {
                     />
                   </div>
                   <Button type="submit" form="farmer-profile-form" size="sm" disabled={saving} className="w-full h-8 text-xs gap-1.5">
-                    {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-                    {lang === "mr" ? "प्रोफाइल जतन करा" : lang === "hi" ? "प्रोफ़ाइल सहेजें" : "Save Profile"}
+                    {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : saveSuccess ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Save className="w-3.5 h-3.5" />}
+                    {saveSuccess
+                      ? lang === "mr" ? "सेव्ह झाले ✓" : lang === "hi" ? "सेव हो गया ✓" : "Saved ✓"
+                      : lang === "mr" ? "प्रोफाइल जतन करा" : lang === "hi" ? "प्रोफ़ाइल सहेजें" : "Save Profile"}
                   </Button>
                 </div>
               </CardContent>
@@ -870,12 +908,27 @@ export default function FarmerProfilePage() {
                             : "First crop is treated as your #1 primary crop across Mandi, Scanner & AI Chat."}
                       </CardDescription>
                     </div>
-                    <Input
-                      value={cropFilter}
-                      onChange={(e) => setCropFilter(e.target.value)}
-                      placeholder={lang === "mr" ? "पीक शोधा..." : lang === "hi" ? "फसल खोजें..." : "Filter 39 crops..."}
-                      className="sm:w-56 h-9 text-xs"
-                    />
+                    <div className="relative sm:w-64">
+                      <Input
+                        value={cropFilter}
+                        onChange={(e) => setCropFilter(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") e.preventDefault()
+                        }}
+                        placeholder={lang === "mr" ? "पीक शोधा (उदा. संत्रा, कापूस)..." : lang === "hi" ? "फसल खोजें (जैसे संतरा, सोयाबीन)..." : "Search crop (e.g. Orange, Cotton)..."}
+                        className="h-9 text-xs pr-8"
+                      />
+                      {cropFilter && (
+                        <button
+                          type="button"
+                          onClick={() => setCropFilter("")}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground hover:text-foreground"
+                          aria-label="Clear crop filter"
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </CardHeader>
                 <CardContent className="space-y-4">
@@ -921,21 +974,31 @@ export default function FarmerProfilePage() {
 
                   {/* All 39 Crops Selector */}
                   <div className="flex flex-wrap gap-2 max-h-56 overflow-y-auto p-1">
-                    {filteredSupportedCrops.map((c) => {
-                      const active = selectedCrops.some((sc) => sameCrop(sc, c.value, c.key))
-                      return (
-                        <Button
-                          key={c.key}
-                          type="button"
-                          size="sm"
-                          variant={active ? "default" : "outline"}
-                          onClick={() => toggleCrop(c.value, c.key)}
-                          className="h-8 text-xs rounded-full"
-                        >
-                          {c.label}
-                        </Button>
-                      )
-                    })}
+                    {supportedCrops.length === 0 ? (
+                      <p className="text-xs text-muted-foreground py-2">
+                        {lang === "mr" ? "पिकांची यादी लोड होत आहे..." : lang === "hi" ? "फसलों की सूची लोड हो रही है..." : "Loading 39 Maharashtra crops..."}
+                      </p>
+                    ) : filteredSupportedCrops.length === 0 ? (
+                      <p className="text-xs text-muted-foreground py-2">
+                        {lang === "mr" ? `"${cropFilter}" साठी कोणतेही पीक सापडले नाही.` : lang === "hi" ? `"${cropFilter}" के लिए कोई फसल नहीं मिली।` : `No crops match "${cropFilter}".`}
+                      </p>
+                    ) : (
+                      filteredSupportedCrops.map((c) => {
+                        const active = selectedCrops.some((sc) => sameCrop(sc, c.value, c.key))
+                        return (
+                          <Button
+                            key={c.key}
+                            type="button"
+                            size="sm"
+                            variant={active ? "default" : "outline"}
+                            onClick={() => toggleCrop(c.value, c.key)}
+                            className="h-8 text-xs rounded-full"
+                          >
+                            {c.label}
+                          </Button>
+                        )
+                      })
+                    )}
                   </div>
 
                   <div className="flex justify-end pt-2">

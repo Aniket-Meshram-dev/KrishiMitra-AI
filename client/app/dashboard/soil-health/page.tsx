@@ -54,6 +54,7 @@ export default function SoilHealthPage() {
   const cameraInputRef = useRef<HTMLInputElement>(null)
   const prevLangRef = useRef(language)
   const [recentSoilQueries, setRecentSoilQueries] = useState<any[]>([])
+  const [farmProfile, setFarmProfile] = useState<any>(null)
   const tts = useSpeechTts(language)
   const isSpeaking = tts.speakingId === "soil-result"
 
@@ -89,25 +90,45 @@ export default function SoilHealthPage() {
   }, [language])
 
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      const stored = localStorage.getItem("krishimitra_user")
-      if (stored) {
-        try {
-          const u = JSON.parse(stored)
-          if (u?.district) {
-            const rawD = String(u.district).trim()
-            const matched = MAHARASHTRA_DISTRICTS_LIST.find(
-              (d) => d.name.toLowerCase() === rawD.toLowerCase() || d.key === rawD.toLowerCase()
-            )
-            setSelectedDistrict(matched ? matched.name : rawD)
-          }
-        } catch {}
+    const hydrateFromProfile = () => {
+      if (typeof window !== "undefined") {
+        const stored = localStorage.getItem("krishimitra_user")
+        if (stored) {
+          try {
+            const u = JSON.parse(stored)
+            if (u?.district) {
+              const rawD = String(u.district).trim()
+              const matched = MAHARASHTRA_DISTRICTS_LIST.find(
+                (d) => d.name.toLowerCase() === rawD.toLowerCase() || d.key === rawD.toLowerCase()
+              )
+              setSelectedDistrict(matched ? matched.name : rawD)
+            }
+            if (u?.farm) setFarmProfile(u.farm)
+          } catch {}
+        }
       }
+      apiClient.getFullProfile(language).then((fp) => {
+        if (fp?.district) {
+          const rawD = String(fp.district).trim()
+          const matched = MAHARASHTRA_DISTRICTS_LIST.find(
+            (d) => d.name.toLowerCase() === rawD.toLowerCase() || d.key === rawD.toLowerCase()
+          )
+          setSelectedDistrict(matched ? matched.name : rawD)
+        }
+        if (fp?.farm) setFarmProfile(fp.farm)
+      }).catch(() => {})
     }
+
+    hydrateFromProfile()
     apiClient.getDistricts().then((res) => {
       if (res?.districts?.length) setDistricts(res.districts)
     }).catch(() => {})
     loadRecentSoilQueries()
+
+    if (typeof window !== "undefined") {
+      window.addEventListener("profileUpdated", hydrateFromProfile)
+      return () => window.removeEventListener("profileUpdated", hydrateFromProfile)
+    }
   }, [])
 
   const loadRecentSoilQueries = async () => {
@@ -647,6 +668,15 @@ export default function SoilHealthPage() {
                         <li key={i}>{a}</li>
                       ))}
                     </ul>
+                    {farmProfile && (Number(farmProfile.land_area_acres) > 0 || farmProfile.soil_type) && (
+                      <p className="mt-2 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                        {language === "mr"
+                          ? `तुमचे शेत (${farmProfile.farm_name || "प्रोफाइल"}): ${Number(farmProfile.land_area_acres) > 0 ? `${farmProfile.land_area_acres} एकर` : ""}${Number(farmProfile.land_area_acres) > 0 && farmProfile.soil_type ? " · " : ""}${farmProfile.soil_type || ""}`
+                          : language === "hi"
+                          ? `आपका खेत (${farmProfile.farm_name || "प्रोफ़ाइल"}): ${Number(farmProfile.land_area_acres) > 0 ? `${farmProfile.land_area_acres} एकड़` : ""}${Number(farmProfile.land_area_acres) > 0 && farmProfile.soil_type ? " · " : ""}${farmProfile.soil_type || ""}`
+                          : `Saved Farm Profile (${farmProfile.farm_name || "Profile"}): ${Number(farmProfile.land_area_acres) > 0 ? `${farmProfile.land_area_acres} acres` : ""}${Number(farmProfile.land_area_acres) > 0 && farmProfile.soil_type ? " · " : ""}${farmProfile.soil_type || ""}`}
+                      </p>
+                    )}
                   </div>
                 )}
 

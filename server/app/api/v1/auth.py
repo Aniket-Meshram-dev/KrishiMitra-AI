@@ -146,8 +146,14 @@ def _build_full_profile_payload(user: User, db: Session, lang: str = "en") -> Di
     for ck in SUPPORTED_CROPS:
         cmeta = CROP_METADATA.get(ck, {})
         val = cmeta.get("displayName") or ck.replace("_", " ").title()
-        lbl = (cmeta.get("names") or {}).get(resolved_lang) or val
-        supported_crops.append({"key": ck, "value": val, "label": lbl})
+        names_dict = cmeta.get("names") or {}
+        lbl = names_dict.get(resolved_lang) or val
+        search_tokens = " ".join(
+            str(x)
+            for x in [ck, ck.replace("_", " "), val, names_dict.get("en"), names_dict.get("hi"), names_dict.get("mr")]
+            if x
+        ).lower()
+        supported_crops.append({"key": ck, "value": val, "label": lbl, "search_text": search_tokens})
 
     recommended_crops = []
     for ck in agro.get("primary_crops", [])[:6]:

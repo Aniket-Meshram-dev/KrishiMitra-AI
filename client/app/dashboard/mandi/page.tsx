@@ -62,9 +62,11 @@ export default function MandiPricesPage() {
   const [liveMandi, setLiveMandi] = useState<any>(null)
   const [loading, setLoading] = useState(false)
   const [fetchError, setFetchError] = useState(false)
-  const [primaryCrop, setPrimaryCrop] = useState<string>("")
+  const [userCrops, setUserCrops] = useState<string[]>([])
+  const [preferredApmc, setPreferredApmc] = useState<string>("")
   const [showAllRows, setShowAllRows] = useState(false)
   const requestSeqRef = useRef(0)
+  const appliedPrefApmcRef = useRef<string>("")
 
   useEffect(() => {
     let initialDistrict = "Nashik"
@@ -74,12 +76,20 @@ export default function MandiPricesPage() {
         try {
           const u = JSON.parse(stored)
           if (u?.district) initialDistrict = u.district
-          if (u?.primary_crop) setPrimaryCrop(String(u.primary_crop))
+          if (Array.isArray(u?.crops) && u.crops.length > 0) setUserCrops(u.crops.map(String))
+          else if (u?.primary_crop) setUserCrops([String(u.primary_crop)])
+          if (u?.farm?.preferred_apmc) setPreferredApmc(String(u.farm.preferred_apmc))
         } catch {}
       }
     }
     setSelectedDistrict(initialDistrict)
     setDistrictReady(true)
+
+    apiClient.getFullProfile(language).then((prof: any) => {
+      if (!prof) return
+      if (Array.isArray(prof.crops) && prof.crops.length > 0) setUserCrops(prof.crops.map(String))
+      if (prof.farm?.preferred_apmc) setPreferredApmc(String(prof.farm.preferred_apmc))
+    }).catch(() => {})
 
     apiClient
       .getDistricts()
@@ -150,12 +160,27 @@ export default function MandiPricesPage() {
     ? liveMandi.available_markets
     : Array.from(new Set(currentCommodities.map((c: any) => (c.market || "").trim()).filter(Boolean)))
 
-  const primaryToken = primaryCrop.toLowerCase().split("/")[0].trim()
+  // Auto-apply saved Preferred APMC once when matching market exists in loaded district
+  useEffect(() => {
+    if (!preferredApmc || availableMarkets.length === 0) return
+    const key = `${selectedDistrict}:${preferredApmc}`
+    if (appliedPrefApmcRef.current === key) return
+    const exactMkt = availableMarkets.find((m) => m.toLowerCase() === preferredApmc.toLowerCase())
+    if (exactMkt) {
+      appliedPrefApmcRef.current = key
+      setSelectedMarket(exactMkt)
+    }
+  }, [availableMarkets, preferredApmc, selectedDistrict])
+
+  const cropTokens = userCrops
+    .map((c) => c.toLowerCase().split("(")[0].split("/")[0].trim())
+    .filter((tok) => tok.length >= 3)
+
   const matchesPrimaryCrop = (item: any) =>
-    Boolean(
-      primaryToken &&
-        ((item?.crop || "").toLowerCase().includes(primaryToken) ||
-          (item?.raw_crop || "").toLowerCase().includes(primaryToken))
+    cropTokens.some(
+      (tok) =>
+        (item?.crop || "").toLowerCase().includes(tok) ||
+        (item?.raw_crop || "").toLowerCase().includes(tok)
     )
 
   const filteredPrices = currentCommodities.filter((p: any) => {
@@ -196,8 +221,8 @@ export default function MandiPricesPage() {
 
   const historySeries = Array.isArray(liveMandi?.history_series) ? liveMandi.history_series : []
   const historyCrops: string[] = Array.from(new Set(historySeries.map((h: any) => h.commodity).filter(Boolean)))
-  const preferredHistoryCrop = primaryToken
-    ? historyCrops.find((c) => c.toLowerCase().includes(primaryToken))
+  const preferredHistoryCrop = cropTokens.length > 0
+    ? historyCrops.find((c) => cropTokens.some((tok) => c.toLowerCase().includes(tok)))
     : undefined
   const activeHistoryCrop =
     selectedHistoryCrop && historyCrops.includes(selectedHistoryCrop)

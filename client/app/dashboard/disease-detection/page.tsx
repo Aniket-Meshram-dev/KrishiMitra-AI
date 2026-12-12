@@ -121,7 +121,25 @@ const CROP_OPTIONS = [
   { key: "Squash", mr: "भोपळा", hi: "कद्दू", en: "Squash" },
 ]
 
-const QUICK_CROP_KEYS = ["Auto", "Orange", "Cotton", "Soybean", "Tomato", "Pomegranate", "Mango"]
+const DEFAULT_QUICK_CROP_KEYS = ["Auto", "Orange", "Cotton", "Soybean", "Tomato", "Pomegranate", "Mango"]
+
+function mapProfileCropToScannerKey(raw: string): string | null {
+  const s = String(raw || "").toLowerCase().trim()
+  if (!s) return null
+  if (s.includes("maize") || s.includes("corn")) return "Corn"
+  if (s.includes("orange") || s.includes("santra") || s.includes("mosambi") || s.includes("citrus")) return "Orange"
+  if (s.includes("kidney")) return "Kidney Bean"
+  if (s.includes("moth")) return "Moth Bean"
+  if (s.includes("custard")) return "Custard Apple"
+  if (s.includes("chilli") || s.includes("pepper")) return "Chilli"
+  const exact = CROP_OPTIONS.find(
+    (c) =>
+      c.key.toLowerCase() === s ||
+      c.en.toLowerCase().includes(s) ||
+      s.includes(c.key.toLowerCase())
+  )
+  return exact ? exact.key : null
+}
 
 export default function DiseaseDetectionPage() {
   const { lang, t } = useLanguage()
@@ -138,6 +156,7 @@ export default function DiseaseDetectionPage() {
   const [cameraFacing, setCameraFacing] = useState<"environment" | "user">("environment")
   const [cropMenuOpen, setCropMenuOpen] = useState(false)
   const [publicStats, setPublicStats] = useState<any>(null)
+  const [farmerCropKeys, setFarmerCropKeys] = useState<string[]>([])
   const tts = useSpeechTts(lang)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const nativeCameraInputRef = useRef<HTMLInputElement>(null)
@@ -161,7 +180,37 @@ export default function DiseaseDetectionPage() {
 
   useEffect(() => {
     apiClient.getPublicStats().then((st) => setPublicStats(st)).catch(() => {})
+    const hydrateCrops = () => {
+      if (typeof window !== "undefined") {
+        try {
+          const stored = localStorage.getItem("krishimitra_user")
+          if (stored) {
+            const u = JSON.parse(stored)
+            const rawList: string[] = Array.isArray(u?.crops) && u.crops.length > 0
+              ? u.crops
+              : u?.primary_crop
+              ? [String(u.primary_crop)]
+              : []
+            const mapped = rawList.map(mapProfileCropToScannerKey).filter((k): k is string => Boolean(k))
+            if (mapped.length > 0) setFarmerCropKeys(Array.from(new Set(mapped)))
+          }
+        } catch {}
+      }
+      apiClient.getFullProfile(lang).then((fp) => {
+        if (Array.isArray(fp?.crops)) {
+          const mapped = (fp.crops as string[]).map(mapProfileCropToScannerKey).filter((k): k is string => Boolean(k))
+          setFarmerCropKeys(Array.from(new Set(mapped)))
+        }
+      }).catch(() => {})
+    }
+    hydrateCrops()
+    if (typeof window !== "undefined") {
+      window.addEventListener("profileUpdated", hydrateCrops)
+    }
     return () => {
+      if (typeof window !== "undefined") {
+        window.removeEventListener("profileUpdated", hydrateCrops)
+      }
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((track) => track.stop())
         streamRef.current = null
@@ -438,6 +487,10 @@ export default function DiseaseDetectionPage() {
     return "bg-muted text-muted-foreground"
   }
 
+  const quickCropKeys = Array.from(
+    new Set(["Auto", ...farmerCropKeys, ...DEFAULT_QUICK_CROP_KEYS])
+  ).slice(0, 7)
+
   return (
     <DashboardLayout>
       <div className="p-4 lg:p-8 space-y-6 max-w-6xl mx-auto">
@@ -456,16 +509,20 @@ export default function DiseaseDetectionPage() {
         {/* Compact Crop Selector Bar + Searchable 39-Crop Combobox */}
         <div className="flex flex-wrap items-center gap-2 p-3 rounded-2xl bg-card/70 border border-border/60">
           <span className="text-xs font-semibold text-muted-foreground mr-1">{t("disease.selectCrop")}</span>
-          {QUICK_CROP_KEYS.map((key) => {
+          {quickCropKeys.map((key) => {
             const c = CROP_OPTIONS.find((item) => item.key === key)
             if (!c) return null
+            const isFarmerCrop = farmerCropKeys.includes(c.key)
             return (
               <Button
                 key={c.key}
                 variant={selectedCrop === c.key ? "default" : "outline"}
                 size="sm"
                 onClick={() => setSelectedCrop(c.key)}
-                className="text-xs h-8 rounded-full"
+                className={cn(
+                  "text-xs h-8 rounded-full",
+                  isFarmerCrop && selectedCrop !== c.key && "border-primary/40 bg-primary/5"
+                )}
               >
                 <Sprout className="w-3.5 h-3.5 mr-1" />
                 {lang === "mr" ? c.mr : lang === "hi" ? c.hi : c.en}
@@ -476,7 +533,7 @@ export default function DiseaseDetectionPage() {
           <Popover open={cropMenuOpen} onOpenChange={setCropMenuOpen}>
             <PopoverTrigger asChild>
               <Button
-                variant={!QUICK_CROP_KEYS.includes(selectedCrop) ? "default" : "outline"}
+                variant={!quickCropKeys.includes(selectedCrop) ? "default" : "outline"}
                 role="combobox"
                 aria-expanded={cropMenuOpen}
                 size="sm"
@@ -484,7 +541,7 @@ export default function DiseaseDetectionPage() {
               >
                 <Sprout className="w-3.5 h-3.5" />
                 <span>
-                  {!QUICK_CROP_KEYS.includes(selectedCrop)
+                  {!quickCropKeys.includes(selectedCrop)
                     ? (() => {
                         const sel = CROP_OPTIONS.find((item) => item.key === selectedCrop)
                         return sel ? (lang === "mr" ? sel.mr : lang === "hi" ? sel.hi : sel.en) : selectedCrop

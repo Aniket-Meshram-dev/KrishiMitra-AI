@@ -95,6 +95,7 @@ export function FarmerDashboardContent() {
   const { lang, isInitialized, t } = useLanguage()
   const [currentUser, setCurrentUser] = useState<any>(null)
   const [dashboardStats, setDashboardStats] = useState<any>(null)
+  const [fullProfile, setFullProfile] = useState<any>(null)
   const [publicStats, setPublicStats] = useState<any>(null)
   const [liveWeather, setLiveWeather] = useState<any>(null)
   const [liveMandi, setLiveMandi] = useState<any>(null)
@@ -153,15 +154,19 @@ export function FarmerDashboardContent() {
           setSavedPlaceLabel(immediateLabel)
         }
 
-        const [stats, pub] = await Promise.all([
+        const [stats, pub, fp] = await Promise.all([
           apiClient.getFarmerDashboardStats(lang).catch(() => null),
           apiClient.getPublicStats().catch(() => null),
+          apiClient.getFullProfile(lang).catch(() => null),
         ])
         if (isMounted && stats) {
           setDashboardStats(stats)
         }
         if (isMounted && pub) {
           setPublicStats(pub)
+        }
+        if (isMounted && fp) {
+          setFullProfile(fp)
         }
 
         const isMobileDevice =
@@ -224,6 +229,13 @@ export function FarmerDashboardContent() {
       isMounted = false
     }
   }, [lang, isInitialized, refreshTick])
+
+  useEffect(() => {
+    if (typeof window === "undefined") return
+    const handleProfileUpdated = () => setRefreshTick((n) => n + 1)
+    window.addEventListener("profileUpdated", handleProfileUpdated)
+    return () => window.removeEventListener("profileUpdated", handleProfileUpdated)
+  }, [])
 
   const triggerManualRefresh = () => {
     setIsRefreshingLive(true)
@@ -296,15 +308,21 @@ export function FarmerDashboardContent() {
   }
 
   const cleanName = currentUser?.name?.replace(/\s*\([^)]*\)/g, "") || t("roles.farmer")
-  const districtName = liveWeather?.canonical_district || currentUser?.district || "Nashik"
+  const districtName = fullProfile?.district || liveWeather?.canonical_district || currentUser?.district || "Nashik"
   const welcomeLocation = liveWeather?.location_label || savedPlaceLabel || t(`districts.${districtName}`, districtName)
   const supportedCropsCount = publicStats?.supported_crops ?? 39
   const diseaseClassesCount = publicStats?.disease_classes
-  const primaryCrops: string[] = Array.isArray(dashboardStats?.primary_crops)
-    ? dashboardStats.primary_crops
-    : currentUser?.primary_crop
-    ? [String(currentUser.primary_crop)]
-    : []
+  const farmProfile = fullProfile?.farm || null
+  const primaryCrops: string[] =
+    Array.isArray(fullProfile?.crops) && fullProfile.crops.length > 0
+      ? fullProfile.crops
+      : Array.isArray(dashboardStats?.primary_crops) && dashboardStats.primary_crops.length > 0
+      ? dashboardStats.primary_crops
+      : Array.isArray(currentUser?.crops) && currentUser.crops.length > 0
+      ? currentUser.crops
+      : currentUser?.primary_crop
+      ? [String(currentUser.primary_crop)]
+      : []
   const primaryCropLower = primaryCrops.map((c) => c.toLowerCase().split("/")[0].trim()).filter(Boolean)
 
   const sortedMandiCommodities = Array.isArray(liveMandi?.commodities)
@@ -387,33 +405,43 @@ export function FarmerDashboardContent() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 p-6 rounded-3xl bg-gradient-to-r from-primary/10 via-emerald-500/5 to-transparent border border-primary/20 backdrop-blur-md">
         <div>
           <div className="flex flex-wrap items-center gap-2 mb-1.5">
-            <Badge
-              variant="pill"
-              onClick={openEditProfile}
-              className="text-xs cursor-pointer hover:bg-primary/20 transition-colors gap-1"
-              title={t("dashboard.editProfile")}
-            >
-              🌱 {welcomeLocation}, Maharashtra
-              <Pencil className="w-2.5 h-2.5 ml-0.5 opacity-75" />
-            </Badge>
+            <Link href="/dashboard/profile" title={t("dashboard.editProfile")}>
+              <Badge
+                variant="pill"
+                className="text-xs cursor-pointer hover:bg-primary/20 transition-colors gap-1"
+              >
+                🌱 {welcomeLocation}, Maharashtra
+                <Pencil className="w-2.5 h-2.5 ml-0.5 opacity-75" />
+              </Badge>
+            </Link>
             {primaryCrops.length > 0 ? (
-              <Badge
-                variant="outline"
-                onClick={openEditProfile}
-                className="text-xs bg-background/60 cursor-pointer hover:border-primary/50 gap-1"
-                title={t("dashboard.editProfile")}
-              >
-                🌾 {primaryCrops[0]}
-              </Badge>
+              <Link href="/dashboard/profile" title={t("dashboard.editProfile")}>
+                <Badge
+                  variant="outline"
+                  className="text-xs bg-background/60 cursor-pointer hover:border-primary/50 gap-1"
+                >
+                  🌾 {primaryCrops.slice(0, 2).join(", ")}
+                  {primaryCrops.length > 2 ? ` +${primaryCrops.length - 2}` : ""}
+                </Badge>
+              </Link>
             ) : (
-              <Badge
-                variant="outline"
-                onClick={openEditProfile}
-                className="text-xs bg-background/60 cursor-pointer hover:border-primary/50 gap-1 text-muted-foreground"
-                title={t("dashboard.editProfile")}
-              >
-                + {t("dashboard.selectCropPrompt")}
-              </Badge>
+              <Link href="/dashboard/profile" title={t("dashboard.editProfile")}>
+                <Badge
+                  variant="outline"
+                  className="text-xs bg-background/60 cursor-pointer hover:border-primary/50 gap-1 text-muted-foreground"
+                >
+                  + {t("dashboard.selectCropPrompt")}
+                </Badge>
+              </Link>
+            )}
+            {farmProfile && Number(farmProfile.land_area_acres) > 0 && (
+              <Link href="/dashboard/profile" title={t("dashboard.editProfile")}>
+                <Badge variant="outline" className="text-xs bg-background/60 hover:border-primary/50 gap-1">
+                  📐 {farmProfile.land_area_acres} ac
+                  {farmProfile.soil_type ? ` · ${farmProfile.soil_type}` : ""}
+                  {farmProfile.irrigation_source ? ` · ${farmProfile.irrigation_source}` : ""}
+                </Badge>
+              </Link>
             )}
             <Link href={totalTickets > 0 ? "/dashboard/queries?type=consultation" : "/dashboard/expert-consult"}>
               <Badge variant="secondary" className="text-xs cursor-pointer hover:bg-secondary/80 gap-1">
@@ -571,14 +599,13 @@ export function FarmerDashboardContent() {
               <Sparkles className="w-4 h-4" />
               {t("dashboard.todayBriefingTitle")}
             </span>
-            <button
-              type="button"
-              onClick={openEditProfile}
+            <Link
+              href="/dashboard/profile"
               className="text-xs font-medium text-muted-foreground hover:text-primary flex items-center gap-1"
             >
               <Pencil className="w-3 h-3" />
               {t("dashboard.editProfile")}
-            </button>
+            </Link>
           </div>
           <div className={`grid gap-2.5 ${briefingCount >= 3 ? "md:grid-cols-3" : briefingCount === 2 ? "md:grid-cols-2" : "md:grid-cols-1"}`}>
             {liveWeather?.spray_advisory && (

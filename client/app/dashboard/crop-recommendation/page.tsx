@@ -68,6 +68,7 @@ export default function CropRecommendationPage() {
   const [soilType, setSoilType] = useState("Black Soil")
   const [fertLoading, setFertLoading] = useState(false)
   const [fertPlan, setFertPlan] = useState<any>(null)
+  const [farmAcres, setFarmAcres] = useState<number | null>(null)
   const [activePreset, setActivePreset] = useState<string | null>(null)
   const [recentQueries, setRecentQueries] = useState<any[]>([])
   const prevLangRef = useRef(lang)
@@ -88,9 +89,29 @@ export default function CropRecommendationPage() {
       }
     }).catch(() => {})
 
-    // Auto-sync user profile district first, then Soil Health Card prefill if present
+    // Auto-sync user profile district & farm preferences first, then Soil Health Card prefill if present
     let profileDist = "Nashik"
     let hasPrefill = false
+    const applyFarmProfile = (farm: any) => {
+      if (!farm) return
+      if (farm.land_area_acres && Number(farm.land_area_acres) > 0) {
+        setFarmAcres(Number(farm.land_area_acres))
+      }
+      const irr = String(farm.irrigation_source || "").toLowerCase()
+      if (irr.includes("rainfed")) setIrrigation("rainfed")
+      else if (irr.includes("drip") || irr.includes("sprinkler") || irr.includes("well") || irr.includes("canal")) setIrrigation("irrigated")
+
+      const seas = String(farm.cropping_season || "").toLowerCase()
+      if (seas.includes("kharif")) setSeason("kharif")
+      else if (seas.includes("rabi")) setSeason("rabi")
+      else if (seas.includes("summer") || seas.includes("zaid")) setSeason("summer")
+
+      const st = String(farm.soil_type || "").toLowerCase()
+      if (st.includes("black")) setSoilType("Black Soil")
+      else if (st.includes("sandy") || st.includes("laterite")) setSoilType("Sandy Soil")
+      else if (st.includes("loam") || st.includes("alluvial")) setSoilType("Loamy Soil")
+    }
+
     if (typeof window !== "undefined") {
       const storedUser = localStorage.getItem("krishimitra_user")
       if (storedUser) {
@@ -100,8 +121,12 @@ export default function CropRecommendationPage() {
             profileDist = u.district
             setSelectedDistrict(u.district)
           }
+          if (u?.farm) applyFarmProfile(u.farm)
         } catch {}
       }
+      apiClient.getFullProfile(lang).then((prof: any) => {
+        if (prof?.farm) applyFarmProfile(prof.farm)
+      }).catch(() => {})
       const saved = sessionStorage.getItem("krishimitra_soil_prefill")
       if (saved) {
         try {
@@ -651,6 +676,15 @@ export default function CropRecommendationPage() {
                         </div>
                         {dose.bags_label && (
                           <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">{dose.bags_label}</p>
+                        )}
+                        {farmAcres && farmAcres > 0 && (
+                          <p className="text-[11px] font-medium text-primary">
+                            {lang === "mr"
+                              ? `तुमच्या ${farmAcres} एकरसाठी एकूण: ${(dose.quantity_kg_per_acre * farmAcres).toFixed(1)} किलो`
+                              : lang === "hi"
+                                ? `आपकी ${farmAcres} एकड़ ज़मीन हेतु कुल: ${(dose.quantity_kg_per_acre * farmAcres).toFixed(1)} किग्रा`
+                                : `Farm Total (${farmAcres} ac): ${(dose.quantity_kg_per_acre * farmAcres).toFixed(1)} kg`}
+                          </p>
                         )}
                         <p className="text-xs text-muted-foreground">{dose.timing}</p>
                         {dose.nutrient_supplied && (
