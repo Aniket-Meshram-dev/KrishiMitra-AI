@@ -181,6 +181,23 @@ function SidebarContent({
 
       {/* Scrollable Navigation */}
       <div className="flex-1 min-h-0 overflow-y-auto py-3">
+        {(currentUser?.role === "officer" || currentUser?.role === "admin") && (
+          <div className="px-3 pb-2 mb-2 border-b border-sidebar-border/70">
+            <Link
+              href={currentUser.role === "admin" ? "/admin" : "/officer"}
+              onClick={onNavigate}
+              className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-primary/10 border border-primary/20 text-xs font-semibold text-primary hover:bg-primary/15 transition-colors"
+            >
+              <span className="flex items-center gap-2 truncate">
+                <Stethoscope className="w-4 h-4 shrink-0" />
+                {currentUser.role === "admin"
+                  ? (lang === "mr" ? "प्रशासक पॅनेलवर जा" : lang === "hi" ? "एडमिन पैनल पर जाएं" : "Back to Admin Panel")
+                  : (lang === "mr" ? "अधिकारी पोर्टलवर जा" : lang === "hi" ? "अधिकारी पोर्टल पर जाएं" : "Back to Officer Portal")}
+              </span>
+              <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+            </Link>
+          </div>
+        )}
         <nav className="px-3 space-y-1 pb-2">
           {sidebarItems.map((link) => {
             const basePath = link.href.split("?")[0]

@@ -2069,3 +2069,113 @@ def test_admin_connected_overview_reports_assign_and_settings():
             db.query(User).filter(User.id.in_(user_ids)).delete(synchronize_session=False)
         db.commit()
         db.close()
+
+
+def test_dedicated_officer_portal_endpoints_and_rbac():
+    import uuid
+    from server.app.core.database import SessionLocal
+    from server.app.core.security import create_access_token, get_password_hash
+    from server.app.models.user import User, Farm
+    from server.app.models.consultation import ConsultationTicket
+    from server.app.models.disease import DiseaseScan
+
+    db = SessionLocal()
+    tag = uuid.uuid4().hex[:8]
+    user_ids = []
+    ticket_id = None
+    scan_id = None
+    try:
+        farmer_u = User(
+            name=f"QA Dist Farmer {tag}",
+            phone=f"9771{uuid.uuid4().int % 1000000:06d}",
+            email=f"qadistfarmer_{tag}@krishimitra.in",
+            hashed_password=get_password_hash("FarmerPass123!"),
+            role="farmer",
+            district="Amravati",
+            taluka="Morshi",
+            preferred_language="mr",
+            is_active=True,
+        )
+        officer_u = User(
+            name=f"QA Portal Officer {tag}",
+            phone=f"9772{uuid.uuid4().int % 1000000:06d}",
+            email=f"qaportalofficer_{tag}@krishimitra.in",
+            department_id=f"KVK-QA-{tag.upper()}",
+            hashed_password=get_password_hash("OfficerPass123!"),
+            role="officer",
+            district="Amravati",
+            taluka="Morshi",
+            preferred_language="mr",
+            is_active=True,
+        )
+        db.add_all([farmer_u, officer_u])
+        db.commit()
+        db.refresh(farmer_u)
+        db.refresh(officer_u)
+        user_ids = [farmer_u.id, officer_u.id]
+
+        scan = DiseaseScan(
+            user_id=farmer_u.id,
+            crop="Orange / Citrus / Mosambi",
+            disease_predicted="Citrus Canker",
+            confidence=0.95,
+            is_uncertain=False,
+        )
+        tkt = ConsultationTicket(
+            farmer_id=farmer_u.id,
+            assigned_officer_id=officer_u.id,
+            crop="Orange",
+            subject=f"Leaf spot check {tag}",
+            description="Need copper spray advice",
+            status="in_progress",
+        )
+        db.add_all([scan, tkt])
+        db.commit()
+        db.refresh(scan)
+        db.refresh(tkt)
+        scan_id = scan.id
+        ticket_id = tkt.id
+
+        farmer_tok = create_access_token({"sub": farmer_u.phone, "role": "farmer", "uid": farmer_u.id})
+        officer_tok = create_access_token({"sub": officer_u.phone, "role": "officer", "uid": officer_u.id})
+
+        # Farmer must be blocked (403)
+        assert client.get("/api/v1/officer/overview", headers={"Authorization": f"Bearer {farmer_tok}"}).status_code == 403
+        assert client.get("/api/v1/officer/surveillance", headers={"Authorization": f"Bearer {farmer_tok}"}).status_code == 403
+
+        # Officer overview returns real district + assigned counts
+        r_ov = client.get("/api/v1/officer/overview?lang=mr", headers={"Authorization": f"Bearer {officer_tok}"})
+        assert r_ov.status_code == 200
+        ov = r_ov.json()
+        assert ov["officer"]["department_id"] == f"KVK-QA-{tag.upper()}"
+        assert ov["officer"]["district_label"] == "अमरावती"
+        assert ov["kpis"]["assigned_to_me"] >= 1
+        assert ov["kpis"]["assigned_pending"] >= 1
+        assert any(t["id"] == ticket_id for t in ov["priority_tickets"])
+
+        # Officer surveillance returns localized district farmers + scans + soil summary
+        r_surv = client.get("/api/v1/officer/surveillance?lang=mr", headers={"Authorization": f"Bearer {officer_tok}"})
+        assert r_surv.status_code == 200
+        surv = r_surv.json()
+        assert surv["district"] == "Amravati"
+        assert any(f["id"] == farmer_u.id for f in surv["farmers"])
+        assert any(s["id"] == scan_id for s in surv["recent_scans"])
+
+        # Updating officer profile keeps Farm table clean (no spurious Farm record created)
+        r_prof = client.put(
+            "/api/v1/auth/profile",
+            headers={"Authorization": f"Bearer {officer_tok}"},
+            json={"name": f"Dr. QA Officer {tag}", "district": "Amravati", "taluka": "Morshi", "preferred_language": "mr"},
+        )
+        assert r_prof.status_code == 200
+        assert db.query(Farm).filter(Farm.user_id == officer_u.id).count() == 0
+    finally:
+        if ticket_id:
+            db.query(ConsultationTicket).filter(ConsultationTicket.id == ticket_id).delete(synchronize_session=False)
+        if scan_id:
+            db.query(DiseaseScan).filter(DiseaseScan.id == scan_id).delete(synchronize_session=False)
+        if user_ids:
+            db.query(Farm).filter(Farm.user_id.in_(user_ids)).delete(synchronize_session=False)
+            db.query(User).filter(User.id.in_(user_ids)).delete(synchronize_session=False)
+        db.commit()
+        db.close()

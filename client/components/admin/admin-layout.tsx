@@ -280,13 +280,13 @@ export function AdminLayout({ children }: AdminLayoutProps) {
             {language === "mr" ? "इतर विभाग" : language === "hi" ? "अन्य पोर्टल" : "Quick Switch"}
           </p>
           <Link
-            href="/dashboard/expert-consult"
+            href="/officer"
             onClick={onNavigate}
             className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors"
           >
             <Stethoscope className="w-4 h-4 text-primary shrink-0" />
             <span className="truncate">
-              {language === "mr" ? "अधिकारी सल्ला कक्ष" : language === "hi" ? "अधिकारी परामर्श डेस्क" : "Officer Consultation Desk"}
+              {language === "mr" ? "अधिकारी पोर्टल" : language === "hi" ? "अधिकारी पोर्टल" : "Officer Portal"}
             </span>
           </Link>
           <Link
@@ -329,9 +329,9 @@ export function AdminLayout({ children }: AdminLayoutProps) {
               </div>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => router.push("/dashboard/expert-consult")}>
+            <DropdownMenuItem onClick={() => router.push("/officer")}>
               <Stethoscope className="mr-2 h-4 w-4" />
-              {language === "mr" ? "अधिकारी सल्ला कक्ष" : language === "hi" ? "अधिकारी परामर्श डेस्क" : "Officer Desk"}
+              {language === "mr" ? "अधिकारी पोर्टल" : language === "hi" ? "अधिकारी पोर्टल" : "Officer Portal"}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => router.push("/dashboard")}>
               <Leaf className="mr-2 h-4 w-4" />

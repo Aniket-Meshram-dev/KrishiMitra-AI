@@ -368,28 +368,41 @@ def update_profile(
         current_user.preferred_language = profile_in.preferred_language
 
     farm = db.query(Farm).filter(Farm.user_id == current_user.id).first()
-    if not farm:
+    has_farm_payload = any(
+        val is not None
+        for val in (
+            profile_in.crops,
+            profile_in.farm_name,
+            profile_in.land_area_acres,
+            profile_in.soil_type,
+            profile_in.irrigation_source,
+            profile_in.cropping_season,
+            profile_in.preferred_apmc,
+        )
+    )
+    if not farm and (current_user.role == "farmer" or has_farm_payload):
         farm = Farm(
             user_id=current_user.id,
             farm_name=f"{current_user.name}'s Farm",
         )
         db.add(farm)
 
-    if profile_in.crops is not None:
-        clean_crops = [c.strip() for c in profile_in.crops if isinstance(c, str) and c.strip()]
-        farm.active_crops_json = json.dumps(clean_crops, ensure_ascii=False)
-    if profile_in.farm_name is not None and profile_in.farm_name.strip():
-        farm.farm_name = profile_in.farm_name.strip()
-    if profile_in.land_area_acres is not None:
-        farm.land_area_acres = float(profile_in.land_area_acres)
-    if profile_in.soil_type is not None and profile_in.soil_type.strip():
-        farm.soil_type = profile_in.soil_type.strip()
-    if profile_in.irrigation_source is not None and profile_in.irrigation_source.strip():
-        farm.irrigation_source = profile_in.irrigation_source.strip()
-    if profile_in.cropping_season is not None:
-        farm.cropping_season = profile_in.cropping_season.strip() or None
-    if profile_in.preferred_apmc is not None:
-        farm.preferred_apmc = profile_in.preferred_apmc.strip() or None
+    if farm:
+        if profile_in.crops is not None:
+            clean_crops = [c.strip() for c in profile_in.crops if isinstance(c, str) and c.strip()]
+            farm.active_crops_json = json.dumps(clean_crops, ensure_ascii=False)
+        if profile_in.farm_name is not None and profile_in.farm_name.strip():
+            farm.farm_name = profile_in.farm_name.strip()
+        if profile_in.land_area_acres is not None:
+            farm.land_area_acres = float(profile_in.land_area_acres)
+        if profile_in.soil_type is not None and profile_in.soil_type.strip():
+            farm.soil_type = profile_in.soil_type.strip()
+        if profile_in.irrigation_source is not None and profile_in.irrigation_source.strip():
+            farm.irrigation_source = profile_in.irrigation_source.strip()
+        if profile_in.cropping_season is not None:
+            farm.cropping_season = profile_in.cropping_season.strip() or None
+        if profile_in.preferred_apmc is not None:
+            farm.preferred_apmc = profile_in.preferred_apmc.strip() or None
 
     db.commit()
     db.refresh(current_user)

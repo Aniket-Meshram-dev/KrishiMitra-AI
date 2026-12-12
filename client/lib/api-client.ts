@@ -590,6 +590,18 @@ class ApiClient {
     return this.get(`/admin/reports?lang=${encodeURIComponent(activeLang)}`);
   }
 
+  async getOfficerOverview(lang?: string) {
+    const activeLang = this.getActiveLang(lang);
+    return this.get(`/officer/overview?lang=${encodeURIComponent(activeLang)}`);
+  }
+
+  async getOfficerSurveillance(lang?: string, district?: string) {
+    const activeLang = this.getActiveLang(lang);
+    const params = new URLSearchParams({ lang: activeLang });
+    if (district) params.set("district", district);
+    return this.get(`/officer/surveillance?${params.toString()}`);
+  }
+
   async getAdminSettings() {
     return this.get("/admin/settings");
   }

@@ -17,7 +17,7 @@ export interface AuthUser {
 
 export function getRoleHomePath(role?: string | null): string {
   if (role === "admin") return "/admin"
-  if (role === "officer") return "/dashboard/expert-consult"
+  if (role === "officer") return "/officer"
   return "/dashboard"
 }
 
@@ -27,7 +27,8 @@ export function getSafeRedirectTarget(rawNext?: string | null, role?: string | n
   const trimmed = rawNext.trim()
   if (!trimmed.startsWith("/") || trimmed.startsWith("//")) return fallback
   if (trimmed.startsWith("/login") || trimmed.startsWith("/register")) return fallback
-  if (trimmed.startsWith("/admin") && role !== "admin") return "/dashboard"
+  if (trimmed.startsWith("/admin") && role !== "admin") return fallback
+  if (trimmed.startsWith("/officer") && role !== "officer" && role !== "admin") return "/dashboard"
   return trimmed
 }
 
