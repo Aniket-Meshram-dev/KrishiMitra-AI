@@ -28,12 +28,15 @@ import {
   Sprout,
   FileSpreadsheet,
   Globe,
+  History,
+  Bot,
+  Award,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useLanguage } from "@/lib/language-context"
 import { LOCALES, Language } from "@/lib/i18n"
 
-// Focused 5 Core Pillars + Overview Dashboard
+// Core Agricultural Pillars + Query History & AI Assistant
 const sidebarItems = [
   {
     href: "/dashboard",
@@ -68,6 +71,21 @@ const sidebarItems = [
     id: "mandi",
     icon: TrendingUp,
     badge: "APMC",
+  },
+  {
+    href: "/dashboard/chatbot",
+    id: "chatbot",
+    icon: Bot,
+  },
+  {
+    href: "/dashboard/queries",
+    id: "queries",
+    icon: History,
+  },
+  {
+    href: "/dashboard/schemes",
+    id: "schemes",
+    icon: Award,
   },
 ]
 
@@ -310,7 +328,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
   return (
     <div className="min-h-screen bg-background">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:flex lg:w-72 lg:flex-col bg-sidebar border-r border-sidebar-border">
+      <aside className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:flex lg:w-72 lg:flex-col bg-sidebar border-r border-sidebar-border print:hidden">
         <SidebarContent
           pathname={pathname}
           lang={lang}
@@ -328,7 +346,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
       </aside>
 
       {/* Mobile Header */}
-      <header className="lg:hidden fixed top-0 left-0 right-0 z-50 h-16 bg-background/80 backdrop-blur-xl border-b border-border flex items-center justify-between px-4">
+      <header className="lg:hidden fixed top-0 left-0 right-0 z-50 h-16 bg-background/80 backdrop-blur-xl border-b border-border flex items-center justify-between px-4 print:hidden">
         <Link href="/" className="flex items-center gap-2">
           <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center">
             <Leaf className="w-5 h-5 text-primary-foreground" />
@@ -367,7 +385,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
       </header>
 
       {/* Main Content */}
-      <main className="lg:pl-72 pt-16 lg:pt-0 min-h-screen">{children}</main>
+      <main className="lg:pl-72 pt-16 lg:pt-0 min-h-screen print:pl-0 print:pt-0">{children}</main>
     </div>
   )
 }

@@ -9,7 +9,7 @@ from server.app.models.user import User
 from server.app.models.disease import DiseaseScan
 from server.app.schemas.disease import DiseaseDetectionResponse
 from server.ml_engine.disease_detector.predictor import disease_predictor
-from server.ml_engine.disease_detector.labels import DISEASE_DETAILS
+from server.ml_engine.disease_detector.labels import DISEASE_DETAILS, get_localized_disease_details
 
 router = APIRouter(prefix="/disease", tags=["Plant Disease Detection"])
 
@@ -70,14 +70,31 @@ async def detect_crop_disease(
         )
     result["image_url"] = cloud_url
 
+    treatment_payload = {
+        "crop": result.get("crop"),
+        "crop_raw": result.get("crop_raw"),
+        "disease_name": result.get("disease_name"),
+        "disease_raw": result.get("disease_raw"),
+        "severity": result.get("severity"),
+        "affected_area_pct": result.get("affected_area_pct"),
+        "symptoms": result.get("symptoms") or [],
+        "causes": result.get("causes") or [],
+        "organic_treatment": result.get("organic_treatment") or [],
+        "chemical_treatment": result.get("chemical_treatment") or [],
+        "prevention": result.get("prevention") or [],
+        "message": result.get("message"),
+        "source": result.get("source"),
+        "lang": resolved_lang,
+    }
+
     scan_record = DiseaseScan(
         user_id=current_user.id if current_user else None,
-        crop=result.get("crop", "Unknown"),
-        disease_predicted=result.get("disease_name", "Unknown"),
+        crop=result.get("crop_raw") or result.get("crop", "Unknown"),
+        disease_predicted=result.get("disease_raw") or result.get("disease_name", "Unknown"),
         confidence=result.get("confidence", 0.0),
         is_uncertain=result.get("is_uncertain", False),
         image_path=cloud_url,
-        recommended_treatment_json=json.dumps(result.get("chemical_treatment", []), ensure_ascii=False),
+        recommended_treatment_json=json.dumps(treatment_payload, ensure_ascii=False),
     )
     db.add(scan_record)
     db.commit()
@@ -164,6 +181,87 @@ def localize_scan_fields(crop_raw: Optional[str], disease_raw: Optional[str], la
     return c_loc, d_loc
 
 
+def _find_disease_detail_key(crop_raw: Optional[str], disease_raw: Optional[str]) -> Optional[str]:
+    """Best-effort match from stored crop/disease strings to canonical DISEASE_DETAILS key."""
+    d_low = (disease_raw or "").strip().lower()
+    c_low = (crop_raw or "").strip().lower().split("/")[0].strip()
+    if not d_low or d_low in ("unknown", "uncertain", "not a clear leaf image", "crop mismatch"):
+        return None
+    for key, info in DISEASE_DETAILS.items():
+        candidates = {
+            (info.get("disease") or "").lower(),
+            (info.get("name_mr") or "").lower(),
+            (info.get("name_hi") or "").lower(),
+        }
+        if d_low in candidates:
+            return key
+    import re as _re
+    d_tokens = {
+        tok for tok in _re.findall(r"[a-z]+", d_low)
+        if len(tok) >= 3 and tok not in {"common", "disease", "virus", "leaf"}
+    }
+    best_score = 0
+    best_key = None
+    for key, info in DISEASE_DETAILS.items():
+        info_crop = (info.get("crop") or "").lower()
+        if c_low and c_low != "unknown" and c_low not in info_crop:
+            continue
+        info_tokens = set(_re.findall(r"[a-z]+", (info.get("disease") or "").lower()))
+        overlap = len(d_tokens & info_tokens)
+        if overlap > best_score:
+            best_score = overlap
+            best_key = key
+    return best_key if best_score >= 1 else None
+
+
+def extract_scan_detail(s: DiseaseScan, lang: str) -> dict:
+    """Returns full localized scan detail from stored JSON, enriched cleanly via DISEASE_DETAILS if needed."""
+    c_loc, d_loc = localize_scan_fields(s.crop, s.disease_predicted, lang)
+    saved: dict = {}
+    legacy_chemical: list = []
+    if s.recommended_treatment_json:
+        try:
+            parsed = json.loads(s.recommended_treatment_json)
+            if isinstance(parsed, dict):
+                saved = parsed
+            elif isinstance(parsed, list):
+                legacy_chemical = parsed
+        except Exception:
+            pass
+
+    matched_key = _find_disease_detail_key(
+        saved.get("crop_raw") or s.crop,
+        saved.get("disease_raw") or s.disease_predicted,
+    )
+    kb = get_localized_disease_details(matched_key, lang=lang) if matched_key else {}
+
+    same_lang = saved.get("lang") == lang
+    symptoms = (saved.get("symptoms") if same_lang and saved.get("symptoms") else None) or kb.get("symptoms") or saved.get("symptoms") or []
+    causes = (saved.get("causes") if same_lang and saved.get("causes") else None) or kb.get("causes") or saved.get("causes") or []
+    organic = (saved.get("organic_treatment") if same_lang and saved.get("organic_treatment") else None) or kb.get("organic_treatment") or saved.get("organic_treatment") or []
+    chemical = (saved.get("chemical_treatment") if same_lang and saved.get("chemical_treatment") else None) or kb.get("chemical_treatment") or saved.get("chemical_treatment") or legacy_chemical
+    prevention = (saved.get("prevention") if same_lang and saved.get("prevention") else None) or kb.get("prevention") or saved.get("prevention") or []
+
+    return {
+        "id": s.id,
+        "user_id": s.user_id,
+        "crop": c_loc,
+        "disease_predicted": d_loc,
+        "confidence": s.confidence,
+        "is_uncertain": bool(s.is_uncertain),
+        "severity": saved.get("severity") or kb.get("severity") or ("uncertain" if s.is_uncertain else "medium"),
+        "affected_area_pct": saved.get("affected_area_pct"),
+        "symptoms": symptoms,
+        "causes": causes,
+        "organic_treatment": organic,
+        "chemical_treatment": chemical,
+        "prevention": prevention,
+        "message": saved.get("message") if same_lang else None,
+        "image_path": s.image_path,
+        "scanned_at": s.scanned_at.isoformat() if s.scanned_at else None,
+    }
+
+
 @router.get("/history")
 def get_scan_history(
     lang: Optional[str] = Query(None),
@@ -178,21 +276,12 @@ def get_scan_history(
         db.query(DiseaseScan)
         .filter(DiseaseScan.user_id == current_user.id)
         .order_by(DiseaseScan.scanned_at.desc())
-        .limit(20)
+        .limit(50)
         .all()
     )
     out = []
     for s in scans:
-        c_loc, d_loc = localize_scan_fields(s.crop, s.disease_predicted, resolved_lang)
-        out.append({
-            "id": s.id,
-            "user_id": s.user_id,
-            "crop": c_loc,
-            "disease_predicted": d_loc,
-            "confidence": s.confidence,
-            "is_uncertain": s.is_uncertain,
-            "image_path": s.image_path,
-            "recommended_treatment_json": s.recommended_treatment_json,
-            "scanned_at": s.scanned_at.isoformat() if s.scanned_at else None,
-        })
+        detail = extract_scan_detail(s, resolved_lang)
+        detail["recommended_treatment_json"] = s.recommended_treatment_json
+        out.append(detail)
     return out

@@ -33,3 +33,11 @@ class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     user: UserResponse
+
+
+class UserProfileUpdate(BaseModel):
+    name: Optional[str] = Field(None, min_length=2, max_length=120)
+    district: Optional[str] = Field(None, max_length=100)
+    taluka: Optional[str] = Field(None, max_length=100)
+    preferred_language: Optional[str] = Field(None, pattern="^(mr|hi|en)$")
+    crops: Optional[List[str]] = None

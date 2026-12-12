@@ -3,6 +3,9 @@ from fastapi import APIRouter, Header, Query, Depends
 from sqlalchemy.orm import Session
 from typing import Any, Optional, Dict, List, Tuple
 from server.app.core.database import get_db
+from server.app.api.v1.auth import get_current_user
+from server.app.models.user import User
+from server.app.models.recommendation import CropRecommendationRecord
 from server.app.schemas.recommendation import (
     CropRecommendationRequest,
     CropRecommendationResponse,
@@ -335,6 +338,7 @@ def recommend_crop(
     req: CropRecommendationRequest,
     accept_language: Optional[str] = Header(None),
     lang: Optional[str] = Query(None),
+    current_user: Optional[User] = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     resolved_lang = _resolve_lang(accept_language, lang)
@@ -352,6 +356,45 @@ def recommend_crop(
         district=req.district,
     )
     _attach_live_mandi_prices(res, req.district, db=db, lang=resolved_lang)
+
+    if current_user:
+        try:
+            rankings = res.get("rankings") or []
+            conf_raw = float(res.get("confidence") or 0.0)
+            conf_pct = round(conf_raw * 100.0 if conf_raw <= 1.0 else conf_raw, 1)
+            meta_notes = json.dumps(
+                {
+                    "display_name": res.get("display_name"),
+                    "agro_zone": res.get("agro_zone"),
+                    "dominant_soil": res.get("dominant_soil"),
+                    "season": res.get("season"),
+                    "agronomic_advice": res.get("agronomic_advice"),
+                    "lang": resolved_lang,
+                },
+                ensure_ascii=False,
+            )
+            rec = CropRecommendationRecord(
+                user_id=current_user.id,
+                district=req.district,
+                season=req.season,
+                irrigation=req.irrigation,
+                nitrogen=req.nitrogen,
+                phosphorus=req.phosphorus,
+                potassium=req.potassium,
+                ph=req.ph,
+                temperature=req.temperature,
+                humidity=req.humidity,
+                rainfall=req.rainfall,
+                top_crop=res.get("top_crop") or "Crop Recommendation",
+                confidence_pct=conf_pct,
+                rankings_json=json.dumps(rankings[:5], ensure_ascii=False),
+                notes=meta_notes,
+            )
+            db.add(rec)
+            db.commit()
+        except Exception:
+            db.rollback()
+
     return res
 
 
@@ -360,6 +403,8 @@ def recommend_fertilizer(
     req: FertilizerRequest,
     accept_language: Optional[str] = Header(None),
     lang: Optional[str] = Query(None),
+    current_user: Optional[User] = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
     """
     Dynamic ICAR Soil-Test Crop Response (STCR) Fertilizer Calculator.
@@ -602,7 +647,7 @@ def recommend_fertilizer(
         )
     )
 
-    return FertilizerResponse(
+    resp_obj = FertilizerResponse(
         crop=req.crop,
         growth_stage=req.growth_stage,
         input_unit_used=req.input_unit,
@@ -611,3 +656,40 @@ def recommend_fertilizer(
         fertilizer_plan=fertilizer_plan,
         notes=notes,
     )
+
+    if current_user:
+        try:
+            fert_meta = json.dumps(
+                {
+                    "record_kind": "fertilizer",
+                    "display_name": req.crop,
+                    "growth_stage": req.growth_stage,
+                    "soil_type": req.soil_type,
+                    "input_unit": req.input_unit,
+                    "deficit": deficit_dict,
+                    "nutrient_gap_kg_per_acre": {"N": req_n, "P2O5": req_p2o5, "K2O": req_k2o},
+                    "fertilizer_plan": [d.model_dump() for d in fertilizer_plan],
+                    "agronomic_advice": notes,
+                    "lang": resolved_lang,
+                },
+                ensure_ascii=False,
+            )
+            f_rec = CropRecommendationRecord(
+                user_id=current_user.id,
+                district=current_user.district or "Maharashtra",
+                season="fertilizer",
+                irrigation=req.growth_stage,
+                nitrogen=req.nitrogen,
+                phosphorus=req.phosphorus,
+                potassium=req.potassium,
+                top_crop=req.crop,
+                confidence_pct=100.0,
+                rankings_json="[]",
+                notes=fert_meta,
+            )
+            db.add(f_rec)
+            db.commit()
+        except Exception:
+            db.rollback()
+
+    return resp_obj

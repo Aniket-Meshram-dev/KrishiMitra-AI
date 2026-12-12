@@ -1,3 +1,4 @@
+import json
 from collections import defaultdict, deque
 import os
 import threading
@@ -7,7 +8,7 @@ from sqlalchemy.orm import Session
 from server.app.core.database import get_db
 from server.app.core.security import verify_password, get_password_hash, create_access_token, decode_access_token
 from server.app.models.user import User, Farm
-from server.app.schemas.auth import UserRegister, UserLogin, TokenResponse, UserResponse
+from server.app.schemas.auth import UserRegister, UserLogin, TokenResponse, UserResponse, UserProfileUpdate
 from fastapi.security import OAuth2PasswordBearer
 from typing import Deque, Dict, Optional
 
@@ -119,3 +120,48 @@ def login(user_in: UserLogin, request: Request, db: Session = Depends(get_db)):
 @router.get("/me", response_model=UserResponse)
 def get_me(current_user: User = Depends(require_current_user)):
     return current_user
+
+
+@router.put("/profile")
+def update_profile(
+    profile_in: UserProfileUpdate,
+    current_user: User = Depends(require_current_user),
+    db: Session = Depends(get_db),
+):
+    """Updates logged-in farmer's display name, location, preferred language, and active farm crops."""
+    if profile_in.name and profile_in.name.strip():
+        current_user.name = profile_in.name.strip()
+    if profile_in.district is not None and profile_in.district.strip():
+        current_user.district = profile_in.district.strip()
+    if profile_in.taluka is not None:
+        current_user.taluka = profile_in.taluka.strip()
+    if profile_in.preferred_language in ("mr", "hi", "en"):
+        current_user.preferred_language = profile_in.preferred_language
+
+    clean_crops = None
+    if profile_in.crops is not None:
+        clean_crops = [c.strip() for c in profile_in.crops if isinstance(c, str) and c.strip()]
+        farm = db.query(Farm).filter(Farm.user_id == current_user.id).first()
+        if not farm:
+            farm = Farm(
+                user_id=current_user.id,
+                farm_name=f"{current_user.name}'s Farm",
+                active_crops_json=json.dumps(clean_crops, ensure_ascii=False),
+            )
+            db.add(farm)
+        else:
+            farm.active_crops_json = json.dumps(clean_crops, ensure_ascii=False)
+
+    db.commit()
+    db.refresh(current_user)
+
+    return {
+        "id": current_user.id,
+        "phone": current_user.phone,
+        "name": current_user.name,
+        "role": current_user.role,
+        "district": current_user.district,
+        "taluka": current_user.taluka,
+        "preferred_language": current_user.preferred_language,
+        "crops": clean_crops if clean_crops is not None else [],
+    }

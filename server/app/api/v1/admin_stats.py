@@ -5,11 +5,14 @@ from typing import List, Dict, Any, Optional
 import json
 from server.app.core.database import get_db
 from server.app.api.v1.auth import get_current_user, require_current_user
-from server.app.api.v1.disease import localize_scan_fields, _resolve_lang
+from server.app.api.v1.disease import localize_scan_fields, extract_scan_detail, _resolve_lang
+from server.app.api.v1.soil_card import extract_soil_detail
 from server.app.models.user import User, Farm
 from server.app.models.disease import DiseaseScan
 from server.app.models.soil import SoilHealthRecord
 from server.app.models.consultation import ConsultationTicket
+from server.app.models.chat import ChatSession, ChatMessage
+from server.app.models.recommendation import CropRecommendationRecord
 from server.app.models.advisory import OfficialAdvisory
 from server.app.core.maharashtra_districts import MAHARASHTRA_DISTRICTS, resolve_district_key
 from server.ml_engine.crop_recommender.dataset import SUPPORTED_CROPS
@@ -46,6 +49,329 @@ def get_public_stats(db: Session = Depends(get_db)):
         "regional_languages": 3,   # Marathi, Hindi, English
     }
 
+def _localize_activity_status(raw_status: str, lang: str) -> str:
+    low = (raw_status or "").lower()
+    labels = {
+        "healthy": {"mr": "निरोगी", "hi": "स्वस्थ", "en": "Healthy"},
+        "infected": {"mr": "रोग आढळला", "hi": "रोग पाया गया", "en": "Infected"},
+        "uncertain": {"mr": "अनिश्चित", "hi": "अनिश्चित", "en": "Uncertain"},
+        "warning": {"mr": "लक्ष द्या", "hi": "ध्यान दें", "en": "Attention"},
+        "resolved": {"mr": "उत्तर प्राप्त", "hi": "उत्तर प्राप्त", "en": "Resolved"},
+        "answered": {"mr": "उत्तर प्राप्त", "hi": "उत्तर प्राप्त", "en": "Answered"},
+        "recommended": {"mr": "शिफारस तयार", "hi": "अनुशंसा तैयार", "en": "Advised"},
+        "open": {"mr": "प्रतीक्षेत", "hi": "लंबित", "en": "Open"},
+        "pending": {"mr": "प्रतीक्षेत", "hi": "लंबित", "en": "Pending"},
+        "in_progress": {"mr": "तपासणीत", "hi": "प्रक्रिया में", "en": "In Progress"},
+    }
+    if low in labels:
+        return labels[low].get(lang, labels[low]["en"])
+    return raw_status or ""
+
+
+def _localize_query_type(qtype: str, lang: str) -> str:
+    labels = {
+        "scan": {"mr": "पीक रोग स्कॅन", "hi": "फसल रोग स्कैन", "en": "Disease Scan"},
+        "soil": {"mr": "मृदा आरोग्य पत्रिका", "hi": "मृदा स्वास्थ्य कार्ड", "en": "Soil Health"},
+        "chat": {"mr": "AI कृषी प्रश्न", "hi": "AI कृषि प्रश्न", "en": "AI Query"},
+        "crop": {"mr": "पीक शिफारस", "hi": "फसल अनुशंसा", "en": "Crop Advisory"},
+        "consultation": {"mr": "तज्ज्ञ सल्ला", "hi": "विशेषज्ञ परामर्श", "en": "Expert Consult"},
+    }
+    entry = labels.get(qtype)
+    if not entry:
+        return qtype
+    return entry.get(lang, entry["en"])
+
+
+def _build_user_query_history(
+    current_user: User,
+    db: Session,
+    resolved_lang: str,
+    include_details: bool = False,
+) -> Dict[str, Any]:
+    """Collects all persisted farmer queries across scans, soil analyses, chat Q&A, crop advisories, and consultations."""
+    scans = (
+        db.query(DiseaseScan)
+        .filter(DiseaseScan.user_id == current_user.id)
+        .order_by(DiseaseScan.scanned_at.desc())
+        .all()
+    )
+    tickets = (
+        db.query(ConsultationTicket)
+        .filter(ConsultationTicket.farmer_id == current_user.id)
+        .order_by(ConsultationTicket.created_at.desc())
+        .all()
+    )
+    soil_list = (
+        db.query(SoilHealthRecord)
+        .filter(SoilHealthRecord.user_id == current_user.id)
+        .order_by(SoilHealthRecord.recorded_at.desc())
+        .all()
+    )
+    crop_recs = (
+        db.query(CropRecommendationRecord)
+        .filter(CropRecommendationRecord.user_id == current_user.id)
+        .order_by(CropRecommendationRecord.created_at.desc())
+        .all()
+    )
+    chat_sessions = (
+        db.query(ChatSession)
+        .filter(ChatSession.user_id == current_user.id)
+        .order_by(ChatSession.started_at.desc())
+        .all()
+    )
+
+    items: List[Dict[str, Any]] = []
+
+    # 1. Crop Disease Scans
+    conf_lbl = "खात्री" if resolved_lang == "mr" else ("विश्वसनीयता" if resolved_lang == "hi" else "Confidence")
+    for s in scans:
+        c_loc, d_loc = localize_scan_fields(s.crop, s.disease_predicted, resolved_lang)
+        if s.is_uncertain:
+            act_status = "uncertain"
+        elif "healthy" in (s.disease_predicted or "").lower():
+            act_status = "healthy"
+        else:
+            act_status = "infected"
+        qid = f"SCN-{s.id}"
+        entry: Dict[str, Any] = {
+            "id": qid,
+            "type": "scan",
+            "type_label": _localize_query_type("scan", resolved_lang),
+            "title": f"{c_loc} — {d_loc}",
+            "subtitle": f"{conf_lbl}: {int((s.confidence or 0.0) * 100)}%",
+            "crop": c_loc,
+            "timestamp": s.scanned_at.isoformat() if s.scanned_at else "",
+            "status": act_status,
+            "status_label": _localize_activity_status(act_status, resolved_lang),
+            "href": f"/dashboard/queries?id={qid}",
+            "action_href": "/dashboard/disease-detection",
+        }
+        if include_details:
+            entry["detail"] = extract_scan_detail(s, resolved_lang)
+        items.append(entry)
+
+    # 2. Soil Health Card Analyses
+    shc_title = (
+        "मृदा आरोग्य पत्रिका विश्लेषण"
+        if resolved_lang == "mr"
+        else ("मृदा स्वास्थ्य कार्ड विश्लेषण" if resolved_lang == "hi" else "Soil Health Card Analysis")
+    )
+    for sr in soil_list:
+        score_str = f"{sr.soil_health_score}/100" if sr.soil_health_score is not None else "Verified"
+        act_status = "healthy" if (sr.soil_health_score or 0) >= 65 else "warning"
+        qid = f"SHC-{sr.id}"
+        entry = {
+            "id": qid,
+            "type": "soil",
+            "type_label": _localize_query_type("soil", resolved_lang),
+            "title": f"{shc_title} ({score_str})",
+            "subtitle": f"N:{sr.nitrogen_kg_ha or '—'} P:{sr.phosphorus_kg_ha or '—'} K:{sr.potassium_kg_ha or '—'} | pH:{sr.ph_level or '—'}",
+            "crop": sr.card_identifier or "",
+            "timestamp": sr.recorded_at.isoformat() if sr.recorded_at else "",
+            "status": act_status,
+            "status_label": _localize_activity_status(act_status, resolved_lang),
+            "href": f"/dashboard/queries?id={qid}",
+            "action_href": "/dashboard/soil-health",
+        }
+        if include_details:
+            entry["detail"] = extract_soil_detail(sr, resolved_lang, current_user.district or "Nashik")
+        items.append(entry)
+
+    # 3. Conversational AI Chatbot Q&A pairs
+    chat_pairs_count = 0
+    for sess in chat_sessions:
+        msgs = (
+            db.query(ChatMessage)
+            .filter(ChatMessage.session_id == sess.id)
+            .order_by(ChatMessage.id.asc())
+            .all()
+        )
+        i = 0
+        while i < len(msgs):
+            m = msgs[i]
+            if m.role == "user":
+                reply_msg = msgs[i + 1] if (i + 1 < len(msgs) and msgs[i + 1].role == "assistant") else None
+                if reply_msg:
+                    i += 2
+                else:
+                    i += 1
+                chat_pairs_count += 1
+                crop_ctx = ""
+                if m.sources_json:
+                    try:
+                        meta = json.loads(m.sources_json)
+                        if isinstance(meta, dict):
+                            crop_ctx = meta.get("crop_context") or ""
+                    except Exception:
+                        pass
+                sources_list = []
+                if reply_msg and reply_msg.sources_json:
+                    try:
+                        parsed_src = json.loads(reply_msg.sources_json)
+                        if isinstance(parsed_src, list):
+                            sources_list = parsed_src
+                    except Exception:
+                        pass
+                qid = f"CHAT-{m.id}"
+                ans_text = reply_msg.content if reply_msg else ""
+                c_status = "answered" if reply_msg else "pending"
+                entry = {
+                    "id": qid,
+                    "type": "chat",
+                    "type_label": _localize_query_type("chat", resolved_lang),
+                    "title": m.content[:90] + ("..." if len(m.content) > 90 else ""),
+                    "subtitle": (ans_text[:110] + ("..." if len(ans_text) > 110 else "")) or (
+                        "कृषी मित्र AI उत्तर" if resolved_lang == "mr"
+                        else ("कृषि मित्र AI उत्तर" if resolved_lang == "hi" else "KrishiMitra AI reply")
+                    ),
+                    "crop": crop_ctx,
+                    "timestamp": (m.created_at.isoformat() if m.created_at else ""),
+                    "status": c_status,
+                    "status_label": _localize_activity_status(c_status, resolved_lang),
+                    "href": f"/dashboard/queries?id={qid}",
+                    "action_href": "/dashboard/chatbot",
+                }
+                if include_details:
+                    entry["detail"] = {
+                        "question": m.content,
+                        "answer": ans_text,
+                        "crop_context": crop_ctx,
+                        "language": m.language,
+                        "sources": sources_list,
+                        "asked_at": m.created_at.isoformat() if m.created_at else None,
+                    }
+                items.append(entry)
+            else:
+                i += 1
+
+    # 4. Crop Recommendation & Fertilizer Calculator Queries
+    crop_adv_lbl = (
+        "पीक शिफारस विश्लेषण"
+        if resolved_lang == "mr"
+        else ("फसल अनुशंसा विश्लेषण" if resolved_lang == "hi" else "Crop Suitability Analysis")
+    )
+    fert_adv_lbl = (
+        "खत मात्रा गणना"
+        if resolved_lang == "mr"
+        else ("उर्वरक खुराक गणना" if resolved_lang == "hi" else "Fertilizer Dosage Plan")
+    )
+    for cr in crop_recs:
+        meta = {}
+        if cr.notes:
+            try:
+                parsed = json.loads(cr.notes)
+                if isinstance(parsed, dict):
+                    meta = parsed
+            except Exception:
+                pass
+        rankings = []
+        if cr.rankings_json:
+            try:
+                parsed_r = json.loads(cr.rankings_json)
+                if isinstance(parsed_r, list):
+                    rankings = parsed_r
+            except Exception:
+                pass
+        is_fert = meta.get("record_kind") == "fertilizer" or cr.season == "fertilizer"
+        disp = meta.get("display_name") or cr.top_crop
+        conf_str = f"{round(cr.confidence_pct, 1)}%" if cr.confidence_pct is not None else "ML"
+        qid = f"CRP-{cr.id}"
+        if is_fert:
+            stage = meta.get("growth_stage") or cr.irrigation or ""
+            plan = meta.get("fertilizer_plan") or []
+            entry_title = f"{disp} — {fert_adv_lbl}"
+            entry_sub = f"{stage} · {len(plan)} fertilizers | N:{cr.nitrogen or '—'} P:{cr.phosphorus or '—'} K:{cr.potassium or '—'}"
+            act_href = "/dashboard/soil-health"
+        else:
+            entry_title = f"{disp} — {crop_adv_lbl}"
+            entry_sub = f"{cr.district or 'Maharashtra'} · N:{cr.nitrogen or '—'} P:{cr.phosphorus or '—'} K:{cr.potassium or '—'} | {conf_str}"
+            act_href = "/dashboard/crop-recommendation"
+        entry = {
+            "id": qid,
+            "type": "crop",
+            "type_label": _localize_query_type("crop", resolved_lang),
+            "title": entry_title,
+            "subtitle": entry_sub,
+            "crop": disp,
+            "timestamp": cr.created_at.isoformat() if cr.created_at else "",
+            "status": "recommended",
+            "status_label": _localize_activity_status("recommended", resolved_lang),
+            "href": f"/dashboard/queries?id={qid}",
+            "action_href": act_href,
+        }
+        if include_details:
+            entry["detail"] = {
+                "record_kind": "fertilizer" if is_fert else "crop",
+                "top_crop": cr.top_crop,
+                "display_name": disp,
+                "confidence_pct": cr.confidence_pct,
+                "district": cr.district,
+                "season": cr.season,
+                "irrigation": cr.irrigation,
+                "growth_stage": meta.get("growth_stage"),
+                "soil_type": meta.get("soil_type"),
+                "fertilizer_plan": meta.get("fertilizer_plan") or [],
+                "deficit": meta.get("deficit") or {},
+                "nutrient_gap_kg_per_acre": meta.get("nutrient_gap_kg_per_acre") or {},
+                "agro_zone": meta.get("agro_zone"),
+                "dominant_soil": meta.get("dominant_soil"),
+                "agronomic_advice": meta.get("agronomic_advice"),
+                "inputs": {
+                    "nitrogen": cr.nitrogen,
+                    "phosphorus": cr.phosphorus,
+                    "potassium": cr.potassium,
+                    "ph": cr.ph,
+                    "temperature": cr.temperature,
+                    "humidity": cr.humidity,
+                    "rainfall": cr.rainfall,
+                },
+                "rankings": rankings,
+                "created_at": cr.created_at.isoformat() if cr.created_at else None,
+            }
+        items.append(entry)
+
+    # 5. Officer Consultation Tickets
+    for t in tickets:
+        t_status = t.status or "open"
+        qid = f"TKT-{t.id}"
+        entry = {
+            "id": qid,
+            "type": "consultation",
+            "type_label": _localize_query_type("consultation", resolved_lang),
+            "title": f"{t.crop} - {t.subject}",
+            "subtitle": t.description[:90] if t.description else "",
+            "crop": t.crop,
+            "timestamp": t.created_at.isoformat() if t.created_at else "",
+            "status": t_status,
+            "status_label": _localize_activity_status(t_status, resolved_lang),
+            "href": f"/dashboard/queries?id={qid}",
+            "action_href": "/dashboard/expert-consult",
+        }
+        if include_details:
+            entry["detail"] = {
+                "ticket_id": t.id,
+                "crop": t.crop,
+                "subject": t.subject,
+                "description": t.description,
+                "status": t.status,
+                "officer_response": t.officer_response,
+                "image_url": t.image_url,
+                "created_at": t.created_at.isoformat() if t.created_at else None,
+                "updated_at": t.updated_at.isoformat() if t.updated_at else None,
+            }
+        items.append(entry)
+
+    items.sort(key=lambda item: item.get("timestamp") or "", reverse=True)
+    return {
+        "items": items,
+        "scans": scans,
+        "tickets": tickets,
+        "soil_list": soil_list,
+        "crop_recs": crop_recs,
+        "chat_pairs_count": chat_pairs_count,
+    }
+
+
 @router.get("/dashboard/farmer-stats")
 def get_farmer_dashboard_stats(
     lang: Optional[str] = Query(None),
@@ -55,10 +381,11 @@ def get_farmer_dashboard_stats(
 ):
     """Real statistics computed exclusively from the logged-in user's records."""
     resolved_lang = _resolve_lang(accept_language, lang)
-    scans = db.query(DiseaseScan).filter(DiseaseScan.user_id == current_user.id).order_by(DiseaseScan.scanned_at.desc()).all()
-    tickets = db.query(ConsultationTicket).filter(ConsultationTicket.farmer_id == current_user.id).order_by(ConsultationTicket.created_at.desc()).all()
-    soil_list = db.query(SoilHealthRecord).filter(SoilHealthRecord.user_id == current_user.id).order_by(SoilHealthRecord.recorded_at.desc()).all()
-    soil_records = len(soil_list)
+    bundle = _build_user_query_history(current_user, db, resolved_lang, include_details=False)
+    scans = bundle["scans"]
+    tickets = bundle["tickets"]
+    soil_list = bundle["soil_list"]
+    items = bundle["items"]
 
     total_scans = len(scans)
     healthy_scans = sum(1 for s in scans if "healthy" in (s.disease_predicted or "").lower())
@@ -66,84 +393,20 @@ def get_farmer_dashboard_stats(
 
     primary_crops: List[str] = []
     for farm in (current_user.farms or []):
+        raw_json = farm.active_crops_json or "[]"
+        crops = None
         try:
-            crops = json.loads(farm.active_crops_json or "[]")
-            if isinstance(crops, list):
-                for c in crops:
-                    if isinstance(c, str) and c.strip() and c.strip() not in primary_crops:
-                        primary_crops.append(c.strip())
+            crops = json.loads(raw_json)
         except Exception:
-            continue
-
-    def _localize_activity_status(raw_status: str) -> str:
-        low = (raw_status or "").lower()
-        labels = {
-            "healthy": {"mr": "निरोगी", "hi": "स्वस्थ", "en": "Healthy"},
-            "infected": {"mr": "रोग आढळला", "hi": "रोग पाया गया", "en": "Infected"},
-            "uncertain": {"mr": "अनिश्चित", "hi": "अनिश्चित", "en": "Uncertain"},
-            "warning": {"mr": "लक्ष द्या", "hi": "ध्यान दें", "en": "Attention"},
-            "resolved": {"mr": "उत्तर प्राप्त", "hi": "उत्तर प्राप्त", "en": "Resolved"},
-            "open": {"mr": "प्रतीक्षेत", "hi": "लंबित", "en": "Open"},
-            "pending": {"mr": "प्रतीक्षेत", "hi": "लंबित", "en": "Pending"},
-            "in_progress": {"mr": "तपासणीत", "hi": "प्रक्रिया में", "en": "In Progress"},
-        }
-        if low in labels:
-            return labels[low].get(resolved_lang, labels[low]["en"])
-        return raw_status or ""
-
-    recent_activities = []
-    # Collect recent scans
-    for s in scans[:5]:
-        c_loc, d_loc = localize_scan_fields(s.crop, s.disease_predicted, resolved_lang)
-        conf_lbl = "खात्री" if resolved_lang == "mr" else ("विश्वसनीयता" if resolved_lang == "hi" else "Confidence")
-        act_status = "healthy" if "healthy" in (s.disease_predicted or "").lower() else "infected"
-        recent_activities.append({
-            "type": "scan",
-            "id": f"SCN-{s.id}",
-            "title": f"{c_loc} — {d_loc}",
-            "subtitle": f"{conf_lbl}: {int((s.confidence or 0.0) * 100)}%",
-            "timestamp": s.scanned_at.isoformat() if s.scanned_at else "",
-            "status": act_status,
-            "status_label": _localize_activity_status(act_status),
-            "href": "/dashboard/disease-detection",
-        })
-
-    # Collect recent Soil Health Card analyses
-    for sr in soil_list[:5]:
-        shc_title = (
-            "मृदा आरोग्य पत्रिका विश्लेषण"
-            if resolved_lang == "mr"
-            else ("मृदा स्वास्थ्य कार्ड विश्लेषण" if resolved_lang == "hi" else "Soil Health Card Analysis")
-        )
-        score_str = f"{sr.soil_health_score}/100" if sr.soil_health_score is not None else "Verified"
-        act_status = "healthy" if (sr.soil_health_score or 0) >= 65 else "warning"
-        recent_activities.append({
-            "type": "soil",
-            "id": f"SHC-{sr.id}",
-            "title": f"{shc_title} ({score_str})",
-            "subtitle": f"N:{sr.nitrogen_kg_ha or '—'} P:{sr.phosphorus_kg_ha or '—'} K:{sr.potassium_kg_ha or '—'} | pH:{sr.ph_level or '—'}",
-            "timestamp": sr.recorded_at.isoformat() if sr.recorded_at else "",
-            "status": act_status,
-            "status_label": _localize_activity_status(act_status),
-            "href": "/dashboard/soil-health",
-        })
-
-    # Collect recent tickets
-    for t in tickets[:5]:
-        t_status = t.status or "open"
-        recent_activities.append({
-            "type": "consultation",
-            "id": f"TKT-{t.id}",
-            "title": f"{t.crop} - {t.subject}",
-            "subtitle": t.description[:60] if t.description else "",
-            "timestamp": t.created_at.isoformat() if t.created_at else "",
-            "status": t_status,
-            "status_label": _localize_activity_status(t_status),
-            "href": "/dashboard/expert-consult",
-        })
-
-    recent_activities.sort(key=lambda item: item.get("timestamp") or "", reverse=True)
-    recent_activities = recent_activities[:6]
+            try:
+                import ast
+                crops = ast.literal_eval(raw_json)
+            except Exception:
+                crops = None
+        if isinstance(crops, list):
+            for c in crops:
+                if isinstance(c, str) and c.strip() and c.strip() not in primary_crops:
+                    primary_crops.append(c.strip())
 
     resolved_tickets = sum(1 for t in tickets if (t.status or "").lower() in ("resolved", "answered", "closed"))
 
@@ -156,9 +419,61 @@ def get_farmer_dashboard_stats(
         "total_scans": total_scans,
         "total_tickets": len(tickets),
         "resolved_tickets": resolved_tickets,
-        "total_soil_records": soil_records,
+        "total_soil_records": len(soil_list),
+        "total_chat_queries": bundle["chat_pairs_count"],
+        "total_crop_recommendations": len(bundle["crop_recs"]),
+        "total_queries": len(items),
         "health_rate_pct": health_pct,
-        "recent_activities": recent_activities
+        "recent_activities": items[:3],
+    }
+
+
+@router.get("/dashboard/queries")
+def get_farmer_all_queries(
+    lang: Optional[str] = Query(None),
+    query_type: Optional[str] = Query(None, alias="type"),
+    q: Optional[str] = Query(None),
+    limit: int = Query(100, ge=1, le=250),
+    accept_language: Optional[str] = Header(None),
+    current_user: User = Depends(require_current_user),
+    db: Session = Depends(get_db),
+):
+    """Returns full persistent query & advisory history with detailed payloads for the logged-in farmer."""
+    resolved_lang = _resolve_lang(accept_language, lang)
+    bundle = _build_user_query_history(current_user, db, resolved_lang, include_details=True)
+    all_items = bundle["items"]
+
+    counts = {
+        "all": len(all_items),
+        "scan": sum(1 for item in all_items if item["type"] == "scan"),
+        "soil": sum(1 for item in all_items if item["type"] == "soil"),
+        "chat": sum(1 for item in all_items if item["type"] == "chat"),
+        "crop": sum(1 for item in all_items if item["type"] == "crop"),
+        "consultation": sum(1 for item in all_items if item["type"] == "consultation"),
+    }
+
+    filtered = all_items
+    if query_type and query_type.strip().lower() != "all":
+        t_filter = query_type.strip().lower()
+        filtered = [item for item in filtered if item["type"] == t_filter]
+
+    if q and q.strip():
+        needle = q.strip().lower()
+        def _matches(item: Dict[str, Any]) -> bool:
+            hay = " ".join([
+                str(item.get("id") or ""),
+                str(item.get("title") or ""),
+                str(item.get("subtitle") or ""),
+                str(item.get("crop") or ""),
+                str(item.get("type_label") or ""),
+            ]).lower()
+            return needle in hay
+        filtered = [item for item in filtered if _matches(item)]
+
+    return {
+        "queries": filtered[:limit],
+        "total": len(filtered),
+        "counts": counts,
     }
 
 @router.get("/admin/farmers")

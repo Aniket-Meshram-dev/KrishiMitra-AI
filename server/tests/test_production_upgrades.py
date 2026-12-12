@@ -1090,4 +1090,173 @@ def test_v2_mandi_link_official_advisories_and_rate_limit(monkeypatch):
         auth_mod._AUTH_RATE_BUCKETS.clear()
 
 
+def test_dashboard_three_query_cap_and_full_history_details():
+    import json
+    from server.app.core.database import SessionLocal, init_db
+    from server.app.core.security import create_access_token
+    from server.app.models.user import User
+    from server.app.models.disease import DiseaseScan
+    from server.app.models.soil import SoilHealthRecord
+    from server.app.models.consultation import ConsultationTicket
+    from server.app.models.chat import ChatSession, ChatMessage
+    from server.app.models.recommendation import CropRecommendationRecord
+
+    init_db()
+    db = SessionLocal()
+    try:
+        farmer = db.query(User).filter(User.phone == "9898989811").first()
+        if not farmer:
+            farmer = User(phone="9898989811", name="Query History Farmer", hashed_password="x", role="farmer", district="Amravati")
+            db.add(farmer)
+            db.commit()
+            db.refresh(farmer)
+        fid = farmer.id
+        # Clean previous test rows for deterministic assertions
+        db.query(DiseaseScan).filter(DiseaseScan.user_id == fid).delete()
+        db.query(SoilHealthRecord).filter(SoilHealthRecord.user_id == fid).delete()
+        db.query(ConsultationTicket).filter(ConsultationTicket.farmer_id == fid).delete()
+        db.query(CropRecommendationRecord).filter(CropRecommendationRecord.user_id == fid).delete()
+        old_sessions = db.query(ChatSession).filter(ChatSession.user_id == fid).all()
+        for s in old_sessions:
+            db.query(ChatMessage).filter(ChatMessage.session_id == s.id).delete()
+        db.query(ChatSession).filter(ChatSession.user_id == fid).delete()
+        db.commit()
+
+        db.add(DiseaseScan(
+            user_id=fid,
+            crop="Orange",
+            disease_predicted="Citrus Canker",
+            confidence=0.97,
+            is_uncertain=False,
+            recommended_treatment_json=json.dumps({
+                "symptoms": ["Corky lesions on citrus leaves"],
+                "causes": ["Xanthomonas citri"],
+                "organic_treatment": ["Prune infected twigs"],
+                "chemical_treatment": ["COC 0.3% spray"],
+                "prevention": ["Windbreak trees"],
+                "affected_area_pct": 11.4,
+                "lang": "en",
+            }),
+        ))
+        db.add(SoilHealthRecord(
+            user_id=fid,
+            card_identifier="SHC-AMR-01",
+            nitrogen_kg_ha=210.0,
+            phosphorus_kg_ha=18.0,
+            potassium_kg_ha=240.0,
+            ph_level=7.2,
+            soil_health_score=72,
+        ))
+        db.add(ConsultationTicket(
+            farmer_id=fid,
+            crop="Orange",
+            subject="Fruit drop concern",
+            description="Slight premature fruit drop in eastern plot.",
+            officer_response="Apply NAA spray and ensure drip moisture.",
+            status="resolved",
+        ))
+        sess = ChatSession(user_id=fid, title="Santra care")
+        db.add(sess)
+        db.commit()
+        db.refresh(sess)
+        db.add(ChatMessage(session_id=sess.id, role="user", content="How to prevent citrus canker?", language="en"))
+        db.add(ChatMessage(session_id=sess.id, role="assistant", content="Prune infected shoots and spray copper fungicide.", language="en"))
+        db.commit()
+        tok = create_access_token({"sub": farmer.phone, "role": "farmer", "uid": fid})
+    finally:
+        db.close()
+
+    # Also exercise Crop Advisory persistence via live endpoint
+    r_crop = client.post(
+        "/api/v1/recommendation/crop?lang=en",
+        headers={"Authorization": f"Bearer {tok}"},
+        json={
+            "nitrogen": 70,
+            "phosphorus": 40,
+            "potassium": 60,
+            "temperature": 27.0,
+            "humidity": 60,
+            "ph": 7.0,
+            "rainfall": 900,
+            "district": "Amravati",
+        },
+    )
+    assert r_crop.status_code == 200
+
+    # 1. Dashboard stats strictly caps recent_activities at 3 while reporting full counts
+    r_stats = client.get("/api/v1/dashboard/farmer-stats?lang=en", headers={"Authorization": f"Bearer {tok}"})
+    assert r_stats.status_code == 200
+    sdata = r_stats.json()
+    assert len(sdata["recent_activities"]) == 3
+    assert sdata["total_queries"] >= 5
+    assert all(act["href"].startswith("/dashboard/queries?id=") for act in sdata["recent_activities"])
+
+    # 2. All Queries endpoint returns all 5 categories with rich detail payloads
+    r_all = client.get("/api/v1/dashboard/queries?lang=en", headers={"Authorization": f"Bearer {tok}"})
+    assert r_all.status_code == 200
+    qdata = r_all.json()
+    assert qdata["counts"]["all"] >= 5
+    types_present = {q["type"] for q in qdata["queries"]}
+    assert {"scan", "soil", "chat", "crop", "consultation"}.issubset(types_present)
+
+    scan_item = next(q for q in qdata["queries"] if q["type"] == "scan")
+    assert scan_item["detail"]["symptoms"] == ["Corky lesions on citrus leaves"]
+    assert scan_item["detail"]["affected_area_pct"] == 11.4
+
+    soil_item = next(q for q in qdata["queries"] if q["type"] == "soil")
+    assert soil_item["detail"]["soil_health_score"] == 72
+    assert len(soil_item["detail"]["recommended_amendments"]) >= 1
+
+    chat_item = next(q for q in qdata["queries"] if q["type"] == "chat")
+    assert "citrus canker" in chat_item["detail"]["question"].lower()
+    assert "copper fungicide" in chat_item["detail"]["answer"].lower()
+
+    consult_item = next(q for q in qdata["queries"] if q["type"] == "consultation")
+    assert "NAA spray" in consult_item["detail"]["officer_response"]
+
+    # 3. Category & search filters work cleanly
+    r_filtered = client.get("/api/v1/dashboard/queries?lang=en&type=chat&q=canker", headers={"Authorization": f"Bearer {tok}"})
+    assert r_filtered.status_code == 200
+    assert r_filtered.json()["total"] == 1
+
+    # 4. Fertilizer plan persistence & Quick Edit Farm Profile update
+    r_fert = client.post(
+        "/api/v1/recommendation/fertilizer?lang=en",
+        headers={"Authorization": f"Bearer {tok}"},
+        json={
+            "crop": "Orange",
+            "growth_stage": "flowering",
+            "nitrogen": 90.0,
+            "phosphorus": 14.0,
+            "potassium": 85.0,
+            "soil_type": "Black Soil",
+        },
+    )
+    assert r_fert.status_code == 200
+
+    r_prof = client.put(
+        "/api/v1/auth/profile",
+        headers={"Authorization": f"Bearer {tok}"},
+        json={
+            "name": "Aniket Farmer Updated",
+            "district": "Amravati",
+            "taluka": "Morshi",
+            "preferred_language": "mr",
+            "crops": ["Orange"],
+        },
+    )
+    assert r_prof.status_code == 200
+    assert r_prof.json()["taluka"] == "Morshi"
+
+    r_stats2 = client.get("/api/v1/dashboard/farmer-stats?lang=en", headers={"Authorization": f"Bearer {tok}"})
+    assert r_stats2.status_code == 200
+    assert r_stats2.json()["taluka"] == "Morshi"
+    assert "Orange" in r_stats2.json()["primary_crops"]
+
+    r_fert_q = client.get("/api/v1/dashboard/queries?lang=en&type=crop", headers={"Authorization": f"Bearer {tok}"})
+    assert r_fert_q.status_code == 200
+    assert any(item["detail"].get("record_kind") == "fertilizer" and len(item["detail"].get("fertilizer_plan", [])) >= 1 for item in r_fert_q.json()["queries"])
+
+
+
 

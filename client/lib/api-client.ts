@@ -3,7 +3,7 @@
  * Connects Next.js Frontend (/client) to FastAPI Backend (/server)
  */
 
-function getApiBaseUrl(): string {
+export function getApiBaseUrl(): string {
   const configured = process.env.NEXT_PUBLIC_API_URL;
   if (typeof window !== "undefined") {
     const host = window.location.hostname;
@@ -376,8 +376,36 @@ class ApiClient {
     return this.get("/public/stats");
   }
 
-  async getFarmerDashboardStats() {
-    return this.get("/dashboard/farmer-stats");
+  async getFarmerDashboardStats(lang?: string) {
+    const activeLang = this.getActiveLang(lang);
+    return this.get(`/dashboard/farmer-stats?lang=${activeLang}`);
+  }
+
+  async getAllQueries(lang?: string, type = "all", q = "") {
+    const activeLang = this.getActiveLang(lang);
+    const params = new URLSearchParams({ lang: activeLang });
+    if (type && type !== "all") params.set("type", type);
+    if (q.trim()) params.set("q", q.trim());
+    return this.get(`/dashboard/queries?${params.toString()}`);
+  }
+
+  async updateProfile(data: {
+    name?: string;
+    district?: string;
+    taluka?: string;
+    preferred_language?: string;
+    crops?: string[];
+  }) {
+    const res = await fetch(`${getApiBaseUrl()}/auth/profile`, {
+      method: "PUT",
+      headers: this.getHeaders(),
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: "Profile update failed" }));
+      throw new Error(err.detail || "Profile update failed");
+    }
+    return res.json();
   }
 
   async getAdminFarmers() {

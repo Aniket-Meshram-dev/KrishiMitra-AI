@@ -1,14 +1,21 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useCallback } from "react"
 import Link from "next/link"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { MetricCard } from "@/components/ui/metric-card"
 import { EmptyState } from "@/components/ui/empty-state"
 import { Skeleton } from "@/components/ui/skeleton"
+import { MaharashtraLocationFields } from "@/components/location/maharashtra-location-fields"
 import {
+  Bot,
   Camera,
   Cloud,
   CloudSun,
@@ -30,9 +37,20 @@ import {
   MessageSquareText,
   CloudRainWind,
   ShieldAlert,
+  Pencil,
+  Sparkles,
+  Loader2,
 } from "lucide-react"
 import { useLanguage } from "@/lib/language-context"
 import { apiClient } from "@/lib/api-client"
+
+const EDITABLE_CROPS = [
+  "Orange", "Mosambi", "Pomegranate", "Banana", "Mango", "Grape", "Guava", "Papaya",
+  "Custard Apple", "Chikoo", "Watermelon", "Muskmelon", "Lemon", "Strawberry", "Coconut",
+  "Cotton", "Soybean", "Onion", "Tomato", "Sugarcane", "Wheat", "Rice", "Jowar", "Bajra",
+  "Chickpea", "Pigeonpeas", "Mungbean", "Blackgram", "Groundnut", "Maize", "Potato",
+  "Turmeric", "Chilli", "Ginger",
+]
 
 function formatSourceShort(src?: string): string {
   if (!src) return ""
@@ -81,6 +99,17 @@ export function FarmerDashboardContent() {
   const [liveMandi, setLiveMandi] = useState<any>(null)
   const [officialAdvisories, setOfficialAdvisories] = useState<any[]>([])
   const [isLoading, setIsLoading] = useState(true)
+  const [refreshTick, setRefreshTick] = useState(0)
+
+  // Quick Edit Farm Profile dialog state
+  const [editOpen, setEditOpen] = useState(false)
+  const [editName, setEditName] = useState("")
+  const [editDistrict, setEditDistrict] = useState("Nashik")
+  const [editTaluka, setEditTaluka] = useState("")
+  const [editVillage, setEditVillage] = useState("")
+  const [editCrop, setEditCrop] = useState("")
+  const [isSavingProfile, setIsSavingProfile] = useState(false)
+  const [profileErr, setProfileErr] = useState<string | null>(null)
 
   useEffect(() => {
     let isMounted = true
@@ -102,7 +131,7 @@ export function FarmerDashboardContent() {
 
       try {
         const [stats, pub] = await Promise.all([
-          apiClient.get<any>(`/dashboard/farmer-stats?lang=${lang}`).catch(() => null),
+          apiClient.getFarmerDashboardStats(lang).catch(() => null),
           apiClient.getPublicStats().catch(() => null),
         ])
         if (isMounted && stats) {
@@ -183,7 +212,72 @@ export function FarmerDashboardContent() {
     return () => {
       isMounted = false
     }
-  }, [lang])
+  }, [lang, refreshTick])
+
+  const openEditProfile = () => {
+    let savedDistrict = currentUser?.district || "Nashik"
+    let savedTaluka = currentUser?.taluka || ""
+    let savedVillage = ""
+    if (typeof window !== "undefined") {
+      const savedPlace = localStorage.getItem("krishimitra_weather_place")
+      if (savedPlace) {
+        try {
+          const sp = JSON.parse(savedPlace)
+          if (sp?.district) savedDistrict = sp.district
+          if (typeof sp?.taluka === "string") savedTaluka = sp.taluka
+          if (typeof sp?.village === "string") savedVillage = sp.village
+        } catch {}
+      }
+    }
+    setEditName(currentUser?.name || "")
+    setEditDistrict(savedDistrict)
+    setEditTaluka(savedTaluka)
+    setEditVillage(savedVillage)
+    setEditCrop(primaryCrops[0] || currentUser?.primary_crop || "")
+    setProfileErr(null)
+    setEditOpen(true)
+  }
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setIsSavingProfile(true)
+    setProfileErr(null)
+    try {
+      const updated = await apiClient.updateProfile({
+        name: editName.trim() || undefined,
+        district: editDistrict || undefined,
+        taluka: editTaluka || "",
+        preferred_language: lang,
+        crops: editCrop ? [editCrop] : undefined,
+      })
+      if (typeof window !== "undefined") {
+        const mergedUser = {
+          ...(currentUser || {}),
+          name: updated.name,
+          district: updated.district,
+          taluka: updated.taluka,
+          preferred_language: updated.preferred_language,
+          primary_crop: editCrop || (currentUser?.primary_crop ?? ""),
+        }
+        localStorage.setItem("krishimitra_user", JSON.stringify(mergedUser))
+        localStorage.setItem(
+          "krishimitra_weather_place",
+          JSON.stringify({
+            district: updated.district || editDistrict,
+            taluka: updated.taluka || editTaluka || "",
+            village: editVillage || "",
+          })
+        )
+        setCurrentUser(mergedUser)
+      }
+      setEditOpen(false)
+      setRefreshTick((n) => n + 1)
+    } catch (err: any) {
+      setProfileErr(err?.message || "Failed to save profile")
+    } finally {
+      setIsSavingProfile(false)
+    }
+  }
 
   const cleanName = currentUser?.name?.replace(/\s*\([^)]*\)/g, "") || t("roles.farmer")
   const districtName = liveWeather?.canonical_district || currentUser?.district || "Nashik"
@@ -259,10 +353,15 @@ export function FarmerDashboardContent() {
   const totalTickets = dashboardStats?.total_tickets ?? 0
   const resolvedTickets = dashboardStats?.resolved_tickets ?? 0
   const healthRate = totalScans > 0 ? `${dashboardStats?.health_rate_pct}%` : "—"
-  const recentActivities = dashboardStats?.recent_activities ?? []
+  const recentActivities = (dashboardStats?.recent_activities ?? []).slice(0, 3)
+  const totalQueries = dashboardStats?.total_queries ?? recentActivities.length
   const todayRainProb = liveWeather?.forecast_7day?.[0]?.rain_prob
   const fungalRiskLevel = liveWeather?.agro_alerts?.disease_risk_level
   const weatherSourceTag = formatSourceShort(liveWeather?.data_source)
+  const latestSoilEntry = (dashboardStats?.recent_activities ?? []).find((a: any) => a?.type === "soil")
+  const topCropRate = sortedMandiCommodities[0]
+  const alertsCount =
+    officialAdvisories.length + (resolvedTickets > 0 ? 1 : 0) + (fungalRiskLevel === "high" ? 1 : 0)
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-8 max-w-7xl mx-auto">
@@ -270,22 +369,88 @@ export function FarmerDashboardContent() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 p-6 rounded-3xl bg-gradient-to-r from-primary/10 via-emerald-500/5 to-transparent border border-primary/20 backdrop-blur-md">
         <div>
           <div className="flex flex-wrap items-center gap-2 mb-1.5">
-            <Badge variant="pill" className="text-xs">
+            <Badge
+              variant="pill"
+              onClick={openEditProfile}
+              className="text-xs cursor-pointer hover:bg-primary/20 transition-colors gap-1"
+              title={t("dashboard.editProfile")}
+            >
               🌱 {welcomeLocation}, Maharashtra
+              <Pencil className="w-2.5 h-2.5 ml-0.5 opacity-75" />
             </Badge>
             {primaryCrops.length > 0 && (
-              <Badge variant="outline" className="text-xs bg-background/60">
+              <Badge
+                variant="outline"
+                onClick={openEditProfile}
+                className="text-xs bg-background/60 cursor-pointer hover:border-primary/50 gap-1"
+                title={t("dashboard.editProfile")}
+              >
                 🌾 {primaryCrops[0]}
               </Badge>
             )}
             {totalTickets > 0 && (
-              <Link href="/dashboard/expert-consult">
+              <Link href="/dashboard/queries?type=consultation">
                 <Badge variant="secondary" className="text-xs cursor-pointer hover:bg-secondary/80 gap-1">
                   <MessageSquareText className="w-3 h-3" />
                   {resolvedTickets}/{totalTickets} {t("dashboard.expertResponses")}
                 </Badge>
               </Link>
             )}
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-6 px-2 rounded-full text-xs gap-1 bg-background/70 relative"
+                >
+                  <Bell className="w-3.5 h-3.5 text-primary" />
+                  {alertsCount > 0 && (
+                    <span className="inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-amber-500 text-white text-[10px] font-bold">
+                      {alertsCount}
+                    </span>
+                  )}
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="start" className="w-80 p-3 space-y-2.5">
+                <div className="flex items-center justify-between border-b border-border/50 pb-2">
+                  <span className="text-xs font-bold uppercase tracking-wide flex items-center gap-1.5 text-foreground">
+                    <Bell className="w-3.5 h-3.5 text-primary" />
+                    {t("dashboard.notificationsTitle")}
+                  </span>
+                  <Badge variant="secondary" className="text-[10px]">{alertsCount}</Badge>
+                </div>
+                {alertsCount === 0 ? (
+                  <p className="text-xs text-muted-foreground py-2">{t("dashboard.noNotifications")}</p>
+                ) : (
+                  <div className="space-y-2 max-h-64 overflow-y-auto">
+                    {resolvedTickets > 0 && (
+                      <Link
+                        href="/dashboard/queries?type=consultation"
+                        className="block p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 hover:bg-emerald-500/15 transition-colors text-xs"
+                      >
+                        <p className="font-semibold text-emerald-800 dark:text-emerald-300">
+                          ✓ {resolvedTickets} {t("dashboard.expertResponses")}
+                        </p>
+                      </Link>
+                    )}
+                    {fungalRiskLevel === "high" && liveWeather?.agro_alerts?.fungal_risk_summary && (
+                      <Link
+                        href="/dashboard/weather"
+                        className="block p-2.5 rounded-xl bg-destructive/10 border border-destructive/25 text-xs"
+                      >
+                        <p className="font-semibold text-destructive">{liveWeather.agro_alerts.fungal_risk_summary}</p>
+                      </Link>
+                    )}
+                    {officialAdvisories.slice(0, 3).map((adv: any) => (
+                      <div key={adv.id} className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs space-y-0.5">
+                        <p className="font-semibold text-foreground">{adv.title}</p>
+                        {adv.content && <p className="text-muted-foreground line-clamp-2">{adv.content}</p>}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </PopoverContent>
+            </Popover>
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold text-foreground">
             {t("dashboard.welcome")}, {cleanName}!
@@ -294,13 +459,142 @@ export function FarmerDashboardContent() {
             {t("dashboard.overview")}
           </p>
         </div>
-        <Link href="/dashboard/disease-detection?camera=1">
-          <Button size="lg" className="min-h-[48px] rounded-2xl gap-2 font-semibold shadow-lg shadow-primary/25">
-            <Camera className="w-5 h-5" />
-            {t("dashboard.scanCropCTA")}
-          </Button>
-        </Link>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Link href="/dashboard/chatbot">
+            <Button size="lg" variant="outline" className="min-h-[48px] rounded-2xl gap-2 font-semibold bg-background/80 hover:bg-primary/5">
+              <Bot className="w-5 h-5 text-primary" />
+              {t("dashboard.askQuestionCTA")}
+            </Button>
+          </Link>
+          <Link href="/dashboard/disease-detection?camera=1">
+            <Button size="lg" className="min-h-[48px] rounded-2xl gap-2 font-semibold shadow-lg shadow-primary/25">
+              <Camera className="w-5 h-5" />
+              {t("dashboard.scanCropCTA")}
+            </Button>
+          </Link>
+        </div>
       </div>
+
+      {/* Quick Edit Farm Profile Dialog */}
+      <Dialog open={editOpen} onOpenChange={setEditOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{t("dashboard.editProfile")}</DialogTitle>
+            <DialogDescription>{welcomeLocation}, Maharashtra</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleSaveProfile} className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-farmer-name">{t("auth.nameLabel")}</Label>
+              <Input
+                id="edit-farmer-name"
+                value={editName}
+                onChange={(e) => setEditName(e.target.value)}
+                required
+              />
+            </div>
+
+            <MaharashtraLocationFields
+              language={lang}
+              district={editDistrict}
+              taluka={editTaluka}
+              village={editVillage}
+              onDistrictChange={setEditDistrict}
+              onTalukaChange={setEditTaluka}
+              onVillageChange={setEditVillage}
+              districtLabel={t("auth.districtLabel")}
+              talukaLabel={t("auth.talukaLabel")}
+            />
+
+            <div className="space-y-1.5">
+              <Label>{t("auth.primaryCropLabel")}</Label>
+              <Select value={editCrop} onValueChange={setEditCrop}>
+                <SelectTrigger>
+                  <SelectValue placeholder={t("common.select")} />
+                </SelectTrigger>
+                <SelectContent className="max-h-60">
+                  {EDITABLE_CROPS.map((cropItem) => (
+                    <SelectItem key={cropItem} value={cropItem}>
+                      {t(`crops.${cropItem}`, cropItem)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            {profileErr && <p className="text-xs text-destructive font-medium">{profileErr}</p>}
+
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setEditOpen(false)}>
+                {t("common.cancel")}
+              </Button>
+              <Button type="submit" disabled={isSavingProfile} className="gap-1.5">
+                {isSavingProfile && <Loader2 className="w-4 h-4 animate-spin" />}
+                {isSavingProfile ? t("dashboard.savingProfile") : t("dashboard.saveProfile")}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Today's Farm Action Briefing (composed strictly from live Weather + Mandi + Saved Soil/Query data) */}
+      {(liveWeather?.spray_advisory || topCropRate || latestSoilEntry) && (
+        <div className="p-4 rounded-2xl bg-card/80 border border-primary/20 shadow-sm space-y-2.5">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span className="text-xs font-bold uppercase tracking-wider text-primary flex items-center gap-1.5">
+              <Sparkles className="w-4 h-4" />
+              {t("dashboard.todayBriefingTitle")}
+            </span>
+            <button
+              type="button"
+              onClick={openEditProfile}
+              className="text-xs font-medium text-muted-foreground hover:text-primary flex items-center gap-1"
+            >
+              <Pencil className="w-3 h-3" />
+              {t("dashboard.editProfile")}
+            </button>
+          </div>
+          <div className="grid md:grid-cols-3 gap-2.5">
+            {liveWeather?.spray_advisory && (
+              <Link
+                href="/dashboard/weather"
+                className="p-3 rounded-xl bg-blue-500/5 border border-blue-500/20 hover:border-blue-500/40 transition-colors text-xs space-y-1"
+              >
+                <span className="font-semibold text-blue-700 dark:text-blue-300 flex items-center gap-1">
+                  <Cloud className="w-3.5 h-3.5" />
+                  {t("dashboard.weatherTitle")}
+                </span>
+                <p className="text-foreground/90 line-clamp-2">{liveWeather.spray_advisory}</p>
+              </Link>
+            )}
+            {topCropRate && (
+              <Link
+                href="/dashboard/mandi"
+                className="p-3 rounded-xl bg-emerald-500/5 border border-emerald-500/20 hover:border-emerald-500/40 transition-colors text-xs space-y-1"
+              >
+                <span className="font-semibold text-emerald-700 dark:text-emerald-300 flex items-center gap-1">
+                  <TrendingUp className="w-3.5 h-3.5" />
+                  {topCropRate.crop} ({topCropRate.market})
+                </span>
+                <p className="text-foreground font-bold text-sm">
+                  ₹{topCropRate.modal_price}/q · <span className="font-normal text-xs text-muted-foreground">{topCropRate.arrival_date}</span>
+                </p>
+              </Link>
+            )}
+            {latestSoilEntry && (
+              <Link
+                href={latestSoilEntry.href || "/dashboard/queries"}
+                className="p-3 rounded-xl bg-amber-500/5 border border-amber-500/20 hover:border-amber-500/40 transition-colors text-xs space-y-1"
+              >
+                <span className="font-semibold text-amber-700 dark:text-amber-300 flex items-center gap-1">
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  {latestSoilEntry.title}
+                </span>
+                <p className="text-muted-foreground line-clamp-1">{latestSoilEntry.subtitle}</p>
+              </Link>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Official Agricultural Broadcast Advisories (from Postgres DB when active) */}
       {officialAdvisories.length > 0 && (
@@ -525,18 +819,30 @@ export function FarmerDashboardContent() {
 
         <Card className="border-border/60 bg-card/80 backdrop-blur-md lg:col-span-2">
           <CardHeader className="pb-3">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
               <CardTitle className="text-base flex items-center gap-2">
                 <History className="w-5 h-5 text-primary" />
                 {t("dashboard.recentQueriesTitle")}
+                {totalQueries > 0 && (
+                  <Badge variant="secondary" className="text-[11px] font-semibold">
+                    {totalQueries}
+                  </Badge>
+                )}
               </CardTitle>
+              <Link
+                href="/dashboard/queries"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+              >
+                {t("dashboard.viewAllQueries")}
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
             </div>
             <CardDescription>
               {lang === "mr"
-                ? "तुमच्या पीक तपासण्या व मृदा नोंदींची प्रत्यक्ष माहिती"
+                ? "तुमच्या अलीकडील ३ नोंदी — संपूर्ण माहिती पाहण्यासाठी क्लिक करा"
                 : lang === "hi"
-                ? "आपकी फसल जांच और मृदा रिकॉर्ड का वास्तविक विवरण"
-                : "Real recorded telemetry from your farm scans & soil records"}
+                ? "आपकी नवीनतम 3 प्रविष्टियाँ — पूरा विवरण देखने के लिए क्लिक करें"
+                : "Your latest 3 saved entries — click any item for complete details"}
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -552,18 +858,12 @@ export function FarmerDashboardContent() {
             ) : (
               <div className="space-y-3">
                 {recentActivities.map((act: any, idx: number) => {
-                  const targetHref =
-                    act.href ||
-                    (act.type === "soil"
-                      ? "/dashboard/soil-health"
-                      : act.type === "consultation"
-                      ? "/dashboard/expert-consult"
-                      : "/dashboard/disease-detection")
+                  const targetHref = act.href || `/dashboard/queries?id=${encodeURIComponent(act.id || "")}`
                   const dateLabel = formatActivityTime(act.timestamp, lang)
                   const badgeLabel = act.status_label || act.status
                   return (
                     <Link
-                      key={idx}
+                      key={act.id || idx}
                       href={targetHref}
                       className="flex items-start gap-4 p-3.5 rounded-2xl border border-border/50 bg-background/50 hover:bg-muted/40 hover:border-primary/40 transition-colors group"
                     >
@@ -572,6 +872,10 @@ export function FarmerDashboardContent() {
                           <FileSpreadsheet className="w-5 h-5" />
                         ) : act.type === "consultation" ? (
                           <MessageSquareText className="w-5 h-5" />
+                        ) : act.type === "chat" ? (
+                          <Bot className="w-5 h-5" />
+                        ) : act.type === "crop" ? (
+                          <Sprout className="w-5 h-5" />
                         ) : (
                           <Camera className="w-5 h-5" />
                         )}

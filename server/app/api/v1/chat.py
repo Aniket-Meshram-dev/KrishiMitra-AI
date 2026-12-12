@@ -1,3 +1,4 @@
+import json
 from fastapi import APIRouter, Depends, Header
 from sqlalchemy.orm import Session
 from typing import Optional
@@ -37,22 +38,37 @@ def query_agricultural_assistant(
         crop_context=req.crop_context
     )
 
-    # Persist chat history if logged in
+    # Persist chat history with crop_context & citations when logged in
     if current_user:
         try:
             session = db.query(ChatSession).filter(ChatSession.user_id == current_user.id).order_by(ChatSession.started_at.desc()).first()
             if not session:
-                session = ChatSession(user_id=current_user.id, title=req.message[:50])
+                session = ChatSession(user_id=current_user.id, title=req.message[:80])
                 db.add(session)
                 db.commit()
                 db.refresh(session)
 
-            user_msg = ChatMessage(session_id=session.id, role="user", content=req.message, language=req.language or "mr")
-            bot_msg = ChatMessage(session_id=session.id, role="assistant", content=result["reply"], language=req.language or "mr")
+            user_meta = json.dumps({"crop_context": req.crop_context}, ensure_ascii=False) if req.crop_context else None
+            bot_sources = json.dumps(result.get("sources") or [], ensure_ascii=False)
+
+            user_msg = ChatMessage(
+                session_id=session.id,
+                role="user",
+                content=req.message,
+                language=resolved_lang,
+                sources_json=user_meta,
+            )
+            bot_msg = ChatMessage(
+                session_id=session.id,
+                role="assistant",
+                content=result["reply"],
+                language=resolved_lang,
+                sources_json=bot_sources,
+            )
             db.add(user_msg)
             db.add(bot_msg)
             db.commit()
         except Exception:
-            pass
+            db.rollback()
 
     return result

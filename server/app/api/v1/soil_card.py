@@ -1,6 +1,7 @@
+import json
 from fastapi import APIRouter, UploadFile, File, Form, Depends, HTTPException, Header, Query
 from sqlalchemy.orm import Session
-from typing import Optional
+from typing import Any, Dict, Optional
 from server.app.core.database import get_db
 from server.app.core.storage import upload_image_to_cloud
 from server.app.api.v1.auth import get_current_user
@@ -10,6 +11,75 @@ from server.app.schemas.soil_card import SoilCardParseResponse, SoilCardCalculat
 from server.ml_engine.ocr_engine.parser import soil_card_parser
 
 router = APIRouter(prefix="/soil-card", tags=["Soil Health Card OCR"])
+
+
+def _serialize_soil_notes(result: Dict[str, Any], district: str, source_mode: str, lang: str) -> str:
+    payload = {
+        "district": district,
+        "source_mode": source_mode,
+        "lang": lang,
+        "health_grade": result.get("health_grade"),
+        "agro_zone": result.get("agro_zone"),
+        "dominant_soil": result.get("dominant_soil"),
+        "recommended_amendments": result.get("recommended_amendments") or [],
+        "suggested_crops": result.get("suggested_crops") or [],
+        "soil_rating": result.get("soil_rating") or {},
+        "micronutrient_status": result.get("micronutrient_status") or {},
+        "score_breakdown": result.get("score_breakdown") or [],
+    }
+    return json.dumps(payload, ensure_ascii=False)
+
+
+def extract_soil_detail(record: SoilHealthRecord, lang: str = "en", fallback_district: str = "Nashik") -> Dict[str, Any]:
+    """Returns complete structured soil analysis in requested language from saved DB record."""
+    saved: Dict[str, Any] = {}
+    if record.recommendation_notes:
+        try:
+            parsed = json.loads(record.recommendation_notes)
+            if isinstance(parsed, dict):
+                saved = parsed
+        except Exception:
+            pass
+
+    district = saved.get("district") or fallback_district or "Nashik"
+    values = {
+        "nitrogen_kg_ha": record.nitrogen_kg_ha,
+        "phosphorus_kg_ha": record.phosphorus_kg_ha,
+        "potassium_kg_ha": record.potassium_kg_ha,
+        "ph": record.ph_level,
+        "ec": record.electrical_conductivity,
+        "organic_carbon_percent": record.organic_carbon_pct,
+        "sulphur_ppm": record.sulphur_ppm,
+        "zinc_ppm": record.zinc_ppm,
+        "iron_ppm": record.iron_ppm,
+        "boron_ppm": record.boron_ppm,
+    }
+    recomputed = soil_card_parser.calculate_analysis(
+        values,
+        card_number=record.card_identifier or "Soil Health Record",
+        lang=lang,
+        district=district,
+    )
+    return {
+        "id": record.id,
+        "card_identifier": record.card_identifier,
+        "district": district,
+        "source_mode": saved.get("source_mode") or ("ocr" if record.image_url else "manual"),
+        "soil_health_score": record.soil_health_score if record.soil_health_score is not None else recomputed.get("soil_health_score"),
+        "health_grade": recomputed.get("health_grade") or saved.get("health_grade"),
+        "agro_zone": recomputed.get("agro_zone") or saved.get("agro_zone"),
+        "dominant_soil": recomputed.get("dominant_soil") or saved.get("dominant_soil"),
+        "extracted_values": values,
+        "soil_rating": recomputed.get("soil_rating") or saved.get("soil_rating") or {},
+        "micronutrient_status": recomputed.get("micronutrient_status") or saved.get("micronutrient_status") or {},
+        "recommended_amendments": recomputed.get("recommended_amendments") or saved.get("recommended_amendments") or (
+            [s.strip() for s in record.recommendation_notes.split(";") if s.strip()] if record.recommendation_notes and not saved else []
+        ),
+        "suggested_crops": recomputed.get("suggested_crops") or saved.get("suggested_crops") or [],
+        "score_breakdown": recomputed.get("score_breakdown") or saved.get("score_breakdown") or [],
+        "image_url": record.image_url,
+        "recorded_at": record.recorded_at.isoformat() if record.recorded_at else None,
+    }
 
 
 def _resolve_lang(accept_language: Optional[str] = None, lang: Optional[str] = None) -> str:
@@ -72,7 +142,7 @@ async def parse_soil_health_card(
             boron_ppm=vals.get("boron_ppm"),
             soil_health_score=result.get("soil_health_score"),
             image_url=cloud_url,
-            recommendation_notes="; ".join(result.get("recommended_amendments", [])),
+            recommendation_notes=_serialize_soil_notes(result, district or "Nashik", "ocr", resolved_lang),
         )
         db.add(record)
         db.commit()
@@ -117,7 +187,7 @@ def calculate_manual_soil_card(
         iron_ppm=vals.get("iron_ppm"),
         boron_ppm=vals.get("boron_ppm"),
         soil_health_score=result.get("soil_health_score"),
-        recommendation_notes="; ".join(result.get("recommended_amendments", [])),
+        recommendation_notes=_serialize_soil_notes(result, payload.district or "Nashik", "manual", resolved_lang),
     )
     db.add(record)
     db.commit()
