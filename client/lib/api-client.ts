@@ -626,8 +626,9 @@ class ApiClient {
     return res.json();
   }
 
-  async getAdminOfficers() {
-    return this.get("/admin/officers");
+  async getAdminOfficers(lang?: string) {
+    const q = lang ? `?lang=${encodeURIComponent(lang)}` : "";
+    return this.get(`/admin/officers${q}`);
   }
 
   async createAdminOfficer(data: {
@@ -637,10 +638,36 @@ class ApiClient {
     password: string;
     district: string;
     taluka?: string;
+    village?: string;
     department_id?: string;
     preferred_language?: string;
   }) {
     return this.post("/admin/officers", data);
+  }
+
+  async updateAdminOfficer(
+    officerId: number,
+    data: {
+      name?: string;
+      email?: string;
+      phone?: string;
+      district?: string;
+      taluka?: string;
+      village?: string;
+      department_id?: string;
+      preferred_language?: string;
+    }
+  ) {
+    const res = await fetch(`${getApiBaseUrl()}/admin/officers/${officerId}`, {
+      method: "PATCH",
+      headers: this.getHeaders(),
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: "Failed to update officer profile" }));
+      throw new Error(err.detail || "Failed to update officer profile");
+    }
+    return res.json();
   }
 
   async updateOfficerStatus(officerId: number, isActive: boolean) {

@@ -1737,6 +1737,7 @@ def test_admin_officer_provisioning_and_email_login():
                 "password": "OfficerInit123!",
                 "district": "Amravati",
                 "taluka": "Morshi",
+                "village": "Hiwarkhed",
                 "department_id": f"KVK-AMR-{suffix}",
             },
         )
@@ -1745,8 +1746,39 @@ def test_admin_officer_provisioning_and_email_login():
         officer_id = officer_obj["id"]
         created_ids.append(officer_id)
         assert officer_obj["email"] == officer_email
+        assert officer_obj["village"] == "Hiwarkhed"
         assert officer_obj["role"] == "officer"
         assert officer_obj["must_change_password"] is True
+
+        # Admin edits officer district/taluka/village + fetches localized roster with workload metrics
+        r_patch_off = client.patch(
+            f"/api/v1/admin/officers/{officer_id}",
+            headers={"Authorization": f"Bearer {admin_tok}"},
+            json={"district": "Nagpur", "taluka": "Katol", "village": "Kondhali"},
+        )
+        assert r_patch_off.status_code == 200
+        assert r_patch_off.json()["officer"]["district"] == "Nagpur"
+        assert r_patch_off.json()["officer"]["taluka"] == "Katol"
+        assert r_patch_off.json()["officer"]["village"] == "Kondhali"
+
+        r_list_off = client.get("/api/v1/admin/officers?lang=mr", headers={"Authorization": f"Bearer {admin_tok}"})
+        assert r_list_off.status_code == 200
+        off_list_body = r_list_off.json()
+        assert "unassigned_tickets" in off_list_body
+        assert "districts_covered" in off_list_body
+        matched_off = next((row for row in off_list_body["officers"] if row["id"] == officer_id), None)
+        assert matched_off is not None
+        assert matched_off["district_label"] == "नागपूर"
+
+        # Farmer cannot edit officer
+        assert (
+            client.patch(
+                f"/api/v1/admin/officers/{officer_id}",
+                headers={"Authorization": f"Bearer {farmer_tok}"},
+                json={"district": "Pune"},
+            ).status_code
+            == 403
+        )
 
         # 3. Officer logs in via Official Email with expected_role='officer'
         r_login_mismatch = client.post(

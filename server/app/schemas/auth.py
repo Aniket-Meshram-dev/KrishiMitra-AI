@@ -79,8 +79,20 @@ class OfficerCreateRequest(BaseModel):
     password: str = Field(..., min_length=6, max_length=128)
     district: str = Field("Amravati", max_length=50)
     taluka: Optional[str] = Field("Amravati", max_length=50)
+    village: Optional[str] = Field(None, max_length=80)
     department_id: Optional[str] = Field(None, max_length=64)
     preferred_language: Optional[str] = Field("mr", pattern="^(mr|hi|en)$")
+
+
+class OfficerUpdateRequest(BaseModel):
+    name: Optional[str] = Field(None, min_length=2, max_length=100)
+    email: Optional[str] = Field(None, min_length=5, max_length=120)
+    phone: Optional[str] = Field(None, min_length=10, max_length=20)
+    district: Optional[str] = Field(None, max_length=50)
+    taluka: Optional[str] = Field(None, max_length=50)
+    village: Optional[str] = Field(None, max_length=80)
+    department_id: Optional[str] = Field(None, max_length=64)
+    preferred_language: Optional[str] = Field(None, pattern="^(mr|hi|en)$")
 
 
 class OfficerStatusUpdateRequest(BaseModel):

@@ -19,6 +19,7 @@ from server.app.api.v1.auth import (
 )
 from server.app.schemas.auth import (
     OfficerCreateRequest,
+    OfficerUpdateRequest,
     OfficerStatusUpdateRequest,
     OfficerResetPasswordRequest,
 )
@@ -893,16 +894,34 @@ def _require_admin(current_user: User = Depends(require_current_user)) -> User:
     return current_user
 
 
-def _serialize_officer_row(u: User, db: Session) -> Dict[str, Any]:
-    assigned_count = db.query(ConsultationTicket).filter(ConsultationTicket.assigned_officer_id == u.id).count()
-    resolved_count = (
-        db.query(ConsultationTicket)
-        .filter(
-            ConsultationTicket.assigned_officer_id == u.id,
-            ConsultationTicket.status.in_(["resolved", "answered"]),
+def _serialize_officer_row(
+    u: User,
+    db: Session,
+    resolved_lang: str = "en",
+    stats_map: Optional[Dict[int, Dict[str, int]]] = None,
+) -> Dict[str, Any]:
+    if stats_map is not None:
+        st = stats_map.get(u.id, {})
+        assigned_count = st.get("assigned", 0)
+        resolved_count = st.get("resolved", 0)
+        pending_count = max(0, assigned_count - resolved_count)
+    else:
+        assigned_count = db.query(ConsultationTicket).filter(ConsultationTicket.assigned_officer_id == u.id).count()
+        resolved_count = (
+            db.query(ConsultationTicket)
+            .filter(
+                ConsultationTicket.assigned_officer_id == u.id,
+                ConsultationTicket.status.in_(["resolved", "answered", "closed"]),
+            )
+            .count()
         )
-        .count()
-    )
+        pending_count = max(0, assigned_count - resolved_count)
+
+    raw_dist = (u.district or "").strip()
+    _, d_meta = get_district_meta(raw_dist) if raw_dist else (None, {})
+    district_label = d_meta.get(resolved_lang) or d_meta.get("name") or raw_dist or "Maharashtra"
+    resolution_rate = round((resolved_count / assigned_count) * 100) if assigned_count > 0 else 0
+
     return {
         "id": u.id,
         "name": u.name,
@@ -910,35 +929,75 @@ def _serialize_officer_row(u: User, db: Session) -> Dict[str, Any]:
         "phone": u.phone,
         "role": u.role,
         "department_id": getattr(u, "department_id", None) or "",
-        "district": u.district or "Maharashtra",
-        "taluka": u.taluka or "-",
+        "district": raw_dist or "Maharashtra",
+        "district_label": district_label,
+        "taluka": (u.taluka or "").strip() if (u.taluka or "").strip() != "-" else "",
+        "village": (getattr(u, "village", None) or "").strip(),
         "preferred_language": u.preferred_language or "mr",
         "is_active": getattr(u, "is_active", True) is not False,
         "must_change_password": bool(getattr(u, "must_change_password", False)),
         "tickets_assigned": assigned_count,
         "tickets_resolved": resolved_count,
+        "tickets_pending": pending_count,
+        "resolution_rate": resolution_rate,
         "created_at": u.created_at.isoformat() if u.created_at else None,
     }
 
 
 @router.get("/admin/officers")
 def list_admin_officers(
+    lang: Optional[str] = Query(None),
+    accept_language: Optional[str] = Header(None, alias="Accept-Language"),
     admin_user: User = Depends(_require_admin),
     db: Session = Depends(get_db),
 ):
-    """Returns all provisioned Extension Officers and Administrators for Admin management."""
+    """Returns all provisioned Extension Officers and Administrators with real workload metrics."""
+    resolved_lang = _resolve_lang(lang, accept_language)
     staff = (
         db.query(User)
         .filter(User.role.in_(["officer", "admin"]))
         .order_by(User.role.asc(), User.created_at.desc())
         .all()
     )
-    rows = [_serialize_officer_row(u, db) for u in staff]
+
+    # Batch ticket workload metrics per assigned officer (zero N+1 queries)
+    stats_map: Dict[int, Dict[str, int]] = {}
+    for off_id, tk_status in (
+        db.query(ConsultationTicket.assigned_officer_id, ConsultationTicket.status)
+        .filter(ConsultationTicket.assigned_officer_id.isnot(None))
+        .all()
+    ):
+        bucket = stats_map.setdefault(int(off_id), {"assigned": 0, "resolved": 0})
+        bucket["assigned"] += 1
+        if (tk_status or "").lower() in ("resolved", "answered", "closed"):
+            bucket["resolved"] += 1
+
+    unassigned_tickets = (
+        db.query(ConsultationTicket)
+        .filter(
+            ConsultationTicket.assigned_officer_id.is_(None),
+            ~ConsultationTicket.status.in_(["resolved", "answered", "closed"]),
+        )
+        .count()
+    )
+
+    rows = [_serialize_officer_row(u, db, resolved_lang, stats_map) for u in staff]
+    officer_rows = [r for r in rows if r["role"] == "officer"]
+    covered_districts = {
+        r["district"]
+        for r in officer_rows
+        if r["is_active"] and r.get("district")
+    }
     return {
         "officers": rows,
         "total": len(rows),
-        "active_officers": sum(1 for r in rows if r["role"] == "officer" and r["is_active"]),
-        "total_officers": sum(1 for r in rows if r["role"] == "officer"),
+        "active_officers": sum(1 for r in officer_rows if r["is_active"]),
+        "suspended_officers": sum(1 for r in officer_rows if not r["is_active"]),
+        "total_officers": len(officer_rows),
+        "total_assigned_tickets": sum(r["tickets_assigned"] for r in rows),
+        "total_resolved_tickets": sum(r["tickets_resolved"] for r in rows),
+        "unassigned_tickets": unassigned_tickets,
+        "districts_covered": len(covered_districts),
     }
 
 
@@ -972,6 +1031,7 @@ def create_extension_officer(
         department_id=dept_id,
         district=(payload.district or "Amravati").strip(),
         taluka=(payload.taluka or payload.district or "Amravati").strip(),
+        village=(payload.village or "").strip() or None,
         preferred_language=payload.preferred_language or "mr",
         is_active=True,
         must_change_password=True,
@@ -980,6 +1040,57 @@ def create_extension_officer(
     db.commit()
     db.refresh(officer)
     return {"officer": _serialize_officer_row(officer, db)}
+
+
+@router.patch("/admin/officers/{officer_id}")
+def update_extension_officer(
+    officer_id: int,
+    payload: OfficerUpdateRequest,
+    admin_user: User = Depends(_require_admin),
+    db: Session = Depends(get_db),
+):
+    """Admin updates an Extension Officer's profile, contact, or assigned district/taluka/village."""
+    target = db.query(User).filter(User.id == officer_id).first()
+    if not target:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Officer account not found.")
+    if target.role != "officer":
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Only Extension Officer profiles can be edited here.")
+
+    if payload.name is not None and payload.name.strip():
+        target.name = payload.name.strip()
+
+    if payload.email is not None:
+        clean_email = payload.email.strip().lower()
+        if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", clean_email):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid official email address.")
+        existing_e = db.query(User).filter(func.lower(User.email) == clean_email, User.id != target.id).first()
+        if existing_e:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Official email address is already registered.")
+        target.email = clean_email
+
+    if payload.phone is not None:
+        clean_phone = re.sub(r"^\+91", "", payload.phone.replace(" ", "").strip())
+        if not re.match(r"^\d{10}$", clean_phone):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Please enter a valid 10-digit mobile number.")
+        existing_p = db.query(User).filter(User.phone == clean_phone, User.id != target.id).first()
+        if existing_p:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Mobile number is already registered.")
+        target.phone = clean_phone
+
+    if payload.district is not None and payload.district.strip():
+        target.district = payload.district.strip()
+    if payload.taluka is not None:
+        target.taluka = payload.taluka.strip() or target.district
+    if payload.village is not None:
+        target.village = payload.village.strip() or None
+    if payload.department_id is not None:
+        target.department_id = payload.department_id.strip() or target.department_id
+    if payload.preferred_language in ("mr", "hi", "en"):
+        target.preferred_language = payload.preferred_language
+
+    db.commit()
+    db.refresh(target)
+    return {"officer": _serialize_officer_row(target, db)}
 
 
 @router.patch("/admin/officers/{officer_id}/status")
