@@ -102,8 +102,8 @@ export default function FarmerProfilePage() {
   const [village, setVillage] = useState("")
   const [customVillage, setCustomVillage] = useState("")
   const [districtsList, setDistrictsList] = useState<DistrictItem[]>([])
-  const [talukasList, setTalukasList] = useState<Array<{ name: string; mr?: string; hi?: string }>>([])
-  const [villagesList, setVillagesList] = useState<Array<{ name: string; mr?: string; hi?: string }>>([])
+  const [talukasList, setTalukasList] = useState<string[]>([])
+  const [villagesList, setVillagesList] = useState<string[]>([])
 
   // Farm Details
   const [farmName, setFarmName] = useState("")
@@ -184,14 +184,22 @@ export default function FarmerProfilePage() {
     let active = true
     apiClient.getTalukas(district).then((res) => {
       if (!active) return
-      const tList = Array.isArray(res?.talukas) ? res.talukas : []
-      setTalukasList(tList)
+      const rawT = Array.isArray(res?.talukas) ? res.talukas : []
+      const normalized = Array.from(
+        new Set(
+          rawT
+            .map((t: any) => (typeof t === "string" ? t : t?.name || ""))
+            .map((s: string) => s.trim())
+            .filter(Boolean)
+        )
+      ) as string[]
+      setTalukasList(normalized)
     }).catch(() => {})
 
     apiClient.getMandiPrices(district, lang).then((res) => {
       if (!active) return
       if (Array.isArray(res?.available_markets)) {
-        setDistrictMarkets(res.available_markets)
+        setDistrictMarkets(Array.from(new Set(res.available_markets.map((m: any) => String(m).trim()).filter(Boolean))))
       }
     }).catch(() => {})
     return () => {
@@ -208,8 +216,16 @@ export default function FarmerProfilePage() {
     let active = true
     apiClient.getVillages(district, taluka).then((res) => {
       if (!active) return
-      const vList = Array.isArray(res?.villages) ? res.villages : []
-      setVillagesList(vList)
+      const rawV = Array.isArray(res?.villages) ? res.villages : []
+      const normalized = Array.from(
+        new Set(
+          rawV
+            .map((v: any) => (typeof v === "string" ? v : v?.name || ""))
+            .map((s: string) => s.trim())
+            .filter(Boolean)
+        )
+      ) as string[]
+      setVillagesList(normalized)
     }).catch(() => {})
     return () => {
       active = false
@@ -617,12 +633,12 @@ export default function FarmerProfilePage() {
                             <SelectValue placeholder="Select Taluka" />
                           </SelectTrigger>
                           <SelectContent className="max-h-72">
-                            {taluka && !talukasList.some((t) => t.name === taluka) && (
-                              <SelectItem value={taluka}>{taluka}</SelectItem>
+                            {taluka && !talukasList.includes(taluka) && (
+                              <SelectItem key={`cur-t-${taluka}`} value={taluka}>{taluka}</SelectItem>
                             )}
                             {talukasList.map((tk) => (
-                              <SelectItem key={tk.name} value={tk.name}>
-                                {(tk as any)[lang] || tk.name}
+                              <SelectItem key={tk} value={tk}>
+                                {tk}
                               </SelectItem>
                             ))}
                           </SelectContent>
@@ -638,15 +654,15 @@ export default function FarmerProfilePage() {
                             <SelectValue placeholder="Select Village" />
                           </SelectTrigger>
                           <SelectContent className="max-h-72">
-                            {village && village !== "__other__" && !villagesList.some((v) => v.name === village) && (
-                              <SelectItem value={village}>{village}</SelectItem>
+                            {village && village !== "__other__" && !villagesList.includes(village) && (
+                              <SelectItem key={`cur-v-${village}`} value={village}>{village}</SelectItem>
                             )}
                             {villagesList.map((vg) => (
-                              <SelectItem key={vg.name} value={vg.name}>
-                                {(vg as any)[lang] || vg.name}
+                              <SelectItem key={vg} value={vg}>
+                                {vg}
                               </SelectItem>
                             ))}
-                            <SelectItem value="__other__">
+                            <SelectItem key="__other__" value="__other__">
                               {lang === "mr" ? "इतर गाव लिहा..." : lang === "hi" ? "अन्य गाँव लिखें..." : "Other village..."}
                             </SelectItem>
                           </SelectContent>
