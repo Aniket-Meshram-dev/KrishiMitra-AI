@@ -135,19 +135,121 @@ CITRUS_ORANGE_MAP = {
 POMEGRANATE_MAP = {
     "Bacterial_Blight": "Pomegranate___Bacterial_blight",
     "Bacterial blight": "Pomegranate___Bacterial_blight",
+    "Alternaria": "Pomegranate___Alternaria",
+    "Anthracnose": "Pomegranate___Anthracnose",
+    "Cercospora": "Pomegranate___Cercospora",
     "Healthy": "Pomegranate___healthy",
 }
 
 BANANA_MAP = {
     "Black Sigatoka": "Banana___Black_sigatoka",
-    "cordana": "Banana___Black_sigatoka",
     "sigatoka": "Banana___Black_sigatoka",
+    "cordana": "Banana___Cordana_leaf_spot",
+    "pestalotiopsis": "Banana___Pestalotiopsis_leaf_blight",
     "Healthy": "Banana___healthy",
+    "healthy": "Banana___healthy",
 }
 
 MANGO_MAP = {
     "Anthracnose": "Mango___Anthracnose",
+    "Bacterial Canker": "Mango___Bacterial_canker",
+    "Cutting Weevil": "Mango___Cutting_weevil",
+    "Die Back": "Mango___Die_back",
+    "Gall Midge": "Mango___Gall_midge",
     "Healthy": "Mango___healthy",
+    "Powdery Mildew": "Mango___Powdery_mildew",
+    "Sooty Mould": "Mango___Sooty_mould",
+}
+
+TURMERIC_MAP = {
+    "Dry Leaf": "Turmeric___Dry_leaf",
+    "Leaf Blotch": "Turmeric___Leaf_blotch",
+    "Rhizome Rot": "Turmeric___Rhizome_rot",
+    "Healthy Leaf": "Turmeric___healthy",
+}
+
+BAJRA_MAP = {
+    "Bajra___Downy_mildew": "Bajra___Downy_mildew",
+    "Bajra___Rust": "Bajra___Rust",
+    "Bajra___healthy": "Bajra___healthy",
+}
+
+GROUNDNUT_MAP = {
+    "early_leaf_spot": "Groundnut___Early_leaf_spot",
+    "late leaf spot": "Groundnut___Late_leaf_spot",
+    "nutrition deficiency": "Groundnut___Nutrition_deficiency",
+    "rust": "Groundnut___Rust",
+    "healthy leaf": "Groundnut___healthy",
+}
+
+GUAVA_MAP = {
+    "Anthracnose": "Guava___Anthracnose",
+    "fruit_fly": "Guava___Fruit_fly",
+    "healthy_guava": "Guava___healthy",
+}
+
+COCONUT_MAP = {
+    "CCI_Caterpillars": "Coconut___Caterpillars",
+    "CCI_Leaflets": "Coconut___CCI_leaflets",
+    "WCLWD_DryingofLeaflets": "Coconut___WCLWD_Drying_of_leaflets",
+    "WCLWD_Flaccidity": "Coconut___WCLWD_Flaccidity",
+    "WCLWD_Yellowing": "Coconut___WCLWD_Yellowing",
+    "Healthy_Leaves": "Coconut___healthy",
+}
+
+SOYBEAN_DL_MAP = {
+    "bacterial_blight": "Soybean___Bacterial_blight",
+    "brown_spot": "Soybean___Brown_spot",
+    "ferrugen": "Soybean___Rust",
+    "Mossaic Virus": "Soybean___Mosaic_virus",
+    "powdery_mildew": "Soybean___Powdery_mildew",
+    "septoria": "Soybean___Septoria_leaf_spot",
+    "Southern blight": "Soybean___Southern_blight",
+    "Sudden Death Syndrone": "Soybean___Sudden_death_syndrome",
+    "Yellow Mosaic": "Soybean___Yellow_mosaic",
+}
+
+WATERMELON_MAP = {
+    "watermelon___anthracnose": "Watermelon___Anthracnose",
+    "watermelon___downy_mildew": "Watermelon___Downy_mildew",
+    "watermelon___mosaic_virus": "Watermelon___Mosaic_virus",
+    "watermelon___healthy": "Watermelon___healthy",
+}
+
+PAPAYA_MAP = {
+    "Bacterial_Blight": "Papaya___Bacterial_blight",
+    "Carica_Insect_Hole": "Papaya___Carica_insect_hole",
+    "Yellow_Necrotic_Spots_Holes": "Papaya___Yellow_necrotic_spots",
+    "papaya_fruit_white_fungus": "Papaya___Fruit_white_fungus",
+    "healthy_leaf": "Papaya___healthy",
+}
+
+LEMON_MAP = {
+    "Lemon___Anthracnose": "Lemon___Anthracnose",
+    "Lemon___Bacterial_blight": "Lemon___Bacterial_blight",
+    "Lemon___Citrus_canker": "Lemon___Citrus_canker",
+    "Lemon___Curl_virus": "Lemon___Curl_virus",
+    "Lemon___Dry_leaf": "Lemon___Dry_leaf",
+    "Lemon___Nutrient_deficiency": "Lemon___Nutrient_deficiency",
+    "Lemon___Sooty_mould": "Lemon___Sooty_mould",
+    "Lemon___Spider_mites": "Lemon___Spider_mites",
+    "Lemon___healthy": "Lemon___healthy",
+}
+
+BLACKGRAM_MAP = {
+    "Cercospora leaf spot": "Blackgram___Cercospora_leaf_spot",
+    "Insect": "Blackgram___Insect_damage",
+    "Leaf Crinkle": "Blackgram___Leaf_crinkle",
+    "Yellow Mosaic": "Blackgram___Yellow_mosaic",
+    "Healthy": "Blackgram___healthy",
+}
+
+CHICKPEA_MAP = {
+    "1(HR)": "Chickpea___healthy",
+    "3(R)": "Chickpea___Fusarium_wilt_mild",
+    "5(MR)": "Chickpea___Fusarium_wilt_mild",
+    "7(S)": "Chickpea___Fusarium_wilt_severe",
+    "9(HS)": "Chickpea___Fusarium_wilt_severe",
 }
 
 
@@ -252,13 +354,46 @@ def gather_all_datasets():
         (os.path.join(DATASET_ROOT, "citrus"), CITRUS_ORANGE_MAP, 0),
         (os.path.join(DATASET_ROOT, "orange"), CITRUS_ORANGE_MAP, 0),
         (os.path.join(DATASET_ROOT, "pomegranate"), POMEGRANATE_MAP, 0),
-        (os.path.join(DATASET_ROOT, "banana"), BANANA_MAP, 0),
-        (os.path.join(DATASET_ROOT, "mango"), MANGO_MAP, 0),
+        (os.path.join(DATASET_ROOT, "pomegranate_dl", "Pomegranate Diseases Dataset"), POMEGRANATE_MAP, 350),
+        (os.path.join(DATASET_ROOT, "banana", "BananaLSD", "OriginalSet"), BANANA_MAP, 0),
+        (os.path.join(DATASET_ROOT, "mango"), MANGO_MAP, 350),
+        (os.path.join(DATASET_ROOT, "turmeric", "Turmeric Plant Disease"), TURMERIC_MAP, 0),
+        (os.path.join(DATASET_ROOT, "bajra_clean"), BAJRA_MAP, 350),
+        (
+            os.path.join(
+                DATASET_ROOT,
+                "groundnut_clean",
+                "Dataset of groundnut plant leaf images for classification and detection",
+                "Raw_Data",
+            ),
+            GROUNDNUT_MAP,
+            350,
+        ),
+        (os.path.join(DATASET_ROOT, "guava", "GuavaDiseaseDataset", "GuavaDiseaseDataset", "train"), GUAVA_MAP, 350),
+        (os.path.join(DATASET_ROOT, "guava", "GuavaDiseaseDataset", "GuavaDiseaseDataset", "val"), GUAVA_MAP, 350),
+        (os.path.join(DATASET_ROOT, "coconut"), COCONUT_MAP, 350),
+        (os.path.join(DATASET_ROOT, "soybean_dl"), SOYBEAN_DL_MAP, 350),
+        (os.path.join(DATASET_ROOT, "watermelon"), WATERMELON_MAP, 350),
+        (os.path.join(DATASET_ROOT, "papaya", "Dataset", "papaya main dataset"), PAPAYA_MAP, 350),
+        (os.path.join(DATASET_ROOT, "papaya_fruit", "dataset"), PAPAYA_MAP, 350),
+        (os.path.join(DATASET_ROOT, "lemon_clean"), LEMON_MAP, 350),
+        (os.path.join(DATASET_ROOT, "blackgram", "Black Gram Leaf"), BLACKGRAM_MAP, 350),
+        (os.path.join(DATASET_ROOT, "chickpea_dl", "FUSARIUM-22", "dataset_raw"), CHICKPEA_MAP, 220),
     ]
     for src_dir, mapping, cap in sources:
         collected = _collect_folder(src_dir, mapping, cap=cap, seen_hashes=seen_hashes, rng=rng)
         for k, v in collected.items():
             train_pool[k].extend(v)
+
+    guava_test = _collect_folder(
+        os.path.join(DATASET_ROOT, "guava", "GuavaDiseaseDataset", "GuavaDiseaseDataset", "test"),
+        GUAVA_MAP,
+        cap=0,
+        seen_hashes=seen_hashes,
+        rng=rng,
+    )
+    for k, v in guava_test.items():
+        test_only[k].extend(v)
 
     all_classes = sorted(set(list(train_pool.keys()) + list(test_only.keys())))
     cls_to_idx = {c: i for i, c in enumerate(all_classes)}
@@ -282,6 +417,9 @@ def gather_all_datasets():
             val_samples.extend([(p, idx) for p in va])
             test_samples.extend([(p, idx) for p in ext_test])
         else:
+            if len(pool) < 8:
+                print(f"[SKIP] Class {c} has only {len(pool)} samples; skipping.", flush=True)
+                continue
             # Split pool 75% train, 12.5% val, 12.5% test
             tr, tmp = train_test_split(pool, test_size=0.25, random_state=SEED)
             va, te = train_test_split(tmp, test_size=0.50, random_state=SEED)

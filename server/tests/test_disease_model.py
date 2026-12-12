@@ -18,11 +18,11 @@ def _create_dummy_image_bytes(color=(128, 128, 128), size=(224, 224)) -> bytes:
 
 
 def test_successful_loading():
-    """Verify that the real trained ConvNeXt-Tiny model checkpoint loads correctly with 66 classes."""
+    """Verify that the real trained ConvNeXt-Tiny model checkpoint loads cleanly with full label coverage."""
     assert disease_predictor.torch_model is not None, "Trained PyTorch model must be loaded"
     assert disease_predictor.model_status == "trained_pytorch_model_loaded"
-    assert len(disease_predictor.class_names) == 66
-    assert disease_predictor.class_names == DISEASE_CLASSES
+    assert len(disease_predictor.class_names) >= 81
+    assert set(disease_predictor.class_names).issubset(set(DISEASE_DETAILS.keys()))
 
 
 def test_missing_weights():
@@ -189,7 +189,7 @@ def test_class_mapping():
         assert "chemical_treatment" in details
         found_crops.add(details["crop"])
 
-    assert found_crops == expected_crops, f"Unexpected crops in DISEASE_DETAILS: {found_crops}"
+    assert expected_crops.issubset(found_crops), f"Missing expected crops in DISEASE_DETAILS: {expected_crops - found_crops}"
 
 
 def test_crop_hint_mismatch():

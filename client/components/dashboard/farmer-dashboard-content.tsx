@@ -27,9 +27,28 @@ import {
   Sprout,
   FileSpreadsheet,
   Bell,
+  MessageSquareText,
+  CloudRainWind,
+  ShieldAlert,
 } from "lucide-react"
 import { useLanguage } from "@/lib/language-context"
 import { apiClient } from "@/lib/api-client"
+
+function formatSourceShort(src?: string): string {
+  if (!src) return ""
+  if (src.includes("Open-Meteo")) return "Open-Meteo"
+  if (src.includes("MET Norway")) return "MET Norway"
+  if (src.includes("OpenWeatherMap")) return "OpenWeatherMap"
+  return src.replace(/^Live\s*\(|\)$/g, "").slice(0, 22)
+}
+
+function formatActivityTime(iso?: string, lang: string = "en"): string {
+  if (!iso) return ""
+  const dt = new Date(iso)
+  if (Number.isNaN(dt.getTime())) return ""
+  const locale = lang === "mr" ? "mr-IN" : lang === "hi" ? "hi-IN" : "en-IN"
+  return dt.toLocaleDateString(locale, { day: "2-digit", month: "short" })
+}
 
 function WeatherGlyph({ icon, className }: { icon?: string; className?: string }) {
   switch (icon) {
@@ -168,7 +187,24 @@ export function FarmerDashboardContent() {
 
   const cleanName = currentUser?.name?.replace(/\s*\([^)]*\)/g, "") || t("roles.farmer")
   const districtName = liveWeather?.canonical_district || currentUser?.district || "Nashik"
+  const welcomeLocation = liveWeather?.location_label || t(`districts.${districtName}`, districtName)
   const supportedCropsCount = publicStats?.supported_crops ?? 39
+  const diseaseClassesCount = publicStats?.disease_classes
+  const primaryCrops: string[] = Array.isArray(dashboardStats?.primary_crops)
+    ? dashboardStats.primary_crops
+    : currentUser?.primary_crop
+    ? [String(currentUser.primary_crop)]
+    : []
+  const primaryCropLower = primaryCrops.map((c) => c.toLowerCase().split("/")[0].trim()).filter(Boolean)
+
+  const sortedMandiCommodities = Array.isArray(liveMandi?.commodities)
+    ? [...liveMandi.commodities].sort((a: any, b: any) => {
+        const aMatch = primaryCropLower.some((p) => String(a?.crop || "").toLowerCase().includes(p))
+        const bMatch = primaryCropLower.some((p) => String(b?.crop || "").toLowerCase().includes(p))
+        if (aMatch === bMatch) return 0
+        return aMatch ? -1 : 1
+      })
+    : []
 
   const corePillars = [
     {
@@ -176,7 +212,7 @@ export function FarmerDashboardContent() {
       icon: Camera,
       href: "/dashboard/disease-detection?camera=1",
       color: "bg-red-500/10 text-red-500 border-red-500/20",
-      badge: "Vision AI",
+      badge: diseaseClassesCount ? `${diseaseClassesCount} Classes` : t("dashboard.pillarVisionBadge"),
       title: t("sidebar.diseaseDetection"),
       desc: t("sidebar.diseaseDetectionDesc"),
     },
@@ -203,35 +239,53 @@ export function FarmerDashboardContent() {
       icon: Cloud,
       href: "/dashboard/weather",
       color: "bg-blue-500/10 text-blue-500 border-blue-500/20",
-      badge: "7-Day Live",
-      title: lang === "mr" ? "हवामान अंदाज" : lang === "hi" ? "मौसम पूर्वानुमान" : "Weather Forecast",
-      desc: lang === "mr" ? "३६ जिल्हे व फवारणी सल्ला" : lang === "hi" ? "36 जिले व छिड़काव सलाह" : "36 districts & spray advisory",
+      badge: t("dashboard.pillarWeatherBadge"),
+      title: t("dashboard.pillarWeatherTitle"),
+      desc: t("dashboard.pillarWeatherDesc"),
     },
     {
       id: "mandi",
       icon: TrendingUp,
       href: "/dashboard/mandi",
       color: "bg-green-500/10 text-green-600 border-green-500/20",
-      badge: "APMC Live",
-      title: lang === "mr" ? "APMC बाजारभाव" : lang === "hi" ? "APMC मंडी भाव" : "Mandi Prices",
-      desc: lang === "mr" ? "थेट दर, चढ-उतार व चार्ट" : lang === "hi" ? "लाइव भाव, रुझान व चार्ट" : "Live rates, trends & spread",
+      badge: t("dashboard.pillarMandiBadge"),
+      title: t("dashboard.pillarMandiTitle"),
+      desc: t("dashboard.pillarMandiDesc"),
     },
   ]
 
   const totalScans = dashboardStats?.total_scans ?? 0
   const totalSoil = dashboardStats?.total_soil_records ?? 0
+  const totalTickets = dashboardStats?.total_tickets ?? 0
+  const resolvedTickets = dashboardStats?.resolved_tickets ?? 0
   const healthRate = totalScans > 0 ? `${dashboardStats?.health_rate_pct}%` : "—"
   const recentActivities = dashboardStats?.recent_activities ?? []
+  const todayRainProb = liveWeather?.forecast_7day?.[0]?.rain_prob
+  const fungalRiskLevel = liveWeather?.agro_alerts?.disease_risk_level
+  const weatherSourceTag = formatSourceShort(liveWeather?.data_source)
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-8 max-w-7xl mx-auto">
       {/* Welcome Banner */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 p-6 rounded-3xl bg-gradient-to-r from-primary/10 via-emerald-500/5 to-transparent border border-primary/20 backdrop-blur-md">
         <div>
-          <div className="flex items-center gap-2 mb-1.5">
+          <div className="flex flex-wrap items-center gap-2 mb-1.5">
             <Badge variant="pill" className="text-xs">
-              🌱 {t(`districts.${districtName}`, districtName)}, Maharashtra
+              🌱 {welcomeLocation}, Maharashtra
             </Badge>
+            {primaryCrops.length > 0 && (
+              <Badge variant="outline" className="text-xs bg-background/60">
+                🌾 {primaryCrops[0]}
+              </Badge>
+            )}
+            {totalTickets > 0 && (
+              <Link href="/dashboard/expert-consult">
+                <Badge variant="secondary" className="text-xs cursor-pointer hover:bg-secondary/80 gap-1">
+                  <MessageSquareText className="w-3 h-3" />
+                  {resolvedTickets}/{totalTickets} {t("dashboard.expertResponses")}
+                </Badge>
+              </Link>
+            )}
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold text-foreground">
             {t("dashboard.welcome")}, {cleanName}!
@@ -319,9 +373,9 @@ export function FarmerDashboardContent() {
             />
             <MetricCard
               icon={Sprout}
-              title={lang === "mr" ? "समर्थित पिके" : lang === "hi" ? "समर्थित फसलें" : "Supported Crops"}
+              title={t("dashboard.supportedCropsTitle")}
               value={supportedCropsCount}
-              subtitle={lang === "mr" ? "ML + कृषी झोन" : lang === "hi" ? "ML + कृषि क्षेत्र" : "ML + Agro-Zones"}
+              subtitle={diseaseClassesCount ? `${diseaseClassesCount} ML Classes` : "ML + Agro-Zones"}
               color="amber"
             />
           </>
@@ -366,25 +420,25 @@ export function FarmerDashboardContent() {
                 <Cloud className="w-5 h-5 text-blue-500" />
                 {t("dashboard.weatherTitle")}
               </CardTitle>
-              {liveWeather?.is_live && (
+              {liveWeather?.is_live && weatherSourceTag && (
                 <Badge variant="success" className="text-[11px]">
-                  Live Open-Meteo
+                  {weatherSourceTag}
                 </Badge>
               )}
             </div>
             <CardDescription>{liveWeather?.location_label || liveWeather?.district || districtName}, Maharashtra</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            {liveWeather && !liveWeather.is_live && !liveWeather.current ? (
+            {isLoading && !liveWeather ? (
+              <div className="space-y-3">
+                <Skeleton className="h-14 rounded-2xl" />
+                <Skeleton className="h-12 rounded-xl" />
+                <Skeleton className="h-12 rounded-xl" />
+              </div>
+            ) : !liveWeather || (!liveWeather.is_live && !liveWeather.current) ? (
               <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-900 dark:text-amber-200 space-y-2">
-                <p className="font-semibold">
-                  {lang === "mr"
-                    ? "थेट हवामान तात्पुरते अनुपलब्ध"
-                    : lang === "hi"
-                    ? "लाइव मौसम अस्थायी रूप से अनुपलब्ध"
-                    : "Live weather temporarily unavailable"}
-                </p>
-                <p className="opacity-90">{liveWeather.spray_advisory}</p>
+                <p className="font-semibold">{t("dashboard.weatherUnavailableTitle")}</p>
+                <p className="opacity-90">{liveWeather?.spray_advisory || t("dashboard.weatherOfflineDesc")}</p>
               </div>
             ) : (
               <>
@@ -394,7 +448,7 @@ export function FarmerDashboardContent() {
                       {liveWeather?.current?.temp !== undefined ? Math.round(liveWeather.current.temp) : "—"}°C
                     </p>
                     <p className="text-xs text-muted-foreground mt-1 font-medium">
-                      {liveWeather?.current?.condition || t("common.loading")}
+                      {liveWeather?.current?.condition || "—"}
                     </p>
                   </div>
                   <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-amber-400/20 to-blue-500/20 flex items-center justify-center">
@@ -409,10 +463,29 @@ export function FarmerDashboardContent() {
                   </div>
                 )}
 
-                <div className="grid grid-cols-2 gap-2 pt-3 border-t border-border/50 text-center">
+                {fungalRiskLevel && (
+                  <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-muted/40 border border-border/50 text-xs">
+                    <span className="flex items-center gap-1.5 text-muted-foreground">
+                      <ShieldAlert className="w-3.5 h-3.5 text-amber-500" />
+                      {t("dashboard.fungalRisk")}
+                    </span>
+                    <Badge
+                      variant={fungalRiskLevel === "high" ? "destructive" : fungalRiskLevel === "moderate" ? "warning" : "success"}
+                      className="text-[10px]"
+                    >
+                      {fungalRiskLevel === "high"
+                        ? t("dashboard.riskHigh")
+                        : fungalRiskLevel === "moderate"
+                        ? t("dashboard.riskModerate")
+                        : t("dashboard.riskLow")}
+                    </Badge>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-3 gap-2 pt-3 border-t border-border/50 text-center">
                   <div>
-                    <div className="flex items-center justify-center gap-1 text-muted-foreground text-xs">
-                      <Droplets className="w-3.5 h-3.5 text-blue-500" />
+                    <div className="flex items-center justify-center gap-1 text-muted-foreground text-[11px]">
+                      <Droplets className="w-3 h-3 text-blue-500" />
                       {t("weather.humidity")}
                     </div>
                     <p className="text-sm font-bold text-foreground mt-0.5">
@@ -420,12 +493,21 @@ export function FarmerDashboardContent() {
                     </p>
                   </div>
                   <div>
-                    <div className="flex items-center justify-center gap-1 text-muted-foreground text-xs">
-                      <Wind className="w-3.5 h-3.5 text-teal-500" />
+                    <div className="flex items-center justify-center gap-1 text-muted-foreground text-[11px]">
+                      <Wind className="w-3 h-3 text-teal-500" />
                       {t("weather.wind")}
                     </div>
                     <p className="text-sm font-bold text-foreground mt-0.5">
                       {liveWeather?.current?.wind_speed_kmh ?? "—"} km/h
+                    </p>
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-center gap-1 text-muted-foreground text-[11px]">
+                      <CloudRainWind className="w-3 h-3 text-indigo-500" />
+                      {t("dashboard.rainChance")}
+                    </div>
+                    <p className="text-sm font-bold text-foreground mt-0.5">
+                      {todayRainProb !== undefined && todayRainProb !== null ? `${todayRainProb}%` : "—"}
                     </p>
                   </div>
                 </div>
@@ -469,77 +551,134 @@ export function FarmerDashboardContent() {
               />
             ) : (
               <div className="space-y-3">
-                {recentActivities.map((act: any, idx: number) => (
-                  <div key={idx} className="flex items-start gap-4 p-3.5 rounded-2xl border border-border/50 bg-background/50 hover:bg-muted/40 transition-colors">
-                    <div className="w-10 h-10 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center flex-shrink-0 text-primary">
-                      {act.type === "soil" ? (
-                        <FileSpreadsheet className="w-5 h-5" />
-                      ) : (
-                        <Camera className="w-5 h-5" />
-                      )}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="text-sm font-semibold text-foreground truncate">{act.title}</p>
-                        <Badge
-                          variant={act.status === "healthy" || act.status === "resolved" ? "success" : "warning"}
-                          className="text-[10px]"
-                        >
-                          {act.status}
-                        </Badge>
+                {recentActivities.map((act: any, idx: number) => {
+                  const targetHref =
+                    act.href ||
+                    (act.type === "soil"
+                      ? "/dashboard/soil-health"
+                      : act.type === "consultation"
+                      ? "/dashboard/expert-consult"
+                      : "/dashboard/disease-detection")
+                  const dateLabel = formatActivityTime(act.timestamp, lang)
+                  const badgeLabel = act.status_label || act.status
+                  return (
+                    <Link
+                      key={idx}
+                      href={targetHref}
+                      className="flex items-start gap-4 p-3.5 rounded-2xl border border-border/50 bg-background/50 hover:bg-muted/40 hover:border-primary/40 transition-colors group"
+                    >
+                      <div className="w-10 h-10 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center flex-shrink-0 text-primary">
+                        {act.type === "soil" ? (
+                          <FileSpreadsheet className="w-5 h-5" />
+                        ) : act.type === "consultation" ? (
+                          <MessageSquareText className="w-5 h-5" />
+                        ) : (
+                          <Camera className="w-5 h-5" />
+                        )}
                       </div>
-                      <p className="text-xs text-muted-foreground mt-0.5 line-clamp-1">{act.subtitle}</p>
-                    </div>
-                  </div>
-                ))}
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-sm font-semibold text-foreground group-hover:text-primary transition-colors truncate">
+                            {act.title}
+                          </p>
+                          <div className="flex items-center gap-1.5 flex-shrink-0">
+                            {dateLabel && (
+                              <span className="text-[10px] text-muted-foreground hidden sm:inline">
+                                {dateLabel}
+                              </span>
+                            )}
+                            <Badge
+                              variant={act.status === "healthy" || act.status === "resolved" ? "success" : "warning"}
+                              className="text-[10px]"
+                            >
+                              {badgeLabel}
+                            </Badge>
+                          </div>
+                        </div>
+                        <p className="text-xs text-muted-foreground mt-0.5 line-clamp-1">{act.subtitle}</p>
+                      </div>
+                    </Link>
+                  )
+                })}
               </div>
             )}
 
             {/* Live District Mandi Highlight */}
-            {Array.isArray(liveMandi?.commodities) && liveMandi.commodities.length > 0 && (
-              <div className="mt-5 pt-4 border-t border-border/60 space-y-2.5">
-                <div className="flex items-center justify-between">
+            <div className="mt-5 pt-4 border-t border-border/60 space-y-2.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2">
                   <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
                     <TrendingUp className="w-3.5 h-3.5 text-emerald-600" />
                     {lang === "mr"
-                      ? `${liveMandi.district} आजचे प्रमुख बाजारभाव`
+                      ? `${liveMandi?.district || districtName} प्रमुख APMC दर`
                       : lang === "hi"
-                      ? `${liveMandi.district} प्रमुख APMC मंडी भाव`
-                      : `${liveMandi.district} Top APMC Rates`}
+                      ? `${liveMandi?.district || districtName} प्रमुख APMC मंडी भाव`
+                      : `${liveMandi?.district || districtName} Top APMC Rates`}
                   </span>
-                  <Link href="/dashboard/mandi" className="text-xs font-semibold text-primary hover:underline flex items-center gap-1">
-                    {t("dashboard.viewMandi")}
-                    <ArrowRight className="w-3 h-3" />
-                  </Link>
+                  {liveMandi && sortedMandiCommodities.length > 0 && (
+                    <Badge variant={liveMandi.is_live ? "success" : "outline"} className="text-[10px]">
+                      {liveMandi.is_live ? t("dashboard.mandiLiveBadge") : t("dashboard.mandiCachedBadge")}
+                    </Badge>
+                  )}
                 </div>
-                <div className="grid sm:grid-cols-3 gap-2.5">
-                  {liveMandi.commodities.slice(0, 3).map((item: any, idx: number) => (
-                    <Link
-                      key={idx}
-                      href="/dashboard/mandi"
-                      className="p-2.5 rounded-xl border border-border/60 bg-background/60 hover:border-primary/40 transition-colors"
-                    >
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="text-xs font-semibold text-foreground truncate">{item.crop}</span>
-                        {typeof item.change_pct === "number" && item.change_pct !== 0 && (
-                          <span
-                            className={`text-[10px] font-bold ${
-                              item.change_pct > 0 ? "text-emerald-600" : "text-red-500"
-                            }`}
-                          >
-                            {item.change_pct > 0 ? `+${item.change_pct}%` : `${item.change_pct}%`}
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-sm font-bold text-primary mt-0.5">₹{item.modal_price}/q</p>
-                      <p className="text-[10px] text-muted-foreground truncate">
-                        {item.market} · {item.arrival_date}
-                      </p>
-                    </Link>
-                  ))}
-                </div>
+                <Link href="/dashboard/mandi" className="text-xs font-semibold text-primary hover:underline flex items-center gap-1">
+                  {t("dashboard.viewMandi")}
+                  <ArrowRight className="w-3 h-3" />
+                </Link>
               </div>
-            )}
+              {isLoading && !liveMandi ? (
+                <div className="grid sm:grid-cols-3 gap-2.5">
+                  <Skeleton className="h-16 rounded-xl" />
+                  <Skeleton className="h-16 rounded-xl" />
+                  <Skeleton className="h-16 rounded-xl" />
+                </div>
+              ) : sortedMandiCommodities.length === 0 ? (
+                <p className="text-xs text-muted-foreground p-3 rounded-xl bg-muted/30 border border-border/40">
+                  {t("dashboard.mandiEmpty")}
+                </p>
+              ) : (
+                <div className="grid sm:grid-cols-3 gap-2.5">
+                  {sortedMandiCommodities.slice(0, 3).map((item: any, idx: number) => {
+                    const isFav = primaryCropLower.some((p) => String(item?.crop || "").toLowerCase().includes(p))
+                    return (
+                      <Link
+                        key={idx}
+                        href="/dashboard/mandi"
+                        className={`p-2.5 rounded-xl border transition-colors ${
+                          isFav
+                            ? "border-primary/50 bg-primary/5 hover:border-primary"
+                            : "border-border/60 bg-background/60 hover:border-primary/40"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-xs font-semibold text-foreground truncate">{item.crop}</span>
+                          {isFav ? (
+                            <Badge variant="pill" className="text-[9px] px-1.5 py-0">
+                              {t("dashboard.myCropBadge")}
+                            </Badge>
+                          ) : (
+                            typeof item.change_pct === "number" &&
+                            item.change_pct !== 0 && (
+                              <span
+                                className={`text-[10px] font-bold ${
+                                  item.change_pct > 0 ? "text-emerald-600" : "text-red-500"
+                                }`}
+                              >
+                                {item.change_pct > 0 ? `+${item.change_pct}%` : `${item.change_pct}%`}
+                              </span>
+                            )
+                          )}
+                        </div>
+                        <p className="text-sm font-bold text-primary mt-0.5">₹{item.modal_price}/q</p>
+                        <p className="text-[10px] text-muted-foreground truncate">
+                          {item.market} · {item.arrival_date}
+                        </p>
+                      </Link>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
           </CardContent>
         </Card>
       </div>

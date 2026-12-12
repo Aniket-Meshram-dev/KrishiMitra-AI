@@ -379,7 +379,10 @@ class DiseasePredictor:
         "Tomato, Potato, Grape, Corn / Maize, Orange / Citrus / Mosambi, Lemon, "
         "Soybean, Chilli / Bell Pepper, Strawberry, Apple, Squash, Peach, Cherry, "
         "Blueberry, Raspberry, Cotton, Rice, Wheat, Sugarcane, Onion, Pomegranate, "
-        "Banana, Mango, Guava, Papaya, Custard Apple, Watermelon, Turmeric"
+        "Banana, Mango, Guava, Papaya, Custard Apple, Chikoo / Sapota, Watermelon, "
+        "Muskmelon, Coconut, Turmeric, Ginger, Jowar / Sorghum, Bajra / Pearl Millet, "
+        "Groundnut / Peanut, Chickpea / Harbhara, Pigeonpea / Tur / Arhar, "
+        "Green Gram / Moong, Black Gram / Urad, Lentil / Masoor, Kidney Bean / Rajma, Moth Bean / Matki, Coffee, Jute"
     )
 
     def _reject_unsupported_crop(
@@ -520,6 +523,20 @@ class DiseasePredictor:
             "wheat": ("wheat", "गहू", "गेहूं"),
             "sugarcane": ("sugarcane", "ऊस", "गन्ना"),
             "onion": ("onion", "कांदा", "प्याज"),
+            "jowar": ("jowar", "sorghum", "ज्वारी", "ज्वार"),
+            "bajra": ("bajra", "pearl millet", "बाजरी", "बाजरा"),
+            "groundnut": ("groundnut", "peanut", "भुईमूग", "मूंगफली"),
+            "chickpea": ("chickpea", "gram", "harbhara", "chana", "हरभरा", "चना"),
+            "pigeonpea": ("pigeonpea", "tur", "arhar", "तूर", "अरहर"),
+            "mungbean": ("mungbean", "moong", "green gram", "मूग", "मूंग"),
+            "blackgram": ("blackgram", "urad", "black gram", "उडीद", "उड़द"),
+            "lentil": ("lentil", "masoor", "मसूर"),
+            "mothbean": ("moth", "matki", "मटकी", "मोठ"),
+            "kidneybean": ("kidney bean", "rajma", "घेवडा", "राजमा"),
+            "chikoo": ("chikoo", "sapota", "चिकू", "चीकू"),
+            "muskmelon": ("muskmelon", "खरबूज", "खरबूजा"),
+            "ginger": ("ginger", "आले", "अदरक"),
+            "coconut": ("coconut", "नारळ", "नारियल"),
         }
         for crop, aliases in crop_aliases.items():
             if hint in aliases or any(a in hint for a in aliases):
@@ -531,6 +548,85 @@ class DiseasePredictor:
             if hint in cls.lower():
                 return hint
         return "external_crop"
+
+    def _match_verified_disease_label(self, crop: str, disease_name: str) -> Optional[str]:
+        """Match a Gemini-detected crop+disease pair back to our certified ICAR/MPKV DISEASE_DETAILS entry."""
+        c_low = (crop or "").lower().strip()
+        d_low = (disease_name or "").lower().strip()
+        if not c_low or not d_low:
+            return None
+        d_tokens = {w for w in d_low.replace("(", " ").replace(")", " ").replace("_", " ").split() if len(w) > 3}
+        best_label = None
+        best_score = 0
+        for lbl, info in DISEASE_DETAILS.items():
+            entry_crop = (info.get("crop") or "").lower()
+            entry_crop_words = {w.strip() for w in entry_crop.replace("/", " ").split() if len(w.strip()) > 2}
+            c_words = {w.strip() for w in c_low.replace("/", " ").split() if len(w.strip()) > 2}
+            if not (c_words & entry_crop_words) and c_low not in entry_crop and entry_crop not in c_low:
+                continue
+            cand_text = " ".join([
+                lbl.replace("___", " ").replace("_", " ").lower(),
+                (info.get("disease") or "").lower(),
+            ])
+            score = sum(1 for tok in d_tokens if tok in cand_text)
+            if "healthy" in d_low and "healthy" in lbl.lower():
+                score += 5
+            if score > best_score:
+                best_score = score
+                best_label = lbl
+        return best_label if best_score >= 1 else None
+
+    @staticmethod
+    def _needs_devanagari_translation(items: List[str]) -> bool:
+        if not items:
+            return False
+        joined = " ".join(str(x) for x in items)
+        alpha_chars = [ch for ch in joined if ch.isalpha()]
+        if not alpha_chars:
+            return False
+        deva_chars = sum(1 for ch in alpha_chars if "\u0900" <= ch <= "\u097f")
+        return (deva_chars / len(alpha_chars)) < 0.35
+
+    def _translate_advice_fields(
+        self,
+        api_key: str,
+        payload_dict: Dict[str, Any],
+        lang: str,
+    ) -> Optional[Dict[str, Any]]:
+        """Translate English disease advisory lists cleanly into Marathi or Hindi script."""
+        if lang not in ("mr", "hi"):
+            return None
+        target_lang = "Marathi (मराठी Devanagari script)" if lang == "mr" else "Hindi (हिन्दी Devanagari script)"
+        try:
+            import httpx
+
+            src = {
+                "crop": payload_dict.get("crop", ""),
+                "disease_name": payload_dict.get("disease_name", ""),
+                "symptoms": payload_dict.get("symptoms", []),
+                "causes": payload_dict.get("causes", []),
+                "organic_treatment": payload_dict.get("organic_treatment", []),
+                "chemical_treatment": payload_dict.get("chemical_treatment", []),
+                "prevention": payload_dict.get("prevention", []),
+            }
+            prompt = (
+                f"Translate every single field value of the following JSON object accurately into natural farmer-friendly {target_lang}. "
+                "Keep chemical dosages (e.g., g/L, ml/L, %, ppm) clear and accurate, preserve array lengths, and output ONLY valid JSON matching the exact keys:\n"
+                f"{json.dumps(src, ensure_ascii=False)}"
+            )
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{settings.GEMINI_MODEL}:generateContent?key={api_key}"
+            body = {
+                "contents": [{"parts": [{"text": prompt}]}],
+                "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json"},
+            }
+            resp = httpx.post(url, json=body, timeout=6.0)
+            if resp.status_code != 200:
+                return None
+            out_txt = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
+            parsed = json.loads(out_txt)
+            return parsed if isinstance(parsed, dict) else None
+        except Exception:
+            return None
 
     def _gemini_vision_second_opinion(
         self,
@@ -551,7 +647,7 @@ class DiseasePredictor:
             img.save(buf, format="JPEG", quality=84)
             b64 = base64.b64encode(buf.getvalue()).decode("utf-8")
 
-            lang_name = "Marathi" if lang == "mr" else ("Hindi" if lang == "hi" else "English")
+            lang_name = "Marathi (मराठी, Devanagari script)" if lang == "mr" else ("Hindi (हिन्दी, Devanagari script)" if lang == "hi" else "English")
             hint_clause = (
                 f"Farmer selected crop hint: '{crop_hint}'."
                 if crop_hint
@@ -560,7 +656,9 @@ class DiseasePredictor:
             prompt = (
                 f"You are an expert Indian plant pathologist (ICAR / MPKV Rahuri / NRC Citrus Nagpur agronomy specialist). "
                 f"Inspect this image. Supported agricultural crops & fruits ONLY: [{self.SUPPORTED_CROP_WHITELIST}]. {hint_clause} "
-                f"Respond strictly in JSON (all advice text in {lang_name} language). "
+                f"CRITICAL LANGUAGE REQUIREMENT: You MUST write ALL human-readable fields ('disease_name', 'symptoms', 'causes', 'organic_treatment', 'chemical_treatment', 'prevention') strictly in {lang_name}. "
+                f"{'Do NOT output English sentences for symptoms, causes, organic_treatment, chemical_treatment, or prevention.' if lang in ('mr', 'hi') else ''} "
+                "Respond strictly in JSON. "
                 "1) If this is NOT a real plant, leaf, or agricultural fruit photograph (e.g. wall, sky, face, random non-plant object, synthetic noise), "
                 "return {\"is_plant_leaf\": false, \"is_supported_crop\": false, \"confidence\": 0.0}. "
                 "2) If it IS a plant/leaf/fruit, check if it genuinely belongs to one of the supported agricultural crops & fruits above. "
@@ -571,8 +669,8 @@ class DiseasePredictor:
                 "\"crop\": string, \"disease_name\": string, "
                 "\"marathi_name\": string, \"hindi_name\": string, \"confidence\": number (0.0-1.0), "
                 "\"severity\": \"none\"|\"low\"|\"medium\"|\"high\"|\"critical\", "
-                "\"symptoms\": [string], \"causes\": [string], "
-                "\"organic_treatment\": [string], \"chemical_treatment\": [string], \"prevention\": [string]}."
+                f"\"symptoms\": [string in {lang_name}], \"causes\": [string in {lang_name}], "
+                f"\"organic_treatment\": [string in {lang_name}], \"chemical_treatment\": [string in {lang_name}], \"prevention\": [string in {lang_name}]}}."
             )
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{settings.GEMINI_MODEL}:generateContent?key={api_key}"
             payload = {
@@ -606,30 +704,77 @@ class DiseasePredictor:
             if conf < 0.72:
                 return None
 
+            crop_val = data.get("crop", crop_hint or "Unknown")
+            dis_val = data.get("disease_name", "Identified Condition")
+            symptoms_val = data.get("symptoms", []) or []
+            causes_val = data.get("causes", []) or []
+            organic_val = data.get("organic_treatment", []) or []
+            chemical_val = data.get("chemical_treatment", []) or []
+            prevention_val = data.get("prevention", []) or []
+
+            matched_lbl = self._match_verified_disease_label(crop_val, dis_val)
+            if matched_lbl:
+                loc_details = get_localized_disease_details(matched_lbl, lang=lang)
+                if loc_details.get("symptoms"):
+                    symptoms_val = loc_details["symptoms"]
+                if loc_details.get("causes"):
+                    causes_val = loc_details["causes"]
+                if loc_details.get("organic_treatment"):
+                    organic_val = loc_details["organic_treatment"]
+                if loc_details.get("chemical_treatment"):
+                    chemical_val = loc_details["chemical_treatment"]
+                if loc_details.get("prevention"):
+                    prevention_val = loc_details["prevention"]
+
+            if lang in ("mr", "hi") and (
+                self._needs_devanagari_translation(symptoms_val)
+                or self._needs_devanagari_translation(organic_val)
+                or self._needs_devanagari_translation(prevention_val)
+            ):
+                tr_data = self._translate_advice_fields(
+                    api_key,
+                    {
+                        "crop": crop_val,
+                        "disease_name": dis_val,
+                        "symptoms": symptoms_val,
+                        "causes": causes_val,
+                        "organic_treatment": organic_val,
+                        "chemical_treatment": chemical_val,
+                        "prevention": prevention_val,
+                    },
+                    lang,
+                )
+                if tr_data:
+                    symptoms_val = tr_data.get("symptoms") or symptoms_val
+                    causes_val = tr_data.get("causes") or causes_val
+                    organic_val = tr_data.get("organic_treatment") or organic_val
+                    chemical_val = tr_data.get("chemical_treatment") or chemical_val
+                    prevention_val = tr_data.get("prevention") or prevention_val
+
             msg = (
-                f"Gemini Vision तज्ज्ञ पुनर्तपासणी (खात्री: {conf * 100:.1f}%)."
+                f"AI तज्ज्ञ तपासणी पूर्ण (खात्री: {conf * 100:.1f}%)."
                 if lang == "mr"
                 else (
-                    f"Gemini Vision विशेषज्ञ द्वितीय राय (विश्वसनीयता: {conf * 100:.1f}%)।"
+                    f"AI विशेषज्ञ जांच पूर्ण (विश्वसनीयता: {conf * 100:.1f}%)।"
                     if lang == "hi"
-                    else f"Gemini Vision second-opinion diagnosis (confidence: {conf * 100:.1f}%)."
+                    else f"AI expert verification complete (confidence: {conf * 100:.1f}%)."
                 )
             )
             return {
                 "status": "success",
-                "crop": data.get("crop", crop_hint or "Unknown"),
-                "disease_name": data.get("disease_name", "Identified Condition"),
-                "marathi_name": data.get("marathi_name", data.get("disease_name", "")),
-                "hindi_name": data.get("hindi_name", data.get("disease_name", "")),
+                "crop": crop_val,
+                "disease_name": dis_val,
+                "marathi_name": data.get("marathi_name", dis_val),
+                "hindi_name": data.get("hindi_name", dis_val),
                 "confidence": round(conf, 4),
                 "is_uncertain": False,
                 "threshold_applied": threshold,
                 "severity": data.get("severity", "medium"),
-                "symptoms": data.get("symptoms", []),
-                "causes": data.get("causes", []),
-                "organic_treatment": data.get("organic_treatment", []),
-                "chemical_treatment": data.get("chemical_treatment", []),
-                "prevention": data.get("prevention", []),
+                "symptoms": symptoms_val,
+                "causes": causes_val,
+                "organic_treatment": organic_val,
+                "chemical_treatment": chemical_val,
+                "prevention": prevention_val,
                 "message": msg,
                 "escalation_available": True,
                 "model_engine": f"PyTorch-{self.model_arch} + Gemini Vision Second-Opinion",
@@ -751,8 +896,9 @@ class DiseasePredictor:
                 gem_res["affected_area_pct"] = 0.0 if "healthy" in gem_res.get("disease_name", "").lower() else affected_pct
                 return gem_res
 
-        # For 66 classes (max entropy ~4.19), only hard-reject as OOD if diffuse near-uniform entropy (>3.65)
-        if entropy > 3.65 or (margin < 0.02 and top_conf < 0.12):
+        # Dynamically scale uniform-entropy cutoff with ln(N_classes) (~3.65 at 66 -> ~4.25 at 140)
+        ood_entropy_cutoff = max(3.65, 0.86 * float(np.log(max(len(self.class_names), 2))))
+        if entropy > ood_entropy_cutoff or (margin < 0.02 and top_conf < 0.12):
             return self._reject_ood_image(
                 reason=f"high softmax entropy ({entropy:.2f}) / low class margin ({margin:.3f})",
                 top_conf=top_conf,
@@ -786,6 +932,19 @@ class DiseasePredictor:
                 "wheat": "wheat",
                 "sugarcane": "sugarcane",
                 "onion": "onion",
+                "mango": "mango",
+                "banana": "banana",
+                "pomegranate": "pomegranate",
+                "guava": "guava",
+                "papaya": "papaya",
+                "watermelon": "watermelon",
+                "coconut": "coconut",
+                "turmeric": "turmeric",
+                "bajra": "bajra",
+                "groundnut": "groundnut",
+                "lemon": "lemon",
+                "blackgram": "black gram",
+                "chickpea": "chickpea",
             }
             expected = expected_names.get(hint_status, hint_status)
             if predicted_crop and expected not in predicted_crop and predicted_crop != expected:
@@ -804,6 +963,10 @@ class DiseasePredictor:
                     else:
                         top_conf = float(probs[best_in_crop_idx])
                 else:
+                    gem_res = self._gemini_vision_second_opinion(image_bytes, crop_hint, lang, threshold)
+                    guard_rej = self._resolve_gemini_guard_flag(gem_res, top_conf, threshold, lang)
+                    if guard_rej:
+                        return guard_rej
                     crop_disp = DISEASE_DETAILS.get(pred_label, {})
                     expected_loc = expected
                     for d_info in DISEASE_DETAILS.values():

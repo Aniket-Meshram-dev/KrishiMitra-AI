@@ -24,10 +24,24 @@ import {
   Microscope,
   SwitchCamera,
   Video,
+  Check,
+  ChevronsUpDown,
+  Volume2,
+  VolumeX,
 } from "lucide-react"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command"
 import { cn } from "@/lib/utils"
 import { apiClient } from "@/lib/api-client"
 import { useLanguage } from "@/lib/language-context"
+import { useSpeechTts } from "@/lib/use-speech-tts"
 
 interface TopPred {
   label: string
@@ -62,7 +76,7 @@ interface DiseaseResult {
 
 const CROP_OPTIONS = [
   { key: "Auto", mr: "स्वयंचलित ओळख", hi: "स्वतः पहचानें", en: "Auto Detect" },
-  { key: "Orange", mr: "संत्रा / मोसंबी", hi: "संतरा / मौसंबी", en: "Orange / Citrus" },
+  { key: "Orange", mr: "संत्रा / मोसंबी", hi: "संतरा / मौसंबी", en: "Orange / Mosambi" },
   { key: "Pomegranate", mr: "डाळिंब", hi: "अनार", en: "Pomegranate" },
   { key: "Banana", mr: "केळी", hi: "केला", en: "Banana" },
   { key: "Mango", mr: "आंबा", hi: "आम", en: "Mango" },
@@ -70,9 +84,12 @@ const CROP_OPTIONS = [
   { key: "Papaya", mr: "पपई", hi: "पपीता", en: "Papaya" },
   { key: "Grape", mr: "द्राक्ष", hi: "अंगूर", en: "Grape" },
   { key: "Custard Apple", mr: "सीताफळ", hi: "शरीफा (सीताफल)", en: "Custard Apple" },
+  { key: "Chikoo", mr: "चिकू", hi: "चीकू", en: "Chikoo (Sapota)" },
   { key: "Lemon", mr: "लिंबू", hi: "नींबू", en: "Lemon" },
   { key: "Watermelon", mr: "कलिंगड", hi: "तरबूज", en: "Watermelon" },
+  { key: "Muskmelon", mr: "खरबूज", hi: "खरबूजा", en: "Muskmelon" },
   { key: "Strawberry", mr: "स्ट्रॉबेरी", hi: "स्ट्रॉबेरी", en: "Strawberry" },
+  { key: "Coconut", mr: "नारळ", hi: "नारियल", en: "Coconut" },
   { key: "Apple", mr: "सफरचंद", hi: "सेब", en: "Apple" },
   { key: "Tomato", mr: "टोमॅटो", hi: "टमाटर", en: "Tomato" },
   { key: "Potato", mr: "बटाटा", hi: "आलू", en: "Potato" },
@@ -83,10 +100,23 @@ const CROP_OPTIONS = [
   { key: "Corn", mr: "मका", hi: "मक्का", en: "Maize / Corn" },
   { key: "Chilli", mr: "मिरची", hi: "मिर्च", en: "Chilli / Pepper" },
   { key: "Turmeric", mr: "हळद", hi: "हल्दी", en: "Turmeric" },
+  { key: "Ginger", mr: "आले", hi: "अदरक", en: "Ginger" },
   { key: "Rice", mr: "भात", hi: "धान", en: "Rice" },
   { key: "Wheat", mr: "गहू", hi: "गेहूं", en: "Wheat" },
+  { key: "Jowar", mr: "ज्वारी", hi: "ज्वार", en: "Jowar (Sorghum)" },
+  { key: "Bajra", mr: "बाजरी", hi: "बाजरा", en: "Bajra (Pearl Millet)" },
+  { key: "Groundnut", mr: "भुईमूग", hi: "मूंगफली", en: "Groundnut" },
+  { key: "Chickpea", mr: "हरभरा", hi: "चना", en: "Chickpea (Gram)" },
+  { key: "Pigeonpea", mr: "तूर", hi: "अरहर (तूर)", en: "Pigeonpea (Tur)" },
+  { key: "Mungbean", mr: "मूग", hi: "मूंग", en: "Green Gram (Moong)" },
+  { key: "Blackgram", mr: "उडीद", hi: "उड़द", en: "Black Gram (Urad)" },
+  { key: "Lentil", mr: "मसूर", hi: "मसूर", en: "Lentil" },
+  { key: "Kidney Bean", mr: "घेवडा / राजमा", hi: "राजमा", en: "Kidney Bean" },
+  { key: "Moth Bean", mr: "मटकी", hi: "मोठ", en: "Moth Bean" },
   { key: "Squash", mr: "भोपळा", hi: "कद्दू", en: "Squash" },
 ]
+
+const QUICK_CROP_KEYS = ["Auto", "Orange", "Cotton", "Soybean", "Tomato", "Pomegranate", "Mango"]
 
 export default function DiseaseDetectionPage() {
   const { lang, t } = useLanguage()
@@ -101,6 +131,9 @@ export default function DiseaseDetectionPage() {
   const [cameraOpen, setCameraOpen] = useState(false)
   const [cameraStarting, setCameraStarting] = useState(false)
   const [cameraFacing, setCameraFacing] = useState<"environment" | "user">("environment")
+  const [cropMenuOpen, setCropMenuOpen] = useState(false)
+  const [publicStats, setPublicStats] = useState<any>(null)
+  const tts = useSpeechTts(lang)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const nativeCameraInputRef = useRef<HTMLInputElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -122,6 +155,7 @@ export default function DiseaseDetectionPage() {
   }
 
   useEffect(() => {
+    apiClient.getPublicStats().then((st) => setPublicStats(st)).catch(() => {})
     return () => {
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((track) => track.stop())
@@ -311,7 +345,36 @@ export default function DiseaseDetectionPage() {
     )
   }
 
+  const isSpeaking = tts.speakingId === "disease-result"
+
+  const toggleSpeakResult = () => {
+    if (!result) return
+    const sections: string[] = [
+      `${localizeCropName(result.crop)} — ${getLocalizedDiseaseName(result)}`,
+    ]
+    if (result.status === "rejected" || result.is_uncertain) {
+      if (result.message) sections.push(result.message)
+    }
+    if (result.symptoms?.length) {
+      sections.push(`${t("disease.symptomsTitle")} ${result.symptoms.join(". ")}`)
+    }
+    if (result.causes?.length) {
+      sections.push(`${t("disease.causesTitle")} ${result.causes.join(". ")}`)
+    }
+    if (result.organic_treatment?.length) {
+      sections.push(`${t("disease.organicTitle")} ${result.organic_treatment.join(". ")}`)
+    }
+    if (result.chemical_treatment?.length) {
+      sections.push(`${t("disease.chemicalTitle")} ${result.chemical_treatment.join(". ")}`)
+    }
+    if (result.prevention?.length) {
+      sections.push(`${t("disease.preventionTitle")} ${result.prevention.join(". ")}`)
+    }
+    tts.speak("disease-result", sections.join(". "))
+  }
+
   const resetAnalysis = () => {
+    tts.stop()
     stopCamera()
     setSelectedImage(null)
     setSelectedFile(null)
@@ -373,15 +436,9 @@ export default function DiseaseDetectionPage() {
       <div className="p-4 lg:p-8 space-y-6 max-w-6xl mx-auto">
         {/* Header */}
         <div>
-          <div className="flex flex-wrap items-center gap-2 mb-1">
+          <div className="flex flex-wrap items-center gap-2 mb-1.5">
             <Badge variant="outline" className="text-primary border-primary">
-              <span>
-                {lang === "mr"
-                  ? "ConvNeXt-Tiny (६६ रोग + संत्रा तज्ज्ञ मॉडेल) + Gemini Vision"
-                  : lang === "hi"
-                  ? "ConvNeXt-Tiny (66 रोग + संतरा विशेषज्ञ मॉडल) + Gemini Vision"
-                  : "ConvNeXt-Tiny (66 Classes + Orange Specialist) + Gemini Vision"}
-              </span>
+              <span>🌱 {t("disease.inScopeBadge")}</span>
             </Badge>
             <Badge variant="secondary">{t("disease.safetyBadge")}</Badge>
           </div>
@@ -389,21 +446,78 @@ export default function DiseaseDetectionPage() {
           <p className="text-muted-foreground text-sm">{t("disease.subtitle")}</p>
         </div>
 
-        {/* Crop Selector Chips */}
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-medium text-foreground">{t("disease.selectCrop")}</span>
-          {CROP_OPTIONS.map((c) => (
-            <Button
-              key={c.key}
-              variant={selectedCrop === c.key ? "default" : "outline"}
-              size="sm"
-              onClick={() => setSelectedCrop(c.key)}
-              className="text-xs h-8"
-            >
-              <Sprout className="w-3.5 h-3.5 mr-1" />
-              {lang === "mr" ? c.mr : lang === "hi" ? c.hi : c.en}
-            </Button>
-          ))}
+        {/* Compact Crop Selector Bar + Searchable 39-Crop Combobox */}
+        <div className="flex flex-wrap items-center gap-2 p-3 rounded-2xl bg-card/70 border border-border/60">
+          <span className="text-xs font-semibold text-muted-foreground mr-1">{t("disease.selectCrop")}</span>
+          {QUICK_CROP_KEYS.map((key) => {
+            const c = CROP_OPTIONS.find((item) => item.key === key)
+            if (!c) return null
+            return (
+              <Button
+                key={c.key}
+                variant={selectedCrop === c.key ? "default" : "outline"}
+                size="sm"
+                onClick={() => setSelectedCrop(c.key)}
+                className="text-xs h-8 rounded-full"
+              >
+                <Sprout className="w-3.5 h-3.5 mr-1" />
+                {lang === "mr" ? c.mr : lang === "hi" ? c.hi : c.en}
+              </Button>
+            )
+          })}
+
+          <Popover open={cropMenuOpen} onOpenChange={setCropMenuOpen}>
+            <PopoverTrigger asChild>
+              <Button
+                variant={!QUICK_CROP_KEYS.includes(selectedCrop) ? "default" : "outline"}
+                role="combobox"
+                aria-expanded={cropMenuOpen}
+                size="sm"
+                className="text-xs h-8 rounded-full gap-1.5"
+              >
+                <span>
+                  {!QUICK_CROP_KEYS.includes(selectedCrop)
+                    ? (() => {
+                        const sel = CROP_OPTIONS.find((item) => item.key === selectedCrop)
+                        return sel ? (lang === "mr" ? sel.mr : lang === "hi" ? sel.hi : sel.en) : selectedCrop
+                      })()
+                    : t("disease.allCropsBtn")}
+                </span>
+                <ChevronsUpDown className="w-3.5 h-3.5 opacity-60" />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent className="w-[260px] p-0" align="start">
+              <Command>
+                <CommandInput placeholder={t("disease.searchCropPlaceholder")} />
+                <CommandList>
+                  <CommandEmpty>{t("disease.noCropFound")}</CommandEmpty>
+                  <CommandGroup>
+                    {CROP_OPTIONS.map((c) => {
+                      const label = lang === "mr" ? c.mr : lang === "hi" ? c.hi : c.en
+                      return (
+                        <CommandItem
+                          key={c.key}
+                          value={`${c.key} ${c.en} ${c.mr} ${c.hi}`}
+                          onSelect={() => {
+                            setSelectedCrop(c.key)
+                            setCropMenuOpen(false)
+                          }}
+                        >
+                          <Check
+                            className={cn(
+                              "mr-2 h-4 w-4",
+                              selectedCrop === c.key ? "opacity-100 text-primary" : "opacity-0"
+                            )}
+                          />
+                          <span className="truncate">{label}</span>
+                        </CommandItem>
+                      )
+                    })}
+                  </CommandGroup>
+                </CommandList>
+              </Command>
+            </PopoverContent>
+          </Popover>
         </div>
 
         {errorMsg && (
@@ -512,7 +626,7 @@ export default function DiseaseDetectionPage() {
                         className="w-full h-full object-cover rounded-xl"
                       />
                     </div>
-                    <h3 className="font-semibold text-foreground mb-1">{t("disease.browsePhotos")}</h3>
+                    <h3 className="font-semibold text-foreground mb-1">{t("disease.dropTitle")}</h3>
                     <p className="text-sm text-muted-foreground mb-4">{t("disease.maxSizeNotice")}</p>
                     <div className="flex flex-wrap items-center justify-center gap-2.5">
                       <Button
@@ -633,32 +747,41 @@ export default function DiseaseDetectionPage() {
                             <span>{localizeSeverity(result.severity)}</span>
                           </Badge>
                         )}
-                        {result.second_opinion_used && (
-                          <Badge className="bg-purple-600 text-white text-xs gap-1">
-                            <Sparkles className="w-3 h-3" />
-                            <span>
-                              {lang === "mr" ? "Gemini Vision तज्ज्ञ" : lang === "hi" ? "Gemini Vision विशेषज्ञ" : "Gemini Vision"}
-                            </span>
-                          </Badge>
-                        )}
-                        {result.dual_ai_verified && (
+                        {(result.second_opinion_used || result.dual_ai_verified) && (
                           <Badge className="bg-emerald-600 text-white text-xs gap-1">
                             <CheckCircle2 className="w-3 h-3" />
-                            <span>
-                              {lang === "mr" ? "Dual-AI प्रमाणित" : lang === "hi" ? "Dual-AI सत्यापित" : "Dual-AI Verified"}
-                            </span>
+                            <span>{t("disease.expertVerifiedBadge")}</span>
                           </Badge>
                         )}
                       </div>
-                      <CardTitle className="text-xl text-foreground pt-1">
-                        {getLocalizedDiseaseName(result)}
-                      </CardTitle>
-                      {result.model_engine && (
-                        <p className="text-[11px] text-muted-foreground flex items-center gap-1">
-                          <Microscope className="w-3 h-3" />
-                          {result.model_engine}
-                        </p>
-                      )}
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <CardTitle className="text-xl text-foreground">
+                          {getLocalizedDiseaseName(result)}
+                        </CardTitle>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={toggleSpeakResult}
+                          className="h-8 px-3 text-xs gap-1.5 rounded-full flex-shrink-0"
+                        >
+                          {isSpeaking ? (
+                            <>
+                              <VolumeX className="w-3.5 h-3.5 text-destructive" />
+                              <span>{t("disease.stopAudio")}</span>
+                            </>
+                          ) : (
+                            <>
+                              <Volume2 className="w-3.5 h-3.5 text-primary" />
+                              <span>{t("disease.listenResult")}</span>
+                            </>
+                          )}
+                        </Button>
+                      </div>
+                      <p className="text-[11px] text-muted-foreground flex items-center gap-1">
+                        <Microscope className="w-3 h-3" />
+                        {t("disease.verifiedScanLabel")}
+                      </p>
                     </div>
                   </div>
 
@@ -716,8 +839,15 @@ export default function DiseaseDetectionPage() {
                     </div>
                   ) : null}
 
-                  {/* Top 3 Differential Predictions */}
-                  {result.top_predictions && result.top_predictions.length > 1 && (
+                  {/* Differential Probabilities (only shown when coherent with the diagnosed crop) */}
+                  {!result.second_opinion_used &&
+                    result.top_predictions &&
+                    result.top_predictions.length > 1 &&
+                    (() => {
+                      const mainCrop = (result.crop || "").toLowerCase().split("/")[0].trim()
+                      const top1Crop = (result.top_predictions[0]?.crop || "").toLowerCase().split("/")[0].trim()
+                      return !mainCrop || !top1Crop || top1Crop.includes(mainCrop) || mainCrop.includes(top1Crop)
+                    })() && (
                     <div className="p-3 rounded-xl bg-muted/40 border border-border/60 space-y-2">
                       <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
                         {lang === "mr" ? "संभाव्य वर्गीकरण (Top 3)" : lang === "hi" ? "शीर्ष 3 संभावनाएं" : "Top 3 Differential Probabilities"}
@@ -756,7 +886,7 @@ export default function DiseaseDetectionPage() {
                     <div>
                       <h4 className="text-sm font-semibold text-foreground flex items-center gap-1.5 mb-2">
                         <Info className="w-4 h-4 text-amber-500" />
-                        {lang === "mr" ? "रोगाची कारणे" : lang === "hi" ? "रोग के कारण" : "Causes"}
+                        {t("disease.causesTitle")}
                       </h4>
                       <ul className="text-xs text-muted-foreground space-y-1 list-disc list-inside">
                         {result.causes.map((c, idx) => (
@@ -810,13 +940,24 @@ export default function DiseaseDetectionPage() {
                 </CardContent>
               </Card>
             ) : (
-              <Card className="border-border border-dashed h-full min-h-[300px] flex items-center justify-center text-center p-8">
-                <div className="space-y-3">
-                  <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center mx-auto text-muted-foreground">
-                    <ImageIcon className="w-6 h-6" />
+              <Card className="border-border border-dashed h-full min-h-[300px] flex items-center justify-center p-6 sm:p-8">
+                <div className="space-y-4 max-w-sm w-full">
+                  <div className="text-center space-y-2">
+                    <div className="w-12 h-12 rounded-full bg-primary/10 text-primary flex items-center justify-center mx-auto">
+                      <ImageIcon className="w-6 h-6" />
+                    </div>
+                    <h3 className="font-semibold text-foreground text-sm">{t("disease.howItWorksTitle")}</h3>
                   </div>
-                  <h3 className="font-semibold text-foreground text-sm">{t("disease.resultTitle")}</h3>
-                  <p className="text-xs text-muted-foreground max-w-xs">{t("disease.uploadDesc")}</p>
+                  <div className="space-y-2.5 text-left text-xs text-muted-foreground">
+                    {[t("disease.howStep1"), t("disease.howStep2"), t("disease.howStep3")].map((stepText, idx) => (
+                      <div key={idx} className="flex items-start gap-2.5 p-2.5 rounded-xl bg-muted/40 border border-border/50">
+                        <span className="w-5 h-5 rounded-full bg-primary text-primary-foreground text-[11px] font-bold flex items-center justify-center flex-shrink-0">
+                          {idx + 1}
+                        </span>
+                        <span className="leading-relaxed">{stepText}</span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               </Card>
             )}

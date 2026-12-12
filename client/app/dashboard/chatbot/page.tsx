@@ -34,6 +34,7 @@ import { cn } from "@/lib/utils"
 import { apiClient } from "@/lib/api-client"
 import { useLanguage } from "@/lib/language-context"
 import { Language } from "@/lib/i18n"
+import { useSpeechTts } from "@/lib/use-speech-tts"
 
 interface SourceItem {
   title: string
@@ -79,7 +80,8 @@ export default function ChatbotPage() {
   const [isRecording, setIsRecording] = useState(false)
   const [isTyping, setIsTyping] = useState(false)
   const [selectedImage, setSelectedImage] = useState<string | null>(null)
-  const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null)
+  const tts = useSpeechTts(language)
+  const speakingMessageId = tts.speakingId
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -139,33 +141,7 @@ export default function ChatbotPage() {
 
   // Voice Text-to-Speech (TTS)
   const toggleSpeech = (id: string, text: string) => {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) return
-    if (speakingMessageId === id) {
-      window.speechSynthesis.cancel()
-      setSpeakingMessageId(null)
-      return
-    }
-    window.speechSynthesis.cancel()
-
-    const targetLocale = language === "mr" ? "mr-IN" : (language === "hi" ? "hi-IN" : "en-IN")
-    const voices = window.speechSynthesis.getVoices()
-    
-    // Check if matching voice exists in browser
-    if (voices.length > 0) {
-      const hasVoice = voices.some(v => v.lang === targetLocale || v.lang.startsWith(language))
-      if (!hasVoice && language !== "en") {
-        alert(t("chatbot.voiceUnavailable"))
-        return
-      }
-    }
-
-    const cleanText = text.replace(/[*#•_-]/g, "")
-    const utterance = new SpeechSynthesisUtterance(cleanText)
-    utterance.lang = targetLocale
-    utterance.onend = () => setSpeakingMessageId(null)
-    utterance.onerror = () => setSpeakingMessageId(null)
-    setSpeakingMessageId(id)
-    window.speechSynthesis.speak(utterance)
+    tts.speak(id, text)
   }
 
   const handleCopy = (id: string, text: string) => {

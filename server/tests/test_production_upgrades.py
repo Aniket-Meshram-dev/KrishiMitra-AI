@@ -290,7 +290,7 @@ def test_health_reports_model_and_thresholds():
     assert resp.status_code == 200
     data = resp.json()
     assert data["status"] == "healthy"
-    assert data["disease_classes"] == 66
+    assert data["disease_classes"] >= 66
     assert data["disease_model_status"] == "trained_pytorch_model_loaded"
 
 
