@@ -187,7 +187,9 @@ export default function DiseaseDetectionPage() {
   useEffect(() => {
     if (prevLangRef.current !== lang) {
       prevLangRef.current = lang
+      tts.stop()
       if (result && selectedFile && !isAnalyzing) {
+        setResult(null)
         setIsAnalyzing(true)
         apiClient
           .detectDisease(selectedFile, selectedCrop, lang)

@@ -8,7 +8,9 @@ function scoreVoiceForLang(voice: SpeechSynthesisVoice, lang: AppLang): number {
   const vLang = (voice.lang || "").toLowerCase()
   const vName = (voice.name || "").toLowerCase()
   const isGoogle = vName.includes("google")
-  const isGoogleHindi = isGoogle && (vLang === "hi-in" || vLang.startsWith("hi") || vName.includes("हिन्दी") || vName.includes("hindi"))
+  const isGoogleHindi =
+    isGoogle &&
+    (vLang === "hi-in" || vLang.startsWith("hi") || vName.includes("हिन्दी") || vName.includes("hindi"))
   let score = 0
 
   if (lang === "mr") {
@@ -35,30 +37,43 @@ function scoreVoiceForLang(voice: SpeechSynthesisVoice, lang: AppLang): number {
   return score
 }
 
-function splitSpeechChunks(rawText: string): string[] {
-  const clean = rawText
+function normalizeTextForSpeech(rawText: string, lang: AppLang): string {
+  const perWord = lang === "mr" ? " प्रति " : lang === "hi" ? " प्रति " : " per "
+  const andWord = lang === "mr" ? " आणि " : lang === "hi" ? " और " : " and "
+  const pctWord = lang === "mr" ? " टक्के" : lang === "hi" ? " प्रतिशत" : " percent"
+
+  return rawText
     .replace(/[*#_`~>]/g, " ")
+    .replace(/(\d+(?:\.\d+)?)\s*%/g, `$1${pctWord}`)
+    .replace(/\s*\+\s*/g, andWord)
+    .replace(/\s*\/\s*/g, perWord)
+    .replace(/[:—]/g, ", ")
     .replace(/\s+/g, " ")
     .trim()
+}
+
+function splitSpeechChunks(rawText: string, lang: AppLang): string[] {
+  const clean = normalizeTextForSpeech(rawText, lang)
   if (!clean) return []
 
-  const sentences = clean.split(/(?<=[.।?!])\s+/)
+  // Keep Devanagari chunks <= 95 chars (~850 URL bytes) so remote Google हिन्दी never drops long items
+  const maxLen = lang === "en" ? 160 : 95
+  const sentences = clean.split(/(?<=[.।?!,])\s+/)
   const chunks: string[] = []
   let buffer = ""
 
   for (const s of sentences) {
-    if ((buffer + " " + s).trim().length <= 170) {
+    if ((buffer + " " + s).trim().length <= maxLen) {
       buffer = (buffer + " " + s).trim()
     } else {
       if (buffer) chunks.push(buffer)
-      if (s.length <= 170) {
+      if (s.length <= maxLen) {
         buffer = s
       } else {
-        // Hard-wrap overly long phrases by words cleanly for Chrome SpeechSynthesis
         const words = s.split(" ")
         let part = ""
         for (const w of words) {
-          if ((part + " " + w).trim().length <= 170) {
+          if ((part + " " + w).trim().length <= maxLen) {
             part = (part + " " + w).trim()
           } else {
             if (part) chunks.push(part)
@@ -78,8 +93,22 @@ export function useSpeechTts(lang: AppLang) {
   const [selectedVoiceURI, setSelectedVoiceURIState] = useState<string>("")
   const [speakingId, setSpeakingId] = useState<string | null>(null)
   const activeRunIdRef = useRef<number>(0)
+  const activeUtteranceRef = useRef<SpeechSynthesisUtterance | null>(null)
+  const startTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const keepAliveTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   const isSupported = typeof window !== "undefined" && "speechSynthesis" in window
+
+  const clearTimers = useCallback(() => {
+    if (startTimerRef.current) {
+      clearTimeout(startTimerRef.current)
+      startTimerRef.current = null
+    }
+    if (keepAliveTimerRef.current) {
+      clearInterval(keepAliveTimerRef.current)
+      keepAliveTimerRef.current = null
+    }
+  }, [])
 
   useEffect(() => {
     if (!isSupported) return
@@ -92,9 +121,11 @@ export function useSpeechTts(lang: AppLang) {
     return () => {
       window.speechSynthesis.removeEventListener("voiceschanged", loadVoices)
       activeRunIdRef.current += 1
+      clearTimers()
+      activeUtteranceRef.current = null
       window.speechSynthesis.cancel()
     }
-  }, [isSupported])
+  }, [isSupported, clearTimers])
 
   const orderedVoices = useMemo(() => {
     return [...voices].sort((a, b) => {
@@ -104,29 +135,25 @@ export function useSpeechTts(lang: AppLang) {
     })
   }, [voices, lang])
 
-  // Automatically pin the top-ranked regional voice (e.g. Google हिन्दी hi-IN for Hindi/Marathi)
+  // Automatically pin top-ranked voice (e.g. Google हिन्दी hi-IN for Hindi/Marathi)
   useEffect(() => {
     if (orderedVoices.length === 0) return
     setSelectedVoiceURIState(orderedVoices[0].voiceURI)
   }, [orderedVoices, lang])
 
-  const setSelectedVoiceURI = useCallback(
-    (uri: string) => {
-      setSelectedVoiceURIState(uri)
-      try {
-        localStorage.setItem(`krishimitra_tts_voice_${lang}`, uri)
-      } catch {}
-    },
-    [lang]
-  )
+  const setSelectedVoiceURI = useCallback((uri: string) => {
+    setSelectedVoiceURIState(uri)
+  }, [])
 
   const stop = useCallback(() => {
     activeRunIdRef.current += 1
+    clearTimers()
+    activeUtteranceRef.current = null
     if (isSupported) {
       window.speechSynthesis.cancel()
     }
     setSpeakingId(null)
-  }, [isSupported])
+  }, [isSupported, clearTimers])
 
   const speak = useCallback(
     (id: string, text: string) => {
@@ -137,48 +164,88 @@ export function useSpeechTts(lang: AppLang) {
       }
       activeRunIdRef.current += 1
       const runId = activeRunIdRef.current
+      clearTimers()
+      activeUtteranceRef.current = null
       window.speechSynthesis.cancel()
 
-      const chunks = splitSpeechChunks(text)
+      const chunks = splitSpeechChunks(text, lang)
       if (chunks.length === 0) return
 
-      const chosenVoice =
-        orderedVoices.find((v) => v.voiceURI === selectedVoiceURI) || orderedVoices[0] || null
+      const liveList = window.speechSynthesis.getVoices() || []
+      const sortedLive = [...liveList].sort(
+        (a, b) => scoreVoiceForLang(b, lang) - scoreVoiceForLang(a, lang)
+      )
+      const primaryVoice =
+        sortedLive.find((v) => v.voiceURI === selectedVoiceURI) ||
+        sortedLive[0] ||
+        orderedVoices[0] ||
+        null
+      const localFallbackVoice =
+        sortedLive.find(
+          (v) =>
+            v.localService &&
+            (v.lang.toLowerCase().startsWith(lang) ||
+              (lang === "mr" && v.lang.toLowerCase().startsWith("hi")))
+        ) || null
       const fallbackLocale = lang === "mr" ? "mr-IN" : lang === "hi" ? "hi-IN" : "en-IN"
 
       setSpeakingId(id)
       let idx = 0
+      let usedFallbackOnCurrent = false
+
+      keepAliveTimerRef.current = setInterval(() => {
+        if (activeRunIdRef.current !== runId) return
+        if (window.speechSynthesis.paused) {
+          window.speechSynthesis.resume()
+        }
+      }, 3500)
 
       const speakNext = () => {
         if (activeRunIdRef.current !== runId || idx >= chunks.length) {
           if (activeRunIdRef.current === runId) {
+            clearTimers()
+            activeUtteranceRef.current = null
             setSpeakingId(null)
           }
           return
         }
+        const voiceToUse = usedFallbackOnCurrent && localFallbackVoice ? localFallbackVoice : primaryVoice
         const utt = new SpeechSynthesisUtterance(chunks[idx])
-        if (chosenVoice) {
-          utt.voice = chosenVoice
-          utt.lang = chosenVoice.lang || fallbackLocale
+        if (voiceToUse) {
+          utt.voice = voiceToUse
+          utt.lang = voiceToUse.lang || fallbackLocale
         } else {
           utt.lang = fallbackLocale
         }
         utt.rate = 0.96
         utt.onend = () => {
+          usedFallbackOnCurrent = false
           idx += 1
           speakNext()
         }
         utt.onerror = () => {
-          if (activeRunIdRef.current === runId) {
-            setSpeakingId(null)
+          if (activeRunIdRef.current !== runId) return
+          if (!usedFallbackOnCurrent && localFallbackVoice && localFallbackVoice.voiceURI !== voiceToUse?.voiceURI) {
+            usedFallbackOnCurrent = true
+            speakNext()
+            return
           }
+          usedFallbackOnCurrent = false
+          idx += 1
+          speakNext()
         }
+        activeUtteranceRef.current = utt
         window.speechSynthesis.speak(utt)
       }
 
-      speakNext()
+      // Brief delay avoids Chrome's synchronous cancel()-before-speak() voice reset bug
+      startTimerRef.current = setTimeout(() => {
+        if (activeRunIdRef.current === runId) {
+          speakNext()
+        }
+      }, 45)
     },
-    [isSupported, speakingId, stop, orderedVoices, selectedVoiceURI, lang]
+    [isSupported, speakingId, stop, clearTimers, orderedVoices, selectedVoiceURI, lang]
   )
 
   return {
