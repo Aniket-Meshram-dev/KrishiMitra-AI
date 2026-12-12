@@ -1,4 +1,5 @@
 from collections import Counter
+from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, status, Header, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import func
@@ -939,6 +940,31 @@ def get_admin_overview(
     ranked_districts, unlinked_scans = _aggregate_district_activity(farmers, scans, tickets, user_by_id)
     top_districts = ranked_districts[:6]
 
+    # Real 7-day activity series (Scans, Soil Cards, Farmer Questions) from PostgreSQL
+    today_utc = datetime.now(timezone.utc).date()
+    day_keys = [(today_utc - timedelta(days=offset)) for offset in range(6, -1, -1)]
+    daily_buckets: Dict[str, Dict[str, Any]] = {
+        d.isoformat(): {"date": d.isoformat(), "label": d.strftime("%d %b"), "scans": 0, "soil": 0, "questions": 0}
+        for d in day_keys
+    }
+    for s in scans:
+        if s.scanned_at:
+            dk = s.scanned_at.date().isoformat()
+            if dk in daily_buckets:
+                daily_buckets[dk]["scans"] += 1
+    for sr in db.query(SoilHealthRecord.recorded_at).all():
+        dt = sr[0]
+        if dt:
+            dk = dt.date().isoformat()
+            if dk in daily_buckets:
+                daily_buckets[dk]["soil"] += 1
+    for t in tickets:
+        if t.created_at:
+            dk = t.created_at.date().isoformat()
+            if dk in daily_buckets:
+                daily_buckets[dk]["questions"] += 1
+    daily_activity = [daily_buckets[d.isoformat()] for d in day_keys]
+
     return {
         "counts": {
             "farmers_count": len(farmers),
@@ -963,6 +989,7 @@ def get_admin_overview(
         "recent_farmers": recent_farmers,
         "top_diseases": [{"label": k, "count": v} for k, v in disease_counter.most_common(5)],
         "top_districts": top_districts,
+        "daily_activity": daily_activity,
     }
 
 

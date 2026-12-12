@@ -1891,6 +1891,7 @@ def test_admin_connected_overview_reports_assign_and_settings():
         assert r_ov.status_code == 200
         assert r_ov.json()["counts"]["farmers_count"] >= 1
         assert r_ov.json()["counts"]["total_officers"] >= 1
+        assert len(r_ov.json()["daily_activity"]) == 7
 
         r_rep = client.get("/api/v1/admin/reports", headers={"Authorization": f"Bearer {admin_tok}"})
         assert r_rep.status_code == 200

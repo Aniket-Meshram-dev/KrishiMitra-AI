@@ -24,7 +24,19 @@ import {
   Sparkles,
   CheckCircle2,
   Clock,
+  Send,
+  TrendingUp,
 } from "lucide-react"
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+} from "recharts"
 import { apiClient } from "@/lib/api-client"
 import { useLanguage } from "@/lib/language-context"
 import { formatDate } from "@/lib/i18n"
@@ -57,6 +69,7 @@ export function AdminDashboardContent() {
   const recentFarmers: any[] = overview?.recent_farmers || []
   const topDiseases: any[] = overview?.top_diseases || []
   const topDistricts: any[] = overview?.top_districts || []
+  const dailyActivity: any[] = overview?.daily_activity || []
   const unlinkedScans: number = Number(counts.unlinked_scans || 0)
 
   const statsCards = [
@@ -188,8 +201,18 @@ export function AdminDashboardContent() {
               <RefreshCw className={`w-4 h-4 mr-2 ${loading ? "animate-spin" : ""}`} />
               {t("admin.refreshBtn", "Refresh")}
             </Button>
-            <Link href="/admin/officers">
+            <Link href="/admin/advisories">
               <Button size="sm" className="min-h-[42px] bg-white text-emerald-950 hover:bg-emerald-50 font-semibold gap-1.5">
+                <Send className="w-4 h-4" />
+                {language === "mr" ? "सूचना पाठवा" : language === "hi" ? "सूचना भेजें" : "Send Alert"}
+              </Button>
+            </Link>
+            <Link href="/admin/officers">
+              <Button
+                variant="outline"
+                size="sm"
+                className="min-h-[42px] gap-1.5 bg-white/10 hover:bg-white/20 text-white border-white/25"
+              >
                 <UserCheck className="w-4 h-4" />
                 {t("admin.officersLink", "Agricultural Officers")}
               </Button>
@@ -238,6 +261,64 @@ export function AdminDashboardContent() {
           )
         })}
       </div>
+
+      {/* Last 7-Day Activity Strip */}
+      <Card className="border-border/60 bg-card/85 backdrop-blur-sm rounded-2xl shadow-sm">
+        <CardHeader className="pb-3 flex flex-row items-center justify-between">
+          <div>
+            <CardTitle className="text-base flex items-center gap-2">
+              <TrendingUp className="w-4 h-4 text-primary" />
+              {language === "mr"
+                ? "गेल्या ७ दिवसांचे कामकाज"
+                : language === "hi"
+                  ? "पिछले 7 दिनों की गतिविधि"
+                  : "Activity Over Last 7 Days"}
+            </CardTitle>
+            <CardDescription>
+              {language === "mr"
+                ? "रोजच्या पानांच्या तपासण्या, माती कार्ड आणि शेतकरी प्रश्न"
+                : language === "hi"
+                  ? "दैनिक फसल जांच, मिट्टी कार्ड और किसान प्रश्न"
+                  : "Daily crop scans, soil card checks, and farmer help requests"}
+            </CardDescription>
+          </div>
+        </CardHeader>
+        <CardContent>
+          {loading ? (
+            <Skeleton className="h-48 w-full rounded-xl" />
+          ) : (
+            <div className="h-52 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={dailyActivity} margin={{ top: 6, right: 12, left: -16, bottom: 2 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+                  <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+                  <Tooltip />
+                  <Legend wrapperStyle={{ fontSize: 12 }} />
+                  <Bar
+                    dataKey="scans"
+                    name={language === "mr" ? "पीक तपासण्या" : language === "hi" ? "फसल जांच" : "Crop Scans"}
+                    fill="#15803d"
+                    radius={[5, 5, 0, 0]}
+                  />
+                  <Bar
+                    dataKey="soil"
+                    name={language === "mr" ? "माती कार्ड" : language === "hi" ? "मिट्टी कार्ड" : "Soil Cards"}
+                    fill="#0d9488"
+                    radius={[5, 5, 0, 0]}
+                  />
+                  <Bar
+                    dataKey="questions"
+                    name={language === "mr" ? "शेतकरी प्रश्न" : language === "hi" ? "किसान प्रश्न" : "Questions"}
+                    fill="#d97706"
+                    radius={[5, 5, 0, 0]}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {/* Disease Summary & District Activity */}
       <div className="grid lg:grid-cols-2 gap-6">
