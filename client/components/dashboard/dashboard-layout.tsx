@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/button"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Sheet, SheetContent, SheetTrigger, SheetTitle, SheetDescription } from "@/components/ui/sheet"
-import { ScrollArea } from "@/components/ui/scroll-area"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -157,9 +156,9 @@ function SidebarContent({
   onLogout: () => void
 }) {
   return (
-    <div className="flex flex-col h-full">
+    <div className="flex flex-col h-full min-h-0 overflow-hidden">
       {/* Logo & Language Switcher */}
-      <div className="p-4 border-b border-sidebar-border flex items-center justify-between">
+      <div className="p-4 border-b border-sidebar-border flex items-center justify-between shrink-0">
         <Link href="/" className="flex items-center gap-2">
           <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center">
             <Leaf className="w-6 h-6 text-primary-foreground" />
@@ -172,9 +171,9 @@ function SidebarContent({
         <LanguageSwitcher lang={lang} setLang={setLang} />
       </div>
 
-      {/* Navigation */}
-      <ScrollArea className="flex-1 py-4">
-        <nav className="px-3 space-y-1.5">
+      {/* Scrollable Navigation */}
+      <div className="flex-1 min-h-0 overflow-y-auto py-3">
+        <nav className="px-3 space-y-1 pb-2">
           {sidebarItems.map((link) => {
             const basePath = link.href.split("?")[0]
             const isActive = pathname === basePath
@@ -187,7 +186,7 @@ function SidebarContent({
                 href={link.href}
                 onClick={onNavigate}
                 className={cn(
-                  "flex items-center gap-3 px-3 py-3 rounded-xl text-sm font-medium transition-all group",
+                  "flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all group",
                   isActive
                     ? "bg-sidebar-primary text-sidebar-primary-foreground shadow-sm"
                     : "text-sidebar-foreground hover:bg-sidebar-accent"
@@ -235,10 +234,10 @@ function SidebarContent({
             )
           })}
         </nav>
-      </ScrollArea>
+      </div>
 
       {/* User Section */}
-      <div className="p-4 border-t border-sidebar-border">
+      <div className="p-4 border-t border-sidebar-border shrink-0">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" className="w-full justify-start gap-3 px-3 py-6 h-auto hover:bg-sidebar-accent">
