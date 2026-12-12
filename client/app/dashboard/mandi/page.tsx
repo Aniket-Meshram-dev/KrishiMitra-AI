@@ -33,6 +33,7 @@ import {
   Clock,
   Search,
   Loader2,
+  Download,
 } from "lucide-react"
 import {
   ResponsiveContainer,
@@ -61,6 +62,8 @@ export default function MandiPricesPage() {
   const [liveMandi, setLiveMandi] = useState<any>(null)
   const [loading, setLoading] = useState(false)
   const [fetchError, setFetchError] = useState(false)
+  const [primaryCrop, setPrimaryCrop] = useState<string>("")
+  const [showAllRows, setShowAllRows] = useState(false)
   const requestSeqRef = useRef(0)
 
   useEffect(() => {
@@ -71,6 +74,7 @@ export default function MandiPricesPage() {
         try {
           const u = JSON.parse(stored)
           if (u?.district) initialDistrict = u.district
+          if (u?.primary_crop) setPrimaryCrop(String(u.primary_crop))
         } catch {}
       }
     }
@@ -89,6 +93,7 @@ export default function MandiPricesPage() {
     if (!districtReady || !selectedDistrict) return
     setSelectedMarket("all")
     setSelectedHistoryCrop("")
+    setShowAllRows(false)
 
     let hadCachedPreview = false
     if (typeof window !== "undefined") {
@@ -145,6 +150,14 @@ export default function MandiPricesPage() {
     ? liveMandi.available_markets
     : Array.from(new Set(currentCommodities.map((c: any) => (c.market || "").trim()).filter(Boolean)))
 
+  const primaryToken = primaryCrop.toLowerCase().split("/")[0].trim()
+  const matchesPrimaryCrop = (item: any) =>
+    Boolean(
+      primaryToken &&
+        ((item?.crop || "").toLowerCase().includes(primaryToken) ||
+          (item?.raw_crop || "").toLowerCase().includes(primaryToken))
+    )
+
   const filteredPrices = currentCommodities.filter((p: any) => {
     const matchesMarket =
       selectedMarket === "all" || (p.market || "").trim().toLowerCase() === selectedMarket.toLowerCase()
@@ -156,7 +169,25 @@ export default function MandiPricesPage() {
     return matchesMarket && matchesSearch
   })
 
-  const mandiBarData = filteredPrices.slice(0, 8).map((c: any) => ({
+  const sortedFilteredPrices = [...filteredPrices].sort((a: any, b: any) => {
+    const aFav = matchesPrimaryCrop(a)
+    const bFav = matchesPrimaryCrop(b)
+    if (aFav !== bFav) return aFav ? -1 : 1
+    return 0
+  })
+
+  // Deduplicate Bar Chart so each bar shows a distinct crop (up to 8 unique crops)
+  const uniqueCropLots: any[] = []
+  const seenBarCrops = new Set<string>()
+  for (const item of sortedFilteredPrices) {
+    const k = String(item.raw_crop || item.crop || "").toLowerCase().trim()
+    if (!k || seenBarCrops.has(k)) continue
+    seenBarCrops.add(k)
+    uniqueCropLots.push(item)
+    if (uniqueCropLots.length >= 8) break
+  }
+
+  const mandiBarData = uniqueCropLots.map((c: any) => ({
     name: c.crop.length > 12 ? c.crop.slice(0, 11) + "…" : c.crop,
     Min: c.min_price ?? c.modal_price,
     Modal: c.modal_price,
@@ -165,19 +196,91 @@ export default function MandiPricesPage() {
 
   const historySeries = Array.isArray(liveMandi?.history_series) ? liveMandi.history_series : []
   const historyCrops: string[] = Array.from(new Set(historySeries.map((h: any) => h.commodity).filter(Boolean)))
+  const preferredHistoryCrop = primaryToken
+    ? historyCrops.find((c) => c.toLowerCase().includes(primaryToken))
+    : undefined
   const activeHistoryCrop =
     selectedHistoryCrop && historyCrops.includes(selectedHistoryCrop)
       ? selectedHistoryCrop
-      : historyCrops.find(
-          (c) => new Set(historySeries.filter((h: any) => h.commodity === c).map((h: any) => h.date)).size > 1
-        ) ||
-        historyCrops[0] ||
-        ""
-  const filteredHistorySeries = activeHistoryCrop
+      : (preferredHistoryCrop &&
+          new Set(historySeries.filter((h: any) => h.commodity === preferredHistoryCrop).map((h: any) => h.date)).size > 1
+          ? preferredHistoryCrop
+          : historyCrops.find(
+              (c) => new Set(historySeries.filter((h: any) => h.commodity === c).map((h: any) => h.date)).size > 1
+            ) ||
+            historyCrops[0] ||
+            "")
+
+  const rawCropHistory = activeHistoryCrop
     ? historySeries.filter((h: any) => h.commodity === activeHistoryCrop)
     : []
-  const distinctDates = new Set(filteredHistorySeries.map((h: any) => h.date))
-  const hasMultiDayTrend = distinctDates.size > 1
+  const marketFilteredHistory =
+    selectedMarket !== "all"
+      ? rawCropHistory.filter(
+          (h: any) => (h.market || "").trim().toLowerCase() === selectedMarket.toLowerCase()
+        )
+      : []
+  const baseHistoryRows = marketFilteredHistory.length > 0 ? marketFilteredHistory : rawCropHistory
+
+  // Aggregate daily Min / avg Modal / Max across markets so multiple lots on one day don't zigzag
+  const dailyMap = new Map<string, { mins: number[]; modals: number[]; maxs: number[] }>()
+  for (const row of baseHistoryRows) {
+    const dt = String(row.date || "").trim()
+    if (!dt) continue
+    const bucket = dailyMap.get(dt) || { mins: [], modals: [], maxs: [] }
+    const modal = Number(row.modal_price ?? 0)
+    const minP = Number(row.min_price ?? modal)
+    const maxP = Number(row.max_price ?? modal)
+    if (modal > 0) {
+      bucket.mins.push(minP)
+      bucket.modals.push(modal)
+      bucket.maxs.push(maxP)
+      dailyMap.set(dt, bucket)
+    }
+  }
+  const parseDmy = (dmy: string) => {
+    const parts = dmy.split("/")
+    if (parts.length === 3) return `${parts[2]}${parts[1]}${parts[0]}`
+    return dmy
+  }
+  const filteredHistorySeries = Array.from(dailyMap.entries())
+    .sort((a, b) => parseDmy(a[0]).localeCompare(parseDmy(b[0])))
+    .map(([date, vals]) => ({
+      date,
+      min_price: Math.min(...vals.mins),
+      modal_price: Math.round(vals.modals.reduce((s, v) => s + v, 0) / vals.modals.length),
+      max_price: Math.max(...vals.maxs),
+    }))
+  const hasMultiDayTrend = filteredHistorySeries.length > 1
+
+  const visibleTableRows = showAllRows ? sortedFilteredPrices : sortedFilteredPrices.slice(0, 15)
+
+  const handleExportCsv = () => {
+    if (sortedFilteredPrices.length === 0) return
+    const headers = ["Crop", "Variety", "APMC Market", "Arrival Date", "Min (INR/q)", "Modal (INR/q)", "Max (INR/q)", "Trend %"]
+    const lines = sortedFilteredPrices.map((r: any) =>
+      [
+        `"${String(r.crop || "").replace(/"/g, '""')}"`,
+        `"${String(r.variety || "Standard").replace(/"/g, '""')}"`,
+        `"${String(r.market || "").replace(/"/g, '""')}"`,
+        `"${String(r.arrival_date || "")}"`,
+        r.min_price ?? r.modal_price,
+        r.modal_price,
+        r.max_price ?? r.modal_price,
+        r.change_pct ?? 0,
+      ].join(",")
+    )
+    const csv = "\uFEFF" + [headers.join(","), ...lines].join("\n")
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement("a")
+    a.href = url
+    a.download = `krishimitra_mandi_${selectedDistrict || "maharashtra"}_${new Date().toISOString().slice(0, 10)}.csv`
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    URL.revokeObjectURL(url)
+  }
 
   const displayDistrict = liveMandi?.district || t(`districts.${selectedDistrict}`, selectedDistrict) || "Nashik"
 
@@ -338,13 +441,27 @@ export default function MandiPricesPage() {
 
             {/* Top Commodity Highlight Cards */}
             <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              {filteredPrices.slice(0, 4).map((item: any, index: number) => {
+              {sortedFilteredPrices.slice(0, 4).map((item: any, index: number) => {
                 const changeVal = item.change_pct ?? 0
+                const isFav = matchesPrimaryCrop(item)
                 return (
-                  <Card key={`${item.raw_crop || item.crop}-${item.market || "apmc"}-${index}`} className="border-border/50">
+                  <Card
+                    key={`${item.raw_crop || item.crop}-${item.market || "apmc"}-${index}`}
+                    className={cn(
+                      "border-border/50",
+                      isFav && "border-primary/50 bg-primary/5"
+                    )}
+                  >
                     <CardContent className="p-4">
-                      <div className="flex items-center justify-between mb-2">
-                        <span className="text-sm font-semibold text-foreground truncate">{item.crop}</span>
+                      <div className="flex items-center justify-between gap-1.5 mb-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="text-sm font-semibold text-foreground truncate">{item.crop}</span>
+                          {isFav && (
+                            <Badge variant="pill" className="text-[9px] px-1.5 py-0 flex-shrink-0">
+                              {t("dashboard.myCropBadge")}
+                            </Badge>
+                          )}
+                        </div>
                         <Badge
                           variant="secondary"
                           className={cn(
@@ -463,9 +580,20 @@ export default function MandiPricesPage() {
                     <CardTitle className="text-lg">{t("weather.detailedTitle")}</CardTitle>
                     <CardDescription>{t("weather.detailedSubtitle")}</CardDescription>
                   </div>
-                  <Badge variant="outline" className="text-xs w-fit">
-                    {liveMandi?.data_source || "Agmarknet"}
-                  </Badge>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <Badge variant="outline" className="text-xs w-fit">
+                      {liveMandi?.data_source || "Agmarknet"}
+                    </Badge>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-8 text-xs gap-1.5"
+                      onClick={handleExportCsv}
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      {t("weather.exportCsv")}
+                    </Button>
+                  </div>
                 </div>
               </CardHeader>
               <CardContent>
@@ -484,11 +612,24 @@ export default function MandiPricesPage() {
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {filteredPrices.map((item: any, index: number) => {
+                      {visibleTableRows.map((item: any, index: number) => {
                         const changeVal = item.change_pct ?? 0
+                        const isFav = matchesPrimaryCrop(item)
                         return (
-                          <TableRow key={`${item.raw_crop || item.crop}-${item.market || "apmc"}-${index}`}>
-                            <TableCell className="font-medium">{item.crop}</TableCell>
+                          <TableRow
+                            key={`${item.raw_crop || item.crop}-${item.market || "apmc"}-${index}`}
+                            className={isFav ? "bg-primary/5" : undefined}
+                          >
+                            <TableCell className="font-medium">
+                              <span className="inline-flex items-center gap-1.5">
+                                {item.crop}
+                                {isFav && (
+                                  <Badge variant="pill" className="text-[9px] px-1.5 py-0">
+                                    {t("dashboard.myCropBadge")}
+                                  </Badge>
+                                )}
+                              </span>
+                            </TableCell>
                             <TableCell className="text-muted-foreground">{item.variety || "Standard"}</TableCell>
                             <TableCell>
                               <div className="flex items-center gap-1">
@@ -529,6 +670,23 @@ export default function MandiPricesPage() {
                     </TableBody>
                   </Table>
                 </div>
+                {sortedFilteredPrices.length > 15 && (
+                  <div className="flex items-center justify-between gap-3 pt-4 mt-2 border-t border-border/50 text-xs text-muted-foreground">
+                    <span>
+                      {visibleTableRows.length} / {sortedFilteredPrices.length}
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setShowAllRows((prev) => !prev)}
+                      className="h-8 text-xs rounded-xl"
+                    >
+                      {showAllRows
+                        ? t("weather.showLessRows")
+                        : `${t("weather.showAllRows")} (${sortedFilteredPrices.length})`}
+                    </Button>
+                  </div>
+                )}
               </CardContent>
             </Card>
           </div>
