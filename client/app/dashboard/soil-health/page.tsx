@@ -37,11 +37,12 @@ import {
 import { apiClient } from "@/lib/api-client"
 import { useLanguage } from "@/lib/language-context"
 import { useSpeechTts } from "@/lib/use-speech-tts"
+import { MAHARASHTRA_DISTRICTS_LIST } from "@/lib/maharashtra-districts"
 
 export default function SoilHealthPage() {
   const router = useRouter()
   const { t, language } = useLanguage()
-  const [districts, setDistricts] = useState<any[]>([])
+  const [districts, setDistricts] = useState<any[]>(MAHARASHTRA_DISTRICTS_LIST)
   const [selectedDistrict, setSelectedDistrict] = useState("Nashik")
   const [selectedImage, setSelectedImage] = useState<string | null>(null)
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
@@ -93,7 +94,13 @@ export default function SoilHealthPage() {
       if (stored) {
         try {
           const u = JSON.parse(stored)
-          if (u?.district) setSelectedDistrict(u.district)
+          if (u?.district) {
+            const rawD = String(u.district).trim()
+            const matched = MAHARASHTRA_DISTRICTS_LIST.find(
+              (d) => d.name.toLowerCase() === rawD.toLowerCase() || d.key === rawD.toLowerCase()
+            )
+            setSelectedDistrict(matched ? matched.name : rawD)
+          }
         } catch {}
       }
     }
