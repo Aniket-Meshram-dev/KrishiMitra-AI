@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, Suspense } from "react"
+import { useState, useEffect, useRef, Suspense } from "react"
 import { useSearchParams } from "next/navigation"
 import { DashboardLayout } from "@/components/dashboard/dashboard-layout"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
@@ -9,30 +9,61 @@ import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Badge } from "@/components/ui/badge"
 import { EmptyState } from "@/components/ui/empty-state"
-import { 
-  Send, 
-  HelpCircle, 
-  CheckCircle2, 
-  Clock, 
-  AlertTriangle, 
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import {
+  Send,
+  HelpCircle,
+  CheckCircle2,
+  Clock,
+  AlertTriangle,
   MessageSquare,
   ShieldCheck,
-  Building2
+  Building2,
+  ImagePlus,
+  X,
+  PhoneCall,
+  Volume2,
+  VolumeX,
+  MapPin
 } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { useLanguage } from "@/lib/language-context"
 import { formatDate } from "@/lib/i18n"
+import { useSpeechTts } from "@/lib/use-speech-tts"
+
+interface CropOption {
+  key: string
+  value: string
+  label: string
+}
+
+interface DistrictOption {
+  key: string
+  name: string
+  mr: string
+  hi: string
+  en: string
+}
 
 function ConsultationContent() {
   const { lang, t } = useLanguage()
   const searchParams = useSearchParams()
-  const initialCrop = searchParams.get("crop") || "Tomato"
+  const initialCropParam = searchParams.get("crop") || ""
   const initialSubject = searchParams.get("subject") || ""
 
-  const [crop, setCrop] = useState(initialCrop)
+  const [crop, setCrop] = useState(initialCropParam || "Orange")
   const [subject, setSubject] = useState(initialSubject)
   const [description, setDescription] = useState("")
-  const [district, setDistrict] = useState("Nashik")
+  const [district, setDistrict] = useState("Amravati")
+  const [districtsList, setDistrictsList] = useState<DistrictOption[]>([])
+  const [cropsList, setCropsList] = useState<CropOption[]>([])
+  const [deskInfo, setDeskInfo] = useState<{ agro_zone?: string; soil_type?: string; kvk_helpline?: string } | null>(null)
   const [tickets, setTickets] = useState<any[]>([])
   const [loading, setLoading] = useState(false)
   const [submittedSuccess, setSubmittedSuccess] = useState(false)
@@ -40,16 +71,25 @@ function ConsultationContent() {
   const [currentUser, setCurrentUser] = useState<any>(null)
   const [reviewResponses, setReviewResponses] = useState<Record<number, string>>({})
   const [reviewingId, setReviewingId] = useState<number | null>(null)
+  const [selectedFile, setSelectedFile] = useState<File | null>(null)
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const { speakingId, speak, stop } = useSpeechTts(lang)
 
   useEffect(() => {
+    let active = true
+    let resolvedDistrict = "Amravati"
     if (typeof window !== "undefined") {
       const stored = localStorage.getItem("krishimitra_user")
       if (stored) {
         try {
           const u = JSON.parse(stored)
           setCurrentUser(u)
-          if (u?.district) setDistrict(u.district)
-          if (!searchParams.get("crop")) {
+          if (u?.district) {
+            resolvedDistrict = u.district
+            setDistrict(u.district)
+          }
+          if (!initialCropParam) {
             const firstCrop = Array.isArray(u?.crops) && u.crops.length > 0 ? u.crops[0] : u?.primary_crop
             if (firstCrop) setCrop(firstCrop)
           }
@@ -58,8 +98,71 @@ function ConsultationContent() {
         }
       }
     }
+
+    // Also pull backend farmer-stats so real primary_crops (e.g. Orange) auto-fill even if localStorage lacks crops[]
+    apiClient.getFarmerDashboardStats(lang)
+      .then((stats: any) => {
+        if (!active || !stats) return
+        if (stats.district) {
+          resolvedDistrict = stats.district
+          setDistrict(stats.district)
+        }
+        if (!initialCropParam && Array.isArray(stats.primary_crops) && stats.primary_crops.length > 0) {
+          setCrop(stats.primary_crops[0])
+        }
+      })
+      .catch(() => {})
+
     loadTickets()
+    return () => {
+      active = false
+    }
   }, [])
+
+  // Load all 36 Maharashtra districts + district KVK desk & all 39 crops
+  useEffect(() => {
+    let active = true
+    apiClient.getDistricts()
+      .then((res) => {
+        if (!active) return
+        if (Array.isArray(res?.districts)) setDistrictsList(res.districts)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [lang])
+
+  useEffect(() => {
+    let active = true
+    apiClient.getConsultationDesk(district, lang)
+      .then((desk) => {
+        if (!active || !desk) return
+        setDeskInfo({
+          agro_zone: desk.agro_zone,
+          soil_type: desk.soil_type,
+          kvk_helpline: desk.kvk_helpline,
+        })
+        if (Array.isArray(desk.supported_crops)) {
+          setCropsList(desk.supported_crops)
+          // Snap current crop string to canonical supported_crops value if prefix matches (e.g. "Orange" -> "Orange (Nagpur Santra)")
+          setCrop((prev) => {
+            const pLow = (prev || "").trim().toLowerCase()
+            if (!pLow) return desk.supported_crops[0]?.value || "Orange"
+            const exact = desk.supported_crops.find((c: CropOption) => c.value.toLowerCase() === pLow)
+            if (exact) return exact.value
+            const pref = desk.supported_crops.find(
+              (c: CropOption) => c.key === pLow || c.value.toLowerCase().startsWith(pLow)
+            )
+            return pref ? pref.value : prev
+          })
+        }
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [district, lang])
 
   const loadTickets = async () => {
     try {
@@ -86,23 +189,47 @@ function ConsultationContent() {
     }
   }
 
+  const handleImagePick = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    setSelectedFile(file)
+    const reader = new FileReader()
+    reader.onloadend = () => setPreviewUrl(reader.result as string)
+    reader.readAsDataURL(file)
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!description.trim()) return
     setLoading(true)
     setErrorMsg(null)
+    setSubmittedSuccess(false)
 
+    const cleanSubject = subject.trim() || `${crop} Advisory Request`
     try {
-      await apiClient.createConsultation({
-        crop,
-        subject: subject || `${crop} Advisory Request`,
-        description,
-        district
-      })
+      if (selectedFile) {
+        const fd = new FormData()
+        fd.append("crop", crop)
+        fd.append("subject", cleanSubject)
+        fd.append("description", description.trim())
+        fd.append("district", district)
+        fd.append("file", selectedFile)
+        await apiClient.createConsultationWithImage(fd)
+      } else {
+        await apiClient.createConsultation({
+          crop,
+          subject: cleanSubject,
+          description: description.trim(),
+          district
+        })
+      }
       setSubmittedSuccess(true)
       setDescription("")
       setSubject("")
-      loadTickets()
+      setSelectedFile(null)
+      setPreviewUrl(null)
+      if (fileInputRef.current) fileInputRef.current.value = ""
+      await loadTickets()
     } catch (e: any) {
       setErrorMsg(e.message || "Failed to submit consultation")
     } finally {
@@ -110,14 +237,28 @@ function ConsultationContent() {
     }
   }
 
+  const selectedCropLabel = cropsList.find((c) => c.value === crop)?.label || t(`crops.${crop}`, crop) || crop
+  const subjectPlaceholder =
+    lang === "mr"
+      ? `उदा. ${selectedCropLabel} झाडावर पिवळे डाग किंवा फळगळ दिसत आहे`
+      : lang === "hi"
+        ? `उदा. ${selectedCropLabel} की पत्तियों पर धब्बे या फल झड़ने की समस्या`
+        : `e.g. Leaf spots, curling, or fruit drop observed on ${selectedCropLabel}`
+
   return (
     <DashboardLayout>
       <div className="p-4 lg:p-8 space-y-6 max-w-6xl mx-auto">
         <div>
-          <div className="flex items-center gap-2 mb-1">
+          <div className="flex items-center gap-2 mb-1 flex-wrap">
             <Badge variant="outline" className="text-primary border-primary">
               {t("consult.deskBadge")}
             </Badge>
+            {deskInfo?.agro_zone && (
+              <Badge variant="secondary" className="text-xs gap-1">
+                <MapPin className="w-3 h-3 text-primary" />
+                {deskInfo.agro_zone}
+              </Badge>
+            )}
           </div>
           <h1 className="text-2xl lg:text-3xl font-bold text-foreground">
             {t("consult.title")}
@@ -141,7 +282,7 @@ function ConsultationContent() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
           {/* Submit Question */}
           <Card className="border-border">
             <CardHeader>
@@ -155,20 +296,61 @@ function ConsultationContent() {
             </CardHeader>
             <CardContent>
               <form onSubmit={handleSubmit} className="space-y-4">
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1">
                     <label className="text-xs font-semibold">{t("consult.cropLabel")}</label>
-                    <Input value={crop} onChange={(e) => setCrop(e.target.value)} placeholder="Tomato, Grape..." required />
+                    {cropsList.length > 0 ? (
+                      <Select value={crop} onValueChange={setCrop}>
+                        <SelectTrigger className="w-full">
+                          <SelectValue placeholder="Select crop" />
+                        </SelectTrigger>
+                        <SelectContent className="max-h-72">
+                          {!cropsList.some((c) => c.value === crop) && crop && (
+                            <SelectItem value={crop}>{crop}</SelectItem>
+                          )}
+                          {cropsList.map((c) => (
+                            <SelectItem key={c.key} value={c.value}>
+                              {c.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    ) : (
+                      <Input value={crop} onChange={(e) => setCrop(e.target.value)} required />
+                    )}
                   </div>
                   <div className="space-y-1">
                     <label className="text-xs font-semibold">{t("consult.districtLabel")}</label>
-                    <Input value={district} onChange={(e) => setDistrict(e.target.value)} placeholder="Nashik, Pune..." required />
+                    {districtsList.length > 0 ? (
+                      <Select value={district} onValueChange={setDistrict}>
+                        <SelectTrigger className="w-full">
+                          <SelectValue placeholder="Select district" />
+                        </SelectTrigger>
+                        <SelectContent className="max-h-72">
+                          {!districtsList.some((d) => d.name === district) && district && (
+                            <SelectItem value={district}>{district}</SelectItem>
+                          )}
+                          {districtsList.map((d) => (
+                            <SelectItem key={d.key} value={d.name}>
+                              {(d as any)[lang] || d.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    ) : (
+                      <Input value={district} onChange={(e) => setDistrict(e.target.value)} required />
+                    )}
                   </div>
                 </div>
 
                 <div className="space-y-1">
                   <label className="text-xs font-semibold">{t("consult.subjectLabel")}</label>
-                  <Input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder={t("consult.subjectPlaceholder")} required />
+                  <Input
+                    value={subject}
+                    onChange={(e) => setSubject(e.target.value)}
+                    placeholder={subjectPlaceholder}
+                    required
+                  />
                 </div>
 
                 <div className="space-y-1">
@@ -182,6 +364,56 @@ function ConsultationContent() {
                   />
                 </div>
 
+                {/* Optional Field/Leaf Photo Upload */}
+                <div className="space-y-2">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={handleImagePick}
+                  />
+                  <div className="flex items-center justify-between gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="text-xs gap-1.5"
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      <ImagePlus className="w-3.5 h-3.5" />
+                      {lang === "mr"
+                        ? "शेताचा / पानाचा फोटो जोडा (ऐच्छिक)"
+                        : lang === "hi"
+                          ? "खेत / पत्ती की फोटो जोड़ें (वैकल्पिक)"
+                          : "Attach Field / Leaf Photo (Optional)"}
+                    </Button>
+                    {previewUrl && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="text-xs text-destructive h-7 px-2"
+                        onClick={() => {
+                          setSelectedFile(null)
+                          setPreviewUrl(null)
+                          if (fileInputRef.current) fileInputRef.current.value = ""
+                        }}
+                      >
+                        <X className="w-3.5 h-3.5 mr-1" />
+                        {lang === "mr" ? "काढा" : lang === "hi" ? "हटाएं" : "Remove"}
+                      </Button>
+                    )}
+                  </div>
+                  {previewUrl && (
+                    <img
+                      src={previewUrl}
+                      alt="Selected field symptom"
+                      className="h-24 w-auto rounded-lg border border-border object-cover"
+                    />
+                  )}
+                </div>
+
                 <Button type="submit" className="w-full" disabled={loading}>
                   <Send className="w-4 h-4 mr-2" />
                   {loading ? t("consult.submitting") : t("consult.submitBtn")}
@@ -190,8 +422,42 @@ function ConsultationContent() {
             </CardContent>
           </Card>
 
-          {/* Existing Tickets */}
+          {/* Right Column: Regional Desk Info + Existing Tickets */}
           <div className="space-y-4">
+            {deskInfo && (
+              <Card className="border-primary/20 bg-primary/5">
+                <CardContent className="p-4 space-y-2">
+                  <div className="flex items-start justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                      <Building2 className="w-4 h-4 text-primary shrink-0" />
+                      <span>
+                        {lang === "mr"
+                          ? `${district} कृषी विज्ञान केंद्र (KVK) डेस्क`
+                          : lang === "hi"
+                            ? `${district} कृषि विज्ञान केंद्र (KVK) डेस्क`
+                            : `${district} Regional KVK & SAU Desk`}
+                      </span>
+                    </div>
+                    <Badge variant="outline" className="text-[11px] bg-background gap-1">
+                      <PhoneCall className="w-3 h-3 text-primary" />
+                      {deskInfo.kvk_helpline || "1800-180-1551"}
+                    </Badge>
+                  </div>
+                  {deskInfo.agro_zone && (
+                    <p className="text-xs text-muted-foreground">{deskInfo.agro_zone}</p>
+                  )}
+                  {deskInfo.soil_type && (
+                    <p className="text-[11px] text-muted-foreground">
+                      <strong className="text-foreground">
+                        {lang === "mr" ? "प्रमुख माती:" : lang === "hi" ? "प्रमुख मिट्टी:" : "Dominant Soil:"}
+                      </strong>{" "}
+                      {deskInfo.soil_type}
+                    </p>
+                  )}
+                </CardContent>
+              </Card>
+            )}
+
             <h3 className="font-bold text-sm text-foreground flex items-center gap-2">
               <MessageSquare className="w-4 h-4 text-primary" />
               {t("consult.historyTitle")}
@@ -213,15 +479,22 @@ function ConsultationContent() {
               tickets.map((ticket) => {
                 const cropDisplayName = t(`crops.${ticket.crop}`, ticket.crop) || ticket.crop
                 const statusBadgeText = ticket.status === "resolved" ? t("statuses.resolved") : t("statuses.pending")
+                const ttsKey = `ticket-${ticket.id}`
+                const isSpeakingTicket = speakingId === ttsKey
 
                 return (
                   <Card key={ticket.id} className="border-border p-4 space-y-3">
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
                           <Badge variant="outline" className="text-xs">
                             {cropDisplayName}
                           </Badge>
+                          {ticket.district && (
+                            <Badge variant="secondary" className="text-[11px]">
+                              {ticket.district}
+                            </Badge>
+                          )}
                           <span className="text-[11px] text-muted-foreground">
                             {formatDate(ticket.created_at, lang)}
                           </span>
@@ -233,15 +506,39 @@ function ConsultationContent() {
                       </Badge>
                     </div>
 
+                    {ticket.image_url && (
+                      <img
+                        src={ticket.image_url}
+                        alt={ticket.subject}
+                        className="max-h-40 w-auto rounded-lg border border-border object-cover"
+                      />
+                    )}
+
                     <p className="text-xs text-muted-foreground bg-muted/40 p-2.5 rounded-lg leading-relaxed">
                       {ticket.description}
                     </p>
 
                     {ticket.officer_response ? (
-                      <div className="p-3 bg-primary/10 rounded-xl border border-primary/20 space-y-1">
-                        <div className="flex items-center gap-1.5 text-xs font-bold text-primary">
-                          <ShieldCheck className="w-4 h-4" />
-                          {t("consult.prescriptionTitle")}
+                      <div className="p-3 bg-primary/10 rounded-xl border border-primary/20 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 text-xs font-bold text-primary">
+                            <ShieldCheck className="w-4 h-4" />
+                            {t("consult.prescriptionTitle")}
+                          </div>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7"
+                            onClick={() =>
+                              isSpeakingTicket
+                                ? stop()
+                                : speak(ttsKey, `${ticket.subject}. ${ticket.officer_response}`)
+                            }
+                            title={lang === "mr" ? "सल्ला ऐका" : lang === "hi" ? "सलाह सुनें" : "Listen prescription"}
+                          >
+                            {isSpeakingTicket ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                          </Button>
                         </div>
                         <p className="text-xs text-foreground leading-relaxed pl-5">
                           {ticket.officer_response}
@@ -301,3 +598,4 @@ export default function ExpertConsultationPage() {
     </Suspense>
   )
 }
+

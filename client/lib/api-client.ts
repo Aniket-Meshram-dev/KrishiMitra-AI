@@ -353,11 +353,34 @@ class ApiClient {
     return res.json();
   }
 
+  async getConsultationDesk(district = "Amravati", lang?: string) {
+    const activeLang = this.getActiveLang(lang);
+    const res = await fetch(
+      `${getApiBaseUrl()}/consultation/desk?district=${encodeURIComponent(district)}&lang=${activeLang}`,
+      { headers: this.getHeaders(false, activeLang) }
+    );
+    if (!res.ok) return null;
+    return res.json();
+  }
+
   async createConsultation(data: { crop: string; subject: string; description: string; district?: string }) {
     const res = await fetch(`${getApiBaseUrl()}/consultation/escalate`, {
       method: "POST",
       headers: this.getHeaders(),
       body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: "Failed to submit consultation" }));
+      throw new Error(err.detail || "Failed to submit consultation");
+    }
+    return res.json();
+  }
+
+  async createConsultationWithImage(formData: FormData) {
+    const res = await fetch(`${getApiBaseUrl()}/consultation/escalate-with-image`, {
+      method: "POST",
+      headers: this.getHeaders(true),
+      body: formData,
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ detail: "Failed to submit consultation" }));

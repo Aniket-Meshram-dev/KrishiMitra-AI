@@ -1425,6 +1425,57 @@ def test_mandi_partial_primary_merges_other_district_markets(monkeypatch):
     assert achalpur_soya[0]["modal_price"] == 7050
 
 
+def test_consultation_desk_and_escalate_with_image():
+    import io
+    import uuid
+    import numpy as np
+    from PIL import Image
+
+    r_desk = client.get("/api/v1/consultation/desk?district=Amravati&lang=en")
+    assert r_desk.status_code == 200
+    desk = r_desk.json()
+    assert "PDKV" in desk["agro_zone"]
+    assert len(desk["supported_crops"]) == 39
+
+    uniq_phone = f"95{str(uuid.uuid4().int)[:8]}"
+    r_reg = client.post(
+        "/api/v1/auth/register",
+        json={
+            "phone": uniq_phone,
+            "name": "Consult Test Farmer",
+            "password": "Password123!",
+            "district": "Amravati",
+            "taluka": "Morshi",
+            "crops": ["Orange"],
+        },
+    )
+    assert r_reg.status_code == 201
+    tok = r_reg.json()["access_token"]
+    headers = {"Authorization": f"Bearer {tok}"}
+
+    arr = np.full((120, 120, 3), [50, 140, 50], dtype=np.uint8)
+    buf = io.BytesIO()
+    Image.fromarray(arr).save(buf, format="JPEG")
+    buf.seek(0)
+
+    r_sub = client.post(
+        "/api/v1/consultation/escalate-with-image",
+        headers=headers,
+        data={
+            "crop": "Orange (Nagpur Santra)",
+            "subject": "Orange leaf curling",
+            "description": "Seen after light rain in Morshi orchard.",
+            "district": "Amravati",
+        },
+        files={"file": ("symptom.jpg", buf.getvalue(), "image/jpeg")},
+    )
+    assert r_sub.status_code == 201
+    ticket = r_sub.json()
+    assert ticket["crop"] == "Orange (Nagpur Santra)"
+    assert ticket["district"] == "Amravati"
+
+
+
 
 
 
