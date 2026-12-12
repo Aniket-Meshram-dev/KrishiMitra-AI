@@ -1,7 +1,6 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import Link from "next/link"
 import { DashboardLayout } from "@/components/dashboard/dashboard-layout"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -29,11 +28,7 @@ import {
   Building2,
   PhoneCall,
   KeyRound,
-  Camera,
-  FileSpreadsheet,
   TrendingUp,
-  Bot,
-  Stethoscope,
   Sparkles,
   Loader2,
   Calendar,
@@ -125,7 +120,14 @@ export default function FarmerProfilePage() {
     recommended_crops?: CropItem[]
     kvk_helpline?: string
   } | null>(null)
-  const [stats, setStats] = useState<any>(null)
+
+  const sameCrop = (a: string, b: string, key?: string) => {
+    const al = (a || "").trim().toLowerCase()
+    const bl = (b || "").trim().toLowerCase()
+    const abase = al.split("(")[0].trim()
+    const bbase = bl.split("(")[0].trim()
+    return al === bl || (key ? al === key.toLowerCase() : false) || (abase.length >= 3 && abase === bbase)
+  }
 
   // Password Change
   const [currentPassword, setCurrentPassword] = useState("")
@@ -135,17 +137,46 @@ export default function FarmerProfilePage() {
 
   useEffect(() => {
     let active = true
-    const init = async () => {
-      setLoading(true)
+
+    // Instant paint from cached profile so navigation feels instantaneous
+    if (typeof window !== "undefined") {
       try {
-        const [prof, distRes, stRes] = await Promise.all([
+        const rawU = localStorage.getItem("krishimitra_user")
+        const rawPlace = localStorage.getItem("krishimitra_weather_place")
+        const u = rawU ? JSON.parse(rawU) : null
+        const sp = rawPlace ? JSON.parse(rawPlace) : null
+        if (u) {
+          if (u.phone) setPhone(u.phone)
+          if (u.role) setRole(u.role)
+          if (u.name) setName(u.name)
+          if (u.district) setDistrict(u.district)
+          if (u.taluka) setTaluka(u.taluka)
+          if (u.village || sp?.village) setVillage(u.village || sp?.village || "")
+          if (Array.isArray(u.crops) && u.crops.length > 0) setSelectedCrops(u.crops)
+          else if (u.primary_crop) setSelectedCrops([u.primary_crop])
+          if (u.farm) {
+            if (u.farm.farm_name) setFarmName(u.farm.farm_name)
+            if (u.farm.land_area_acres) setLandAreaAcres(String(u.farm.land_area_acres))
+            if (u.farm.soil_type) setSoilType(u.farm.soil_type)
+            if (u.farm.irrigation_source) setIrrigationSource(u.farm.irrigation_source)
+            if (u.farm.cropping_season) setCroppingSeason(u.farm.cropping_season)
+            if (u.farm.preferred_apmc) setPreferredApmc(u.farm.preferred_apmc)
+          }
+          setLoading(false)
+        }
+      } catch {
+        // fallback to API loader
+      }
+    }
+
+    const init = async () => {
+      try {
+        const [prof, distRes] = await Promise.all([
           apiClient.getFullProfile(lang).catch(() => null),
           apiClient.getDistricts().catch(() => ({ districts: [] })),
-          apiClient.getFarmerDashboardStats(lang).catch(() => null),
         ])
         if (!active) return
         if (Array.isArray(distRes?.districts)) setDistrictsList(distRes.districts)
-        if (stRes) setStats(stRes)
 
         if (prof) {
           setPhone(prof.phone || "")
@@ -154,11 +185,32 @@ export default function FarmerProfilePage() {
           setName(prof.name || "")
           setDistrict(prof.district || "Amravati")
           setTaluka(prof.taluka || "")
-          setVillage(prof.village || "")
+
+          let resolvedVillage = prof.village || ""
+          if (!resolvedVillage && typeof window !== "undefined") {
+            try {
+              const sp = JSON.parse(localStorage.getItem("krishimitra_weather_place") || "null")
+              if (sp?.village && (!sp?.district || sp.district.toLowerCase() === (prof.district || "").toLowerCase())) {
+                resolvedVillage = sp.village
+              }
+            } catch {}
+          }
+          setVillage(resolvedVillage)
           setPreferredLang((prof.preferred_language as Language) || lang)
-          setSelectedCrops(Array.isArray(prof.crops) ? prof.crops : [])
-          if (Array.isArray(prof.supported_crops)) setSupportedCrops(prof.supported_crops)
+
+          const rawCrops: string[] = Array.isArray(prof.crops) ? prof.crops : []
+          const catalog: CropItem[] = Array.isArray(prof.supported_crops) ? prof.supported_crops : []
+          if (catalog.length > 0) setSupportedCrops(catalog)
+          const normalizedCrops = rawCrops.map((rc) => {
+            const found = catalog.find((sc) => sameCrop(rc, sc.value, sc.key))
+            return found ? found.value : rc
+          })
+          setSelectedCrops(Array.from(new Set(normalizedCrops)))
+
           if (prof.regional_desk) setRegionalDesk(prof.regional_desk)
+          if (Array.isArray(prof.district_markets) && prof.district_markets.length > 0) {
+            setDistrictMarkets(prof.district_markets)
+          }
           if (prof.farm) {
             setFarmName(prof.farm.farm_name || "")
             setLandAreaAcres(String(prof.farm.land_area_acres ?? 2.0))
@@ -178,7 +230,7 @@ export default function FarmerProfilePage() {
     }
   }, [lang])
 
-  // Load talukas + available APMC markets when district changes
+  // Load talukas instantly when district changes (no external Mandi API wait on profile load!)
   useEffect(() => {
     if (!district) return
     let active = true
@@ -195,17 +247,10 @@ export default function FarmerProfilePage() {
       ) as string[]
       setTalukasList(normalized)
     }).catch(() => {})
-
-    apiClient.getMandiPrices(district, lang).then((res) => {
-      if (!active) return
-      if (Array.isArray(res?.available_markets)) {
-        setDistrictMarkets(Array.from(new Set(res.available_markets.map((m: any) => String(m).trim()).filter(Boolean))))
-      }
-    }).catch(() => {})
     return () => {
       active = false
     }
-  }, [district, lang])
+  }, [district])
 
   // Load villages when district + taluka change
   useEffect(() => {
@@ -238,6 +283,11 @@ export default function FarmerProfilePage() {
     setVillage("")
     setCustomVillage("")
     setPreferredApmc("")
+    apiClient.getMandiPrices(nextDist, lang).then((res) => {
+      if (Array.isArray(res?.available_markets)) {
+        setDistrictMarkets(Array.from(new Set(res.available_markets.map((m: any) => String(m).trim()).filter(Boolean))))
+      }
+    }).catch(() => {})
   }
 
   const handleAutoDetectGps = () => {
@@ -267,11 +317,11 @@ export default function FarmerProfilePage() {
     )
   }
 
-  const toggleCrop = (cropValue: string) => {
+  const toggleCrop = (cropValue: string, cropKey?: string) => {
     setSelectedCrops((prev) => {
-      const exists = prev.some((c) => c.toLowerCase() === cropValue.toLowerCase())
+      const exists = prev.some((c) => sameCrop(c, cropValue, cropKey))
       if (exists) {
-        return prev.filter((c) => c.toLowerCase() !== cropValue.toLowerCase())
+        return prev.filter((c) => !sameCrop(c, cropValue, cropKey))
       }
       if (prev.length >= 6) return prev
       return [...prev, cropValue]
@@ -279,7 +329,7 @@ export default function FarmerProfilePage() {
   }
 
   const makePrimaryCrop = (cropValue: string) => {
-    setSelectedCrops((prev) => [cropValue, ...prev.filter((c) => c.toLowerCase() !== cropValue.toLowerCase())])
+    setSelectedCrops((prev) => [cropValue, ...prev.filter((c) => !sameCrop(c, cropValue))])
   }
 
   const handleSave = async (e: React.FormEvent) => {
@@ -467,8 +517,8 @@ export default function FarmerProfilePage() {
                   </div>
                 </div>
 
-                {/* Profile Completeness Meter */}
-                <div className="min-w-[210px] space-y-1.5 bg-background/80 p-3.5 rounded-xl border border-border/60">
+                {/* Profile Completeness Meter + Quick Save */}
+                <div className="min-w-[230px] space-y-2 bg-background/80 p-3.5 rounded-xl border border-border/60">
                   <div className="flex items-center justify-between text-xs font-semibold">
                     <span>
                       {lang === "mr" ? "प्रोफाइल पूर्णता" : lang === "hi" ? "प्रोफ़ाइल पूर्णता" : "Profile Completeness"}
@@ -481,43 +531,13 @@ export default function FarmerProfilePage() {
                       style={{ width: `${completenessPct}%` }}
                     />
                   </div>
-                  <p className="text-[11px] text-muted-foreground">
-                    {lang === "mr"
-                      ? "सर्व सल्ले, मंडी व योजना यावरून सानुकूल होतात."
-                      : lang === "hi"
-                        ? "सभी सलाह, मंडी और योजनाएं इसी से व्यक्तिगत होती हैं।"
-                        : "Personalizes Crop Advisory, Mandi, Weather & Schemes."}
-                  </p>
+                  <Button type="submit" form="farmer-profile-form" size="sm" disabled={saving} className="w-full h-8 text-xs gap-1.5">
+                    {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                    {lang === "mr" ? "प्रोफाइल जतन करा" : lang === "hi" ? "प्रोफ़ाइल सहेजें" : "Save Profile"}
+                  </Button>
                 </div>
               </CardContent>
             </Card>
-
-            {/* Activity Snapshot Strip */}
-            {stats && (
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-                {[
-                  { icon: Camera, label: lang === "mr" ? "पीक स्कॅन" : lang === "hi" ? "फसल स्कैन" : "Disease Scans", val: stats.total_scans ?? 0, href: "/dashboard/queries?type=scan" },
-                  { icon: FileSpreadsheet, label: lang === "mr" ? "माती कार्डे" : lang === "hi" ? "मृदा कार्ड" : "Soil Cards", val: stats.total_soil_records ?? 0, href: "/dashboard/queries?type=soil" },
-                  { icon: Sprout, label: lang === "mr" ? "पीक सल्ले" : lang === "hi" ? "फसल सलाह" : "Crop Advisories", val: stats.total_crop_recommendations ?? 0, href: "/dashboard/queries?type=crop" },
-                  { icon: Bot, label: lang === "mr" ? "AI प्रश्न" : lang === "hi" ? "AI प्रश्न" : "AI Questions", val: stats.total_chat_queries ?? 0, href: "/dashboard/queries?type=chat" },
-                  { icon: Stethoscope, label: lang === "mr" ? "तज्ज्ञ सल्ला" : lang === "hi" ? "विशेषज्ञ सलाह" : "Consultations", val: stats.total_tickets ?? 0, href: "/dashboard/queries?type=consultation" },
-                ].map((item) => (
-                  <Link key={item.label} href={item.href}>
-                    <Card className="hover:border-primary/40 transition-colors cursor-pointer">
-                      <CardContent className="p-3.5 flex items-center gap-3">
-                        <div className="w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                          <item.icon className="w-4 h-4" />
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-lg font-bold text-foreground leading-none">{item.val}</p>
-                          <p className="text-[11px] text-muted-foreground truncate mt-1">{item.label}</p>
-                        </div>
-                      </CardContent>
-                    </Card>
-                  </Link>
-                ))}
-              </div>
-            )}
 
             {saveSuccess && (
               <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-sm flex items-center gap-2">
@@ -539,7 +559,7 @@ export default function FarmerProfilePage() {
               </div>
             )}
 
-            <form onSubmit={handleSave} className="space-y-6">
+            <form id="farmer-profile-form" onSubmit={handleSave} className="space-y-6">
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
                 {/* 1. Identity & Location */}
                 <Card>
@@ -889,14 +909,14 @@ export default function FarmerProfilePage() {
                   {/* All 39 Crops Selector */}
                   <div className="flex flex-wrap gap-2 max-h-56 overflow-y-auto p-1">
                     {filteredSupportedCrops.map((c) => {
-                      const active = selectedCrops.some((sc) => sc.toLowerCase() === c.value.toLowerCase())
+                      const active = selectedCrops.some((sc) => sameCrop(sc, c.value, c.key))
                       return (
                         <Button
                           key={c.key}
                           type="button"
                           size="sm"
                           variant={active ? "default" : "outline"}
-                          onClick={() => toggleCrop(c.value)}
+                          onClick={() => toggleCrop(c.value, c.key)}
                           className="h-8 text-xs rounded-full"
                         >
                           {c.label}

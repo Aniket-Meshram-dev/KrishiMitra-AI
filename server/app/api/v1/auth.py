@@ -144,6 +144,27 @@ def _build_full_profile_payload(user: User, db: Session, lang: str = "en") -> Di
             "label": (cmeta.get("names") or {}).get(resolved_lang) or ck.title(),
         })
 
+    # Fast local DB lookup for district APMC markets (zero external network latency)
+    district_markets: List[str] = []
+    try:
+        from server.app.models.mandi import MandiPriceCache, MandiPriceHistory
+        d_canon = d_meta.get("name", user.district or "")
+        cached_m = db.query(MandiPriceCache).filter(MandiPriceCache.district.ilike(d_canon)).first()
+        if cached_m and cached_m.commodities_json:
+            rows = json.loads(cached_m.commodities_json)
+            district_markets = sorted({str(r.get("market") or "").strip() for r in rows if str(r.get("market") or "").strip()})
+        if not district_markets and d_canon:
+            hist_m = (
+                db.query(MandiPriceHistory.market)
+                .filter(MandiPriceHistory.district == d_canon)
+                .distinct()
+                .limit(30)
+                .all()
+            )
+            district_markets = sorted({str(r[0]).strip() for r in hist_m if r and r[0]})
+    except Exception:
+        district_markets = []
+
     return {
         "id": user.id,
         "phone": user.phone,
@@ -155,6 +176,7 @@ def _build_full_profile_payload(user: User, db: Session, lang: str = "en") -> Di
         "preferred_language": user.preferred_language or "mr",
         "created_at": user.created_at.isoformat() if user.created_at else None,
         "crops": crops,
+        "district_markets": district_markets,
         "farm": {
             "id": farm.id,
             "farm_name": farm.farm_name or f"{user.name}'s Farm",
