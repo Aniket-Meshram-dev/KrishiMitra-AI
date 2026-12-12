@@ -91,6 +91,8 @@ export const dictionaries = {
       "queriesDesc": "स्कॅन, माती व सल्ला नोंदी",
       "profile": "माझे शेत व प्रोफाइल",
       "profileDesc": "शेत जमीन, पिके व ठिकाण",
+      "help": "वापर मार्गदर्शक व FAQ",
+      "helpDesc": "ॲप कसे वापरावे व आवाज मदत",
       "admin": "प्रशासक पॅनेल",
       "adminDesc": "प्रणाली व्यवस्थापन"
     },
@@ -795,6 +797,8 @@ export const dictionaries = {
       "queriesDesc": "स्कैन, मृदा और सलाह रिकॉर्ड",
       "profile": "मेरा खेत व प्रोफ़ाइल",
       "profileDesc": "ज़मीन, फसलें व स्थान",
+      "help": "ऐप गाइड व सवाल-जवाब",
+      "helpDesc": "कैसे चलाएं व आवाज़ सहायता",
       "admin": "प्रशासक पैनल",
       "adminDesc": "सिस्टम प्रबंधन"
     },
@@ -1499,6 +1503,8 @@ export const dictionaries = {
       "queriesDesc": "Scans, Soil & Advisory Logs",
       "profile": "My Farm Profile",
       "profileDesc": "Land, Crops & Preferences",
+      "help": "App Guide & FAQs",
+      "helpDesc": "Beginner Manual & Audio Help",
       "admin": "Admin Console",
       "adminDesc": "System Administration"
     },

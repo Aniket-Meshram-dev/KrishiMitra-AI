@@ -1549,3 +1549,30 @@ def test_full_farmer_profile_and_password_change():
 
 
 
+
+
+def test_help_guide_multilingual_specs_and_filtering():
+    """Help & Beginner Guide API serves real platform specs, 3 languages, audio scripts, and category/search filters."""
+    for lang_code in ("en", "hi", "mr"):
+        r = client.get(f"/api/v1/help/guide?lang={lang_code}")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["lang"] == lang_code
+        specs = data["platform_specs"]
+        assert specs["districts_covered"] == 36
+        assert specs["supported_crops"] == 39
+        assert specs["kisan_call_centre"] == "1800-180-1551"
+        assert len(data["quick_start_steps"]) == 4
+        assert len(data["feature_manuals"]) >= 8
+        assert len(data["faqs"]) >= 10
+        assert len(data["photo_tips"]["do"]) >= 3
+        assert len(data["photo_tips"]["dont"]) >= 2
+        assert all(s.get("audio_script") for s in data["quick_start_steps"])
+        assert all(f.get("audio_script") for f in data["faqs"])
+
+    r_filtered = client.get("/api/v1/help/guide?lang=en&category=disease&q=confidence")
+    assert r_filtered.status_code == 200
+    f_data = r_filtered.json()
+    assert len(f_data["faqs"]) >= 1
+    assert all(m["category"] == "disease" for m in f_data["feature_manuals"])
+    assert all(fq["category"] == "disease" for fq in f_data["faqs"])

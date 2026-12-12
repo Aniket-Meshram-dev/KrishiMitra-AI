@@ -32,6 +32,7 @@ import {
   Award,
   Stethoscope,
   User as UserIcon,
+  HelpCircle,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useLanguage } from "@/lib/language-context"
@@ -97,6 +98,11 @@ const sidebarItems = [
     href: "/dashboard/profile",
     id: "profile",
     icon: UserIcon,
+  },
+  {
+    href: "/dashboard/help",
+    id: "help",
+    icon: HelpCircle,
   },
 ]
 

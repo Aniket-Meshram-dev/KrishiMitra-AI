@@ -523,6 +523,15 @@ class ApiClient {
     }
     return res.json();
   }
+
+  async getHelpGuide(lang?: string, category = "all", q = "") {
+    const activeLang = this.getActiveLang(lang);
+    const params = new URLSearchParams();
+    params.set("lang", activeLang);
+    if (category && category !== "all") params.set("category", category);
+    if (q.trim()) params.set("q", q.trim());
+    return this.get(`/help/guide?${params.toString()}`);
+  }
 }
 
 export const apiClient = new ApiClient();
