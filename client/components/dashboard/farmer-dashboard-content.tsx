@@ -205,7 +205,7 @@ export function FarmerDashboardContent() {
             )
             .catch(() => null),
           apiClient.getMandiPrices(district, lang, undefined, false).catch(() => null),
-          apiClient.getAdvisories(district).catch(() => null),
+          apiClient.getAdvisories(district, false, lang).catch(() => null),
         ])
         if (isMounted && weather) {
           setLiveWeather(weather)
@@ -664,7 +664,7 @@ export function FarmerDashboardContent() {
               <div key={adv.id} className="p-3 rounded-xl bg-background/80 border border-border/60 text-xs space-y-1">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-semibold text-foreground">{adv.title}</span>
-                  <Badge variant="secondary" className="text-[10px]">{adv.district}</Badge>
+                  <Badge variant="secondary" className="text-[10px]">{adv.district_label || adv.district}</Badge>
                 </div>
                 {adv.content && <p className="text-muted-foreground line-clamp-2">{adv.content}</p>}
               </div>

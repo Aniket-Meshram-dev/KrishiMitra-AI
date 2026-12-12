@@ -1074,9 +1074,29 @@ def test_v2_mandi_link_official_advisories_and_rate_limit(monkeypatch):
     assert r_create.status_code == 201
     adv_id = r_create.json()["id"]
 
-    r_list = client.get("/api/v1/advisories?district=Amravati")
+    r_list = client.get("/api/v1/advisories?district=Amravati&lang=mr")
     assert r_list.status_code == 200
-    assert any(a["id"] == adv_id for a in r_list.json()["advisories"])
+    assert "summary" in r_list.json()
+    matched_adv = next((a for a in r_list.json()["advisories"] if a["id"] == adv_id), None)
+    assert matched_adv is not None
+    assert matched_adv["district_label"] == "अमरावती"
+    assert isinstance(matched_adv["target_farmers_count"], int)
+
+    r_edit_forbid = client.patch(
+        f"/api/v1/advisories/{adv_id}",
+        headers={"Authorization": f"Bearer {farmer_tok}"},
+        json={"title": "Hacked Title"},
+    )
+    assert r_edit_forbid.status_code == 403
+
+    r_edit_ok = client.patch(
+        f"/api/v1/advisories/{adv_id}?lang=hi",
+        headers={"Authorization": f"Bearer {officer_tok}"},
+        json={"title": "Nagpur Santra Psylla Spray Alert v2", "advisory_type": "Spray Advisory"},
+    )
+    assert r_edit_ok.status_code == 200
+    assert r_edit_ok.json()["title"] == "Nagpur Santra Psylla Spray Alert v2"
+    assert r_edit_ok.json()["type_label"] == "छिड़काव सलाह"
 
     r_toggle = client.patch(f"/api/v1/advisories/{adv_id}/toggle", headers={"Authorization": f"Bearer {officer_tok}"})
     assert r_toggle.status_code == 200

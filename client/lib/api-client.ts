@@ -686,26 +686,58 @@ class ApiClient {
     });
   }
 
-  async getAdvisories(district?: string, includeInactive = false) {
+  async getAdvisories(district?: string, includeInactive = false, lang?: string) {
+    const activeLang = this.getActiveLang(lang);
     const params = new URLSearchParams();
     if (district) params.set("district", district);
     if (includeInactive) params.set("include_inactive", "true");
+    params.set("lang", activeLang);
     const q = params.toString();
-    return this.get(`/advisories${q ? "?" + q : ""}`);
+    return this.get(`/advisories?${q}`);
   }
 
-  async createAdvisory(data: {
-    title: string;
-    district?: string;
-    crop?: string;
-    content?: string;
-    advisory_type?: string;
-  }) {
-    return this.post("/advisories", data);
+  async createAdvisory(
+    data: {
+      title: string;
+      district?: string;
+      crop?: string;
+      content?: string;
+      advisory_type?: string;
+    },
+    lang?: string
+  ) {
+    const activeLang = this.getActiveLang(lang);
+    return this.post(`/advisories?lang=${encodeURIComponent(activeLang)}`, data);
   }
 
-  async toggleAdvisory(id: number) {
-    const res = await fetch(`${getApiBaseUrl()}/advisories/${id}/toggle`, {
+  async updateAdvisory(
+    id: number,
+    data: {
+      title?: string;
+      district?: string;
+      crop?: string;
+      content?: string;
+      advisory_type?: string;
+      is_active?: boolean;
+    },
+    lang?: string
+  ) {
+    const activeLang = this.getActiveLang(lang);
+    const res = await fetch(`${getApiBaseUrl()}/advisories/${id}?lang=${encodeURIComponent(activeLang)}`, {
+      method: "PATCH",
+      headers: this.getHeaders(),
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: "Failed to update advisory" }));
+      throw new Error(err.detail || "Failed to update advisory");
+    }
+    return res.json();
+  }
+
+  async toggleAdvisory(id: number, lang?: string) {
+    const activeLang = this.getActiveLang(lang);
+    const res = await fetch(`${getApiBaseUrl()}/advisories/${id}/toggle?lang=${encodeURIComponent(activeLang)}`, {
       method: "PATCH",
       headers: this.getHeaders(),
     });

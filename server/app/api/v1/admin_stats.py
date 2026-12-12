@@ -794,15 +794,101 @@ class AdvisoryCreateRequest(BaseModel):
     advisory_type: Optional[str] = Field("Official Broadcast", max_length=64)
 
 
-def _serialize_advisory(adv: OfficialAdvisory) -> Dict[str, Any]:
+class AdvisoryUpdateRequest(BaseModel):
+    title: Optional[str] = Field(None, min_length=3, max_length=255)
+    district: Optional[str] = Field(None, max_length=120)
+    crop: Optional[str] = Field(None, max_length=120)
+    content: Optional[str] = Field(None, max_length=2000)
+    advisory_type: Optional[str] = Field(None, max_length=64)
+    is_active: Optional[bool] = None
+
+
+_ALL_DISTRICTS_VALUES = {"", "all", "all maharashtra", "maharashtra", "संपूर्ण महाराष्ट्र", "पूरा महाराष्ट्र"}
+_ALL_CROPS_VALUES = {"", "all", "all crops", "सर्व पिके", "सभी फसलें"}
+
+
+def _localize_advisory_type(raw_type: Optional[str], lang: str) -> str:
+    val = (raw_type or "Official Broadcast").strip()
+    low = val.lower()
+    mapping = {
+        "official broadcast": {"mr": "अधिकृत सूचना", "hi": "आधिकारिक सूचना", "en": "Official Broadcast"},
+        "disease alert": {"mr": "रोग सतर्कता", "hi": "रोग चेतावनी", "en": "Disease Alert"},
+        "weather warning": {"mr": "हवामान इशारा", "hi": "मौसम चेतावनी", "en": "Weather Warning"},
+        "spray advisory": {"mr": "फवारणी सल्ला", "hi": "छिड़काव सलाह", "en": "Spray Advisory"},
+        "market update": {"mr": "बाजारभाव सूचना", "hi": "मंडी भाव सूचना", "en": "Market Update"},
+    }
+    entry = mapping.get(low)
+    return (entry.get(lang) or entry["en"]) if entry else val
+
+
+def _localize_advisory_district(raw_dist: Optional[str], lang: str) -> str:
+    val = (raw_dist or "All Maharashtra").strip()
+    if val.lower() in _ALL_DISTRICTS_VALUES:
+        return "संपूर्ण महाराष्ट्र" if lang == "mr" else ("पूरा महाराष्ट्र" if lang == "hi" else "All Maharashtra")
+    _, d_meta = get_district_meta(val)
+    return d_meta.get(lang) or d_meta.get("name") or val
+
+
+def _localize_advisory_crop(raw_crop: Optional[str], lang: str) -> str:
+    val = (raw_crop or "All Crops").strip()
+    if val.lower() in _ALL_CROPS_VALUES:
+        return "सर्व पिके" if lang == "mr" else ("सभी फसलें" if lang == "hi" else "All Crops")
+    return _localize_crop_name(val, lang)
+
+
+def _compute_advisory_reach(
+    adv_district: Optional[str],
+    farmer_counts_by_key: Dict[str, int],
+    total_active_farmers: int,
+) -> int:
+    d_raw = (adv_district or "").strip().lower()
+    if d_raw in _ALL_DISTRICTS_VALUES:
+        return total_active_farmers
+    parts = [p.strip() for p in d_raw.split(",") if p.strip()]
+    matched_keys = set()
+    for p in parts:
+        matched_keys.add(resolve_district_key(p) or p)
+    return sum(farmer_counts_by_key.get(k, 0) for k in matched_keys)
+
+
+def _load_active_farmer_district_map(db: Session) -> tuple:
+    counts_by_key: Dict[str, int] = {}
+    total_active = 0
+    rows = (
+        db.query(User.district, func.count(User.id))
+        .filter(User.role == "farmer", User.is_active != False)  # noqa: E712
+        .group_by(User.district)
+        .all()
+    )
+    for raw_dist, cnt in rows:
+        c = int(cnt or 0)
+        total_active += c
+        if raw_dist:
+            k = resolve_district_key(raw_dist) or raw_dist.strip().lower()
+            counts_by_key[k] = counts_by_key.get(k, 0) + c
+    return counts_by_key, total_active
+
+
+def _serialize_advisory(
+    adv: OfficialAdvisory,
+    lang: str = "en",
+    author_name: Optional[str] = None,
+    target_farmers_count: Optional[int] = None,
+) -> Dict[str, Any]:
     return {
         "id": adv.id,
         "title": adv.title,
         "district": adv.district,
+        "district_label": _localize_advisory_district(adv.district, lang),
         "crop": adv.crop,
+        "crop_label": _localize_advisory_crop(adv.crop, lang),
         "content": adv.content or "",
         "type": adv.advisory_type or "Official Broadcast",
+        "type_label": _localize_advisory_type(adv.advisory_type, lang),
         "is_active": bool(adv.is_active),
+        "created_by": adv.created_by,
+        "created_by_name": author_name,
+        "target_farmers_count": target_farmers_count,
         "date": adv.created_at.strftime("%d/%m/%Y") if adv.created_at else "",
         "created_at": adv.created_at.isoformat() if adv.created_at else None,
     }
@@ -812,13 +898,16 @@ def _serialize_advisory(adv: OfficialAdvisory) -> Dict[str, Any]:
 def list_official_advisories(
     district: Optional[str] = Query(None),
     include_inactive: bool = Query(False),
+    lang: Optional[str] = Query(None),
+    accept_language: Optional[str] = Header(None, alias="Accept-Language"),
     db: Session = Depends(get_db),
 ):
     """Returns real agricultural advisories stored in Postgres, optionally filtered by district."""
+    resolved_lang = _resolve_lang(lang, accept_language)
     query = db.query(OfficialAdvisory)
     if not include_inactive:
         query = query.filter(OfficialAdvisory.is_active == True)  # noqa: E712
-    rows = query.order_by(OfficialAdvisory.created_at.desc(), OfficialAdvisory.id.desc()).limit(50).all()
+    rows = query.order_by(OfficialAdvisory.created_at.desc(), OfficialAdvisory.id.desc()).limit(100).all()
 
     if district and district.strip():
         target_key = resolve_district_key(district) or district.strip().lower()
@@ -826,7 +915,7 @@ def list_official_advisories(
         filtered = []
         for r in rows:
             d_raw = (r.district or "").strip().lower()
-            if not d_raw or "all" in d_raw or "maharashtra" in d_raw:
+            if d_raw in _ALL_DISTRICTS_VALUES:
                 filtered.append(r)
                 continue
             parts = [p.strip() for p in d_raw.split(",") if p.strip()]
@@ -837,12 +926,42 @@ def list_official_advisories(
                 filtered.append(r)
         rows = filtered
 
-    return {"advisories": [_serialize_advisory(r) for r in rows], "total": len(rows)}
+    author_ids = {r.created_by for r in rows if r.created_by}
+    author_map: Dict[int, str] = {}
+    if author_ids:
+        author_map = {
+            u.id: u.name
+            for u in db.query(User.id, User.name).filter(User.id.in_(list(author_ids))).all()
+        }
+
+    farmer_dist_map, total_active_farmers = _load_active_farmer_district_map(db)
+    serialized = [
+        _serialize_advisory(
+            r,
+            lang=resolved_lang,
+            author_name=author_map.get(r.created_by) if r.created_by else None,
+            target_farmers_count=_compute_advisory_reach(r.district, farmer_dist_map, total_active_farmers),
+        )
+        for r in rows
+    ]
+    active_cnt = sum(1 for item in serialized if item["is_active"])
+    return {
+        "advisories": serialized,
+        "total": len(serialized),
+        "summary": {
+            "total": len(serialized),
+            "active": active_cnt,
+            "archived": len(serialized) - active_cnt,
+            "active_farmers_total": total_active_farmers,
+        },
+    }
 
 
 @router.post("/advisories", status_code=status.HTTP_201_CREATED)
 def create_official_advisory(
     payload: AdvisoryCreateRequest,
+    lang: Optional[str] = Query(None),
+    accept_language: Optional[str] = Header(None, alias="Accept-Language"),
     current_user: User = Depends(require_current_user),
     db: Session = Depends(get_db),
 ):
@@ -850,6 +969,7 @@ def create_official_advisory(
     if current_user.role not in ["admin", "officer"]:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only officers or admins can publish advisories")
 
+    resolved_lang = _resolve_lang(lang, accept_language)
     adv = OfficialAdvisory(
         title=payload.title.strip(),
         district=(payload.district or "All Maharashtra").strip(),
@@ -862,12 +982,63 @@ def create_official_advisory(
     db.add(adv)
     db.commit()
     db.refresh(adv)
-    return _serialize_advisory(adv)
+    farmer_dist_map, total_active_farmers = _load_active_farmer_district_map(db)
+    return _serialize_advisory(
+        adv,
+        lang=resolved_lang,
+        author_name=current_user.name,
+        target_farmers_count=_compute_advisory_reach(adv.district, farmer_dist_map, total_active_farmers),
+    )
+
+
+@router.patch("/advisories/{advisory_id}")
+def update_official_advisory(
+    advisory_id: int,
+    payload: AdvisoryUpdateRequest,
+    lang: Optional[str] = Query(None),
+    accept_language: Optional[str] = Header(None, alias="Accept-Language"),
+    current_user: User = Depends(require_current_user),
+    db: Session = Depends(get_db),
+):
+    """Allows verified officers and admins to edit an existing agricultural advisory cleanly."""
+    if current_user.role not in ["admin", "officer"]:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+
+    adv = db.query(OfficialAdvisory).filter(OfficialAdvisory.id == advisory_id).first()
+    if not adv:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Advisory not found")
+
+    if payload.title is not None and payload.title.strip():
+        adv.title = payload.title.strip()
+    if payload.district is not None and payload.district.strip():
+        adv.district = payload.district.strip()
+    if payload.crop is not None and payload.crop.strip():
+        adv.crop = payload.crop.strip()
+    if payload.content is not None:
+        adv.content = payload.content.strip()
+    if payload.advisory_type is not None and payload.advisory_type.strip():
+        adv.advisory_type = payload.advisory_type.strip()
+    if payload.is_active is not None:
+        adv.is_active = bool(payload.is_active)
+
+    db.commit()
+    db.refresh(adv)
+    resolved_lang = _resolve_lang(lang, accept_language)
+    author = db.query(User.name).filter(User.id == adv.created_by).first() if adv.created_by else None
+    farmer_dist_map, total_active_farmers = _load_active_farmer_district_map(db)
+    return _serialize_advisory(
+        adv,
+        lang=resolved_lang,
+        author_name=author[0] if author else None,
+        target_farmers_count=_compute_advisory_reach(adv.district, farmer_dist_map, total_active_farmers),
+    )
 
 
 @router.patch("/advisories/{advisory_id}/toggle")
 def toggle_official_advisory(
     advisory_id: int,
+    lang: Optional[str] = Query(None),
+    accept_language: Optional[str] = Header(None, alias="Accept-Language"),
     current_user: User = Depends(require_current_user),
     db: Session = Depends(get_db),
 ):
@@ -882,7 +1053,15 @@ def toggle_official_advisory(
     adv.is_active = not bool(adv.is_active)
     db.commit()
     db.refresh(adv)
-    return _serialize_advisory(adv)
+    resolved_lang = _resolve_lang(lang, accept_language)
+    author = db.query(User.name).filter(User.id == adv.created_by).first() if adv.created_by else None
+    farmer_dist_map, total_active_farmers = _load_active_farmer_district_map(db)
+    return _serialize_advisory(
+        adv,
+        lang=resolved_lang,
+        author_name=author[0] if author else None,
+        target_farmers_count=_compute_advisory_reach(adv.district, farmer_dist_map, total_active_farmers),
+    )
 
 
 def _require_admin(current_user: User = Depends(require_current_user)) -> User:
