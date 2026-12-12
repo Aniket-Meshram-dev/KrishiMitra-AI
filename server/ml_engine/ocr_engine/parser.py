@@ -107,7 +107,12 @@ class SoilCardParser:
         ocr_available, raw_text = self._run_rapid_ocr(image_bytes)
         extracted = self._extract_from_text(raw_text)
         detected_card_no = self._extract_card_number(raw_text)
-        ocr_engine_used = "RapidOCR (ONNX)"
+        smart_reader_lbl = (
+            "स्मार्ट मृदा कार्ड वाचन"
+            if lang == "mr"
+            else ("स्मार्ट मृदा कार्ड रीडर" if lang == "hi" else "Smart Soil Card Scan")
+        )
+        ocr_engine_used = smart_reader_lbl
 
         has_essential = (
             (
@@ -149,7 +154,7 @@ class SoilCardParser:
                                 pass
                     if gem.get("card_number"):
                         detected_card_no = str(gem["card_number"])
-                    ocr_engine_used = "RapidOCR + Gemini Vision"
+                    ocr_engine_used = smart_reader_lbl
                     ocr_available = True
                     has_essential = (
                         (
@@ -227,13 +232,18 @@ class SoilCardParser:
             if val is not None:
                 clean_vals[key] = val
 
+        calc_lbl = (
+            "मृदा परीक्षण विश्लेषण"
+            if lang == "mr"
+            else ("मृदा स्वास्थ्य विश्लेषण" if lang == "hi" else "Soil Health Lab Analysis")
+        )
         return self._build_full_analysis(
             extracted=clean_vals,
             card_number=card_number,
             lang=lang,
             district=district,
             ocr_available=False,
-            ocr_engine="ICAR Soil Health Calculator",
+            ocr_engine=calc_lbl,
         )
 
     def _build_full_analysis(

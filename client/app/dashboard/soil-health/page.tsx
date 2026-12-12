@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useRef, useEffect } from "react"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { DashboardLayout } from "@/components/dashboard/dashboard-layout"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
@@ -28,9 +29,14 @@ import {
   ArrowRight,
   X,
   Award,
+  Camera,
+  Volume2,
+  VolumeX,
+  History,
 } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { useLanguage } from "@/lib/language-context"
+import { useSpeechTts } from "@/lib/use-speech-tts"
 
 export default function SoilHealthPage() {
   const router = useRouter()
@@ -44,7 +50,11 @@ export default function SoilHealthPage() {
   const [result, setResult] = useState<any>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const cameraInputRef = useRef<HTMLInputElement>(null)
   const prevLangRef = useRef(language)
+  const [recentSoilQueries, setRecentSoilQueries] = useState<any[]>([])
+  const tts = useSpeechTts(language)
+  const isSpeaking = tts.speakingId === "soil-result"
 
   // Manual entry states (Macronutrients + Micronutrients)
   const [showManualForm, setShowManualForm] = useState(false)
@@ -90,7 +100,40 @@ export default function SoilHealthPage() {
     apiClient.getDistricts().then((res) => {
       if (res?.districts?.length) setDistricts(res.districts)
     }).catch(() => {})
+    loadRecentSoilQueries()
   }, [])
+
+  const loadRecentSoilQueries = async () => {
+    try {
+      const res = await apiClient.getAllQueries(language, "soil")
+      if (Array.isArray(res?.queries)) setRecentSoilQueries(res.queries.slice(0, 4))
+    } catch {}
+  }
+
+  useEffect(() => {
+    loadRecentSoilQueries()
+  }, [language])
+
+  const toggleSpeakSoil = () => {
+    if (!result) return
+    const parts: string[] = []
+    if (result.soil_health_score != null) {
+      parts.push(
+        language === "mr"
+          ? `मृदा आरोग्य गुणांक ${result.soil_health_score} पैकी १००. ${result.health_grade || ""}`
+          : language === "hi"
+          ? `मृदा स्वास्थ्य स्कोर ${result.soil_health_score} में से 100. ${result.health_grade || ""}`
+          : `Soil Health Score ${result.soil_health_score} out of 100. ${result.health_grade || ""}`
+      )
+    }
+    if (Array.isArray(result.recommended_amendments) && result.recommended_amendments.length > 0) {
+      parts.push(`${t("soil.amendmentsTitle")} ${result.recommended_amendments.join(". ")}`)
+    }
+    if (Array.isArray(result.suggested_crops) && result.suggested_crops.length > 0) {
+      parts.push(`${t("soil.suitableCropsTitle")} ${result.suggested_crops.join(", ")}`)
+    }
+    tts.speak("soil-result", parts.join(". "))
+  }
 
   const handleFile = (file: File) => {
     setSelectedFile(file)
@@ -134,6 +177,7 @@ export default function SoilHealthPage() {
     try {
       const data = await apiClient.parseSoilCard(selectedFile, selectedDistrict, language)
       setResult(data)
+      loadRecentSoilQueries()
       if (data.status === "unreadable") {
         setShowManualForm(true)
       } else if (data.extracted_values) {
@@ -187,6 +231,7 @@ export default function SoilHealthPage() {
         language
       )
       setResult(data)
+      loadRecentSoilQueries()
     } catch (e: any) {
       setErrorMsg(e.message || t("common.error"))
     } finally {
@@ -226,7 +271,7 @@ export default function SoilHealthPage() {
           <div>
             <div className="flex items-center gap-2 mb-1 flex-wrap">
               <Badge variant="outline" className="text-primary border-primary">
-                RapidOCR + Gemini Vision + ICAR Score
+                {t("soil.smartReaderBadge")}
               </Badge>
               <Badge variant="secondary">{t("soil.schemeBadge")}</Badge>
             </div>
@@ -267,7 +312,7 @@ export default function SoilHealthPage() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
           {/* Left: Upload + Manual Entry */}
           <div className="space-y-6">
             <Card className="border-border">
@@ -276,27 +321,57 @@ export default function SoilHealthPage() {
                 <CardDescription>{t("soil.uploadDesc")}</CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => e.target.files?.[0] && handleFile(e.target.files[0])}
+                  className="hidden"
+                />
+                <input
+                  ref={cameraInputRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  onChange={(e) => e.target.files?.[0] && handleFile(e.target.files[0])}
+                  className="hidden"
+                />
                 {!selectedImage ? (
                   <div
                     onClick={() => fileInputRef.current?.click()}
                     className="border-2 border-dashed border-border hover:border-primary/50 rounded-2xl p-8 text-center cursor-pointer transition-colors"
                   >
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept="image/*"
-                      onChange={(e) => e.target.files?.[0] && handleFile(e.target.files[0])}
-                      className="hidden"
-                    />
                     <div className="w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mx-auto mb-4">
                       <FileSpreadsheet className="w-8 h-8 text-primary" />
                     </div>
                     <h3 className="font-semibold text-foreground mb-1">{t("soil.uploadPrompt")}</h3>
                     <p className="text-xs text-muted-foreground mb-4">JPEG, PNG, WEBP</p>
-                    <Button variant="outline" size="sm" type="button">
-                      <Upload className="w-4 h-4 mr-2" />
-                      {t("soil.selectFile")}
-                    </Button>
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      <Button
+                        variant="default"
+                        size="sm"
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          cameraInputRef.current?.click()
+                        }}
+                      >
+                        <Camera className="w-4 h-4 mr-1.5" />
+                        {t("soil.cameraCapture")}
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          fileInputRef.current?.click()
+                        }}
+                      >
+                        <Upload className="w-4 h-4 mr-1.5" />
+                        {t("soil.selectFile")}
+                      </Button>
+                    </div>
                   </div>
                 ) : (
                   <div className="space-y-4">
@@ -373,10 +448,10 @@ export default function SoilHealthPage() {
                       {language === "mr" ? "सूक्ष्म अन्नद्रव्ये (ऐच्छिक - ppm)" : language === "hi" ? "सूक्ष्म पोषक तत्व (वैकल्पिक - ppm)" : "Micronutrients (Optional - ppm)"}
                     </p>
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                      <Input value={manualS} onChange={(e) => setManualS(e.target.value)} placeholder="Sulphur (S)" className="h-8 text-xs" />
-                      <Input value={manualZn} onChange={(e) => setManualZn(e.target.value)} placeholder="Zinc (Zn)" className="h-8 text-xs" />
-                      <Input value={manualFe} onChange={(e) => setManualFe(e.target.value)} placeholder="Iron (Fe)" className="h-8 text-xs" />
-                      <Input value={manualB} onChange={(e) => setManualB(e.target.value)} placeholder="Boron (B)" className="h-8 text-xs" />
+                      <Input value={manualS} onChange={(e) => setManualS(e.target.value)} placeholder={t("soil.placeholderS")} className="h-8 text-xs" />
+                      <Input value={manualZn} onChange={(e) => setManualZn(e.target.value)} placeholder={t("soil.placeholderZn")} className="h-8 text-xs" />
+                      <Input value={manualFe} onChange={(e) => setManualFe(e.target.value)} placeholder={t("soil.placeholderFe")} className="h-8 text-xs" />
+                      <Input value={manualB} onChange={(e) => setManualB(e.target.value)} placeholder={t("soil.placeholderB")} className="h-8 text-xs" />
                     </div>
                   </div>
 
@@ -398,7 +473,25 @@ export default function SoilHealthPage() {
                     <span className="text-xs text-muted-foreground">{result.ocr_engine || t("soil.cardRecordType")}</span>
                     <h3 className="font-bold text-foreground text-base">{result.card_number}</h3>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 px-2.5 text-xs rounded-full gap-1"
+                      onClick={toggleSpeakSoil}
+                    >
+                      {isSpeaking ? (
+                        <>
+                          <VolumeX className="w-3.5 h-3.5 text-destructive" />
+                          {t("soil.stopAudio")}
+                        </>
+                      ) : (
+                        <>
+                          <Volume2 className="w-3.5 h-3.5 text-primary" />
+                          {t("soil.listenAudio")}
+                        </>
+                      )}
+                    </Button>
                     <Button
                       size="sm"
                       variant="outline"
@@ -431,22 +524,27 @@ export default function SoilHealthPage() {
                     <Progress value={result.soil_health_score} className="h-2.5" />
                     {Array.isArray(result.score_breakdown) && result.score_breakdown.length > 0 && (
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 pt-1">
-                        {result.score_breakdown.map((item: any, idx: number) => (
-                          <div key={idx} className="flex items-center justify-between px-2 py-1 rounded bg-background/70 text-[11px] border border-border/50">
-                            <span className="truncate font-medium text-foreground">{item.parameter}</span>
+                        {result.score_breakdown.map((item: any, idx: number) => {
+                          const rawParam = String(item.parameter || "")
+                          const shortParam = rawParam.toLowerCase().includes("electrical conductivity")
+                            ? "EC (Salinity)"
+                            : rawParam
+                          return (
+                          <div key={idx} className="flex items-center justify-between px-2 py-1 rounded bg-background/70 text-[11px] border border-border/50 gap-1">
+                            <span className="truncate font-medium text-foreground">{shortParam}</span>
                             <span
                               className={
                                 item.status === "optimal"
-                                  ? "font-bold text-emerald-600 ml-1"
+                                  ? "font-bold text-emerald-600 flex-shrink-0"
                                   : item.status === "moderate"
-                                  ? "font-bold text-amber-600 ml-1"
-                                  : "font-bold text-red-600 ml-1"
+                                  ? "font-bold text-amber-600 flex-shrink-0"
+                                  : "font-bold text-red-600 flex-shrink-0"
                               }
                             >
                               {item.earned}/{item.possible}
                             </span>
                           </div>
-                        ))}
+                        )})}
                       </div>
                     )}
                   </div>
@@ -583,18 +681,69 @@ export default function SoilHealthPage() {
                 )}
               </Card>
             ) : (
-              <Card className="border-border border-dashed h-full min-h-[300px] flex items-center justify-center text-center p-8">
-                <div className="space-y-2">
-                  <div className="w-12 h-12 rounded-full bg-primary/10 text-primary flex items-center justify-center mx-auto">
-                    <FileSpreadsheet className="w-6 h-6" />
+              <Card className="border-border border-dashed min-h-[300px] flex items-center justify-center p-6 sm:p-8">
+                <div className="space-y-4 max-w-sm w-full">
+                  <div className="text-center space-y-2">
+                    <div className="w-12 h-12 rounded-full bg-primary/10 text-primary flex items-center justify-center mx-auto">
+                      <FileSpreadsheet className="w-6 h-6" />
+                    </div>
+                    <h3 className="font-semibold text-foreground text-sm">{t("soil.emptyTitle")}</h3>
                   </div>
-                  <h3 className="font-semibold text-foreground text-sm">{t("soil.emptyTitle")}</h3>
-                  <p className="text-xs text-muted-foreground max-w-xs">{t("soil.emptyDesc")}</p>
+                  <div className="space-y-2.5 text-left text-xs text-muted-foreground">
+                    {[t("soil.howStep1"), t("soil.howStep2"), t("soil.howStep3")].map((stepText, idx) => (
+                      <div key={idx} className="flex items-start gap-2.5 p-2.5 rounded-xl bg-muted/40 border border-border/50">
+                        <span className="w-5 h-5 rounded-full bg-primary text-primary-foreground text-[11px] font-bold flex items-center justify-center flex-shrink-0">
+                          {idx + 1}
+                        </span>
+                        <span className="leading-relaxed">{stepText}</span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               </Card>
             )}
           </div>
         </div>
+
+        {recentSoilQueries.length > 0 && (
+          <Card className="border-border">
+            <CardHeader className="py-3.5 flex flex-row items-center justify-between gap-2">
+              <CardTitle className="text-sm flex items-center gap-1.5">
+                <History className="w-4 h-4 text-primary" />
+                {t("soil.recentTitle")}
+              </CardTitle>
+              <Link
+                href="/dashboard/queries?type=soil"
+                className="text-xs font-semibold text-primary hover:underline inline-flex items-center gap-1"
+              >
+                {t("dashboard.viewAllQueries")}
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </CardHeader>
+            <CardContent className="pt-0 pb-4 grid sm:grid-cols-2 gap-2.5">
+              {recentSoilQueries.map((item: any, idx: number) => (
+                <Link
+                  key={item.id || idx}
+                  href={`/dashboard/queries?id=${encodeURIComponent(item.id)}`}
+                  className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border/60 bg-muted/30 hover:bg-muted/60 hover:border-primary/40 transition-colors text-xs group"
+                >
+                  <div className="min-w-0">
+                    <p className="font-semibold text-foreground group-hover:text-primary transition-colors truncate">
+                      {item.title}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground mt-0.5 truncate">{item.subtitle}</p>
+                  </div>
+                  <Badge
+                    variant={item.status === "healthy" ? "success" : "warning"}
+                    className="flex-shrink-0 text-[10px]"
+                  >
+                    {item.status_label || t("statuses.resolved")}
+                  </Badge>
+                </Link>
+              ))}
+            </CardContent>
+          </Card>
+        )}
       </div>
     </DashboardLayout>
   )
