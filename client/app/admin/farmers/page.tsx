@@ -152,6 +152,8 @@ function AdminFarmersInner() {
   const [statusFilter, setStatusFilter] = useState("all")
   const [cropFilter, setCropFilter] = useState("all")
   const [sortBy, setSortBy] = useState("newest")
+  const [currentPage, setCurrentPage] = useState(1)
+  const PAGE_SIZE = 15
 
   // Activity Modal
   const [inspectOpen, setInspectOpen] = useState(false)
@@ -331,7 +333,19 @@ function AdminFarmersInner() {
     setDistrictFilter("all")
     setStatusFilter("all")
     setCropFilter("all")
+    setCurrentPage(1)
   }
+
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [searchTerm, districtFilter, statusFilter, cropFilter, sortBy])
+
+  const totalPages = Math.max(1, Math.ceil(filteredFarmers.length / PAGE_SIZE))
+  const safePage = Math.min(currentPage, totalPages)
+  const paginatedFarmers = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE
+    return filteredFarmers.slice(start, start + PAGE_SIZE)
+  }, [filteredFarmers, safePage])
 
   const executeToggleFarmerStatus = async () => {
     if (!confirmFarmer) return
@@ -457,12 +471,14 @@ function AdminFarmersInner() {
           : language === "hi"
             ? `${totalAcres} एकड़`
             : `${totalAcres} Acres`,
-      sub:
-        language === "mr"
-          ? `${summary?.districts_count ?? districtOptions.length} जिल्ह्यांमधील शेतकरी`
+      sub: (() => {
+        const distCount = summary?.districts_count ?? districtOptions.length
+        return language === "mr"
+          ? `${distCount} जिल्ह्यांमधील शेतकरी`
           : language === "hi"
-            ? `${summary?.districts_count ?? districtOptions.length} जिलों के किसान`
-            : `Across ${summary?.districts_count ?? districtOptions.length} districts`,
+            ? `${distCount} जिलों के किसान`
+            : `Across ${distCount} ${distCount === 1 ? "district" : "districts"}`
+      })(),
       icon: LandPlot,
       color: "bg-emerald-500/10 text-emerald-600",
     },
@@ -795,7 +811,7 @@ function AdminFarmersInner() {
               <>
                 {/* Mobile Responsive Cards (< md) */}
                 <div className="md:hidden space-y-3">
-                  {filteredFarmers.map((f) => {
+                  {paginatedFarmers.map((f) => {
                     const isActive = f.is_active !== false
                     const cropList =
                       Array.isArray(f.crops_localized) && f.crops_localized.length > 0
@@ -946,7 +962,7 @@ function AdminFarmersInner() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
-                      {filteredFarmers.map((f) => {
+                      {paginatedFarmers.map((f) => {
                         const isActive = f.is_active !== false
                         const cropList =
                           Array.isArray(f.crops_localized) && f.crops_localized.length > 0
@@ -1126,6 +1142,38 @@ function AdminFarmersInner() {
                     </tbody>
                   </table>
                 </div>
+
+                {totalPages > 1 && (
+                  <div className="flex items-center justify-between gap-3 pt-4 border-t border-border/60 text-xs text-muted-foreground">
+                    <span>
+                      {language === "mr"
+                        ? `पृष्ठ ${safePage} / ${totalPages} (एकूण ${filteredFarmers.length})`
+                        : language === "hi"
+                          ? `पृष्ठ ${safePage} / ${totalPages} (कुल ${filteredFarmers.length})`
+                          : `Page ${safePage} of ${totalPages} (${filteredFarmers.length} farmers)`}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={safePage <= 1}
+                        onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                        className="h-8 text-xs"
+                      >
+                        {language === "mr" ? "मागील" : language === "hi" ? "पिछला" : "Previous"}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={safePage >= totalPages}
+                        onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                        className="h-8 text-xs"
+                      >
+                        {language === "mr" ? "पुढील" : language === "hi" ? "अगला" : "Next"}
+                      </Button>
+                    </div>
+                  </div>
+                )}
               </>
             )}
           </CardContent>
@@ -1556,7 +1604,14 @@ function AdminFarmersInner() {
                 </Tabs>
 
                 <DialogFooter className="flex-col sm:flex-row gap-2 pt-2 border-t border-border/60">
-                  <Link href="/admin/advisories" className="w-full sm:w-auto">
+                  <Link
+                    href={
+                      inspectData.farmer.district
+                        ? `/admin/advisories?district=${encodeURIComponent(inspectData.farmer.district)}`
+                        : "/admin/advisories"
+                    }
+                    className="w-full sm:w-auto"
+                  >
                     <Button variant="outline" size="sm" className="w-full gap-1.5">
                       <Send className="w-3.5 h-3.5" />
                       {language === "mr" ? "सूचना पाठवा" : language === "hi" ? "सूचना भेजें" : "Send Alert"}

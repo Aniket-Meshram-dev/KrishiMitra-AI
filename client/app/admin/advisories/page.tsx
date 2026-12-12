@@ -1,6 +1,7 @@
 "use client"
 
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect, useCallback, Suspense } from "react"
+import { useSearchParams } from "next/navigation"
 import { AdminLayout } from "@/components/admin/admin-layout"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -45,18 +46,40 @@ const ADVISORY_CROPS = [
   "Banana",
 ]
 
-export default function AdminAdvisoriesPage() {
+function resolveAdvisoryDistrict(raw?: string | null): string {
+  if (!raw) return "All Maharashtra"
+  const q = raw.trim().toLowerCase()
+  const match = MAHARASHTRA_DISTRICTS_LIST.find(
+    (d) =>
+      d.en.toLowerCase() === q ||
+      d.name.toLowerCase() === q ||
+      d.key.toLowerCase() === q ||
+      d.mr.toLowerCase() === q ||
+      d.hi.toLowerCase() === q
+  )
+  return match ? match.en : "All Maharashtra"
+}
+
+function AdminAdvisoriesInner() {
   const { language, t } = useLanguage()
+  const searchParams = useSearchParams()
+  const districtParam = searchParams.get("district")
   const [advisories, setAdvisories] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [title, setTitle] = useState("")
-  const [district, setDistrict] = useState("All Maharashtra")
+  const [district, setDistrict] = useState(() => resolveAdvisoryDistrict(districtParam))
   const [crop, setCrop] = useState("All Crops")
   const [advisoryType, setAdvisoryType] = useState("Official Broadcast")
   const [content, setContent] = useState("")
   const [published, setPublished] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (districtParam) {
+      setDistrict(resolveAdvisoryDistrict(districtParam))
+    }
+  }, [districtParam])
 
   const loadAdvisories = useCallback(async () => {
     setLoading(true)
@@ -357,5 +380,13 @@ export default function AdminAdvisoriesPage() {
         </div>
       </div>
     </AdminLayout>
+  )
+}
+
+export default function AdminAdvisoriesPage() {
+  return (
+    <Suspense fallback={<div className="p-8 text-center text-sm text-muted-foreground">Loading...</div>}>
+      <AdminAdvisoriesInner />
+    </Suspense>
   )
 }

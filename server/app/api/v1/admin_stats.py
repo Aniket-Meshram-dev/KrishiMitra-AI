@@ -533,12 +533,30 @@ def get_farmer_all_queries(
         "counts": counts,
     }
 
+_ADVISORY_SEASON_MODES = [
+    {"value": "all", "mr": "सर्व हंगाम", "hi": "सभी मौसम", "en": "All Seasons"},
+    {"value": "fertilizer", "mr": "खत वेळापत्रक", "hi": "खाद योजना", "en": "Fertilizer Plan"},
+]
+
+
 def _localize_option(options: List[Dict[str, str]], raw_val: Optional[str], lang: str) -> str:
     val = (raw_val or "").strip()
     if not val:
         return ""
     low = val.lower()
     for opt in options:
+        if (opt.get("value") or "").lower() == low:
+            return opt.get(lang) or opt.get("en") or val
+    return val
+
+
+def _localize_season_or_mode(raw_val: Optional[str], lang: str) -> str:
+    val = (raw_val or "").strip()
+    if not val:
+        return ""
+    combined = list(_PROFILE_SEASON_OPTIONS) + _ADVISORY_SEASON_MODES
+    low = val.lower()
+    for opt in combined:
         if (opt.get("value") or "").lower() == low:
             return opt.get(lang) or opt.get("en") or val
     return val
@@ -1275,7 +1293,7 @@ def get_admin_farmer_activity(
             "top_crop_label": _localize_crop_name(r.top_crop, resolved_lang),
             "confidence_pct": r.confidence_pct,
             "season": r.season,
-            "season_label": _localize_option(_PROFILE_SEASON_OPTIONS, r.season, resolved_lang),
+            "season_label": _localize_season_or_mode(r.season, resolved_lang),
             "created_at": r.created_at.isoformat() if r.created_at else None,
         })
 
