@@ -1897,11 +1897,33 @@ def test_admin_connected_overview_reports_assign_and_settings():
         assert r_rep.status_code == 200
         assert "district_breakdown" in r_rep.json()
 
-        # 3. Admin inspects Farmer Activity & toggles Farmer status
-        r_act = client.get(f"/api/v1/admin/farmers/{farmer_u.id}/activity", headers={"Authorization": f"Bearer {admin_tok}"})
+        # 3. Admin inspects Farmer Directory & Activity (including localized fields & real counts)
+        r_farmers = client.get("/api/v1/admin/farmers?lang=hi", headers={"Authorization": f"Bearer {admin_tok}"})
+        assert r_farmers.status_code == 200
+        f_payload = r_farmers.json()
+        assert "summary" in f_payload
+        assert f_payload["summary"]["total_farmers"] >= 1
+        matched_farmer = next((item for item in f_payload["farmers"] if item["id"] == farmer_u.id), None)
+        assert matched_farmer is not None
+        assert matched_farmer["land_area_acres"] == 4.5
+        assert "profile_completeness" in matched_farmer
+        assert "last_active_at" in matched_farmer
+
+        r_act = client.get(f"/api/v1/admin/farmers/{farmer_u.id}/activity?lang=hi", headers={"Authorization": f"Bearer {admin_tok}"})
         assert r_act.status_code == 200
-        assert r_act.json()["farmer"]["land_area_acres"] == 4.5
-        assert "Orange" in r_act.json()["farmer"]["crops"]
+        act_body = r_act.json()
+        assert act_body["farmer"]["land_area_acres"] == 4.5
+        assert "Orange" in act_body["farmer"]["crops"]
+        assert "counts" in act_body
+        assert "crop_recommendations" in act_body
+        assert "chat_queries" in act_body
+
+        # Non-admin cannot toggle farmer status
+        assert client.patch(
+            f"/api/v1/admin/farmers/{farmer_u.id}/status",
+            headers={"Authorization": f"Bearer {officer_tok}"},
+            json={"is_active": False},
+        ).status_code == 403
 
         # 4. Admin assigns ticket to Extension Officer -> Officer prescribes -> Farmer receives answer
         r_assign = client.patch(

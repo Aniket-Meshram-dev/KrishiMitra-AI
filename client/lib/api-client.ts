@@ -548,16 +548,18 @@ class ApiClient {
     return res.json();
   }
 
-  async getAdminFarmers() {
-    return this.get("/admin/farmers");
+  async getAdminFarmers(lang?: string) {
+    const q = lang ? `?lang=${encodeURIComponent(lang)}` : "";
+    return this.get(`/admin/farmers${q}`);
   }
 
   async getAdminOverview() {
     return this.get("/admin/overview");
   }
 
-  async getAdminFarmerActivity(farmerId: number) {
-    return this.get(`/admin/farmers/${farmerId}/activity`);
+  async getAdminFarmerActivity(farmerId: number, lang?: string) {
+    const q = lang ? `?lang=${encodeURIComponent(lang)}` : "";
+    return this.get(`/admin/farmers/${farmerId}/activity${q}`);
   }
 
   async updateFarmerStatus(farmerId: number, isActive: boolean) {

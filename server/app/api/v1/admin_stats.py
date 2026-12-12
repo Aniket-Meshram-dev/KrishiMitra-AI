@@ -9,7 +9,14 @@ import json
 import re
 from server.app.core.database import get_db
 from server.app.core.security import get_password_hash
-from server.app.api.v1.auth import get_current_user, require_current_user, _parse_crops_list
+from server.app.api.v1.auth import (
+    get_current_user,
+    require_current_user,
+    _parse_crops_list,
+    _PROFILE_SOIL_OPTIONS,
+    _PROFILE_IRRIGATION_OPTIONS,
+    _PROFILE_SEASON_OPTIONS,
+)
 from server.app.schemas.auth import (
     OfficerCreateRequest,
     OfficerStatusUpdateRequest,
@@ -25,8 +32,8 @@ from server.app.models.chat import ChatSession, ChatMessage
 from server.app.models.recommendation import CropRecommendationRecord
 from server.app.models.advisory import OfficialAdvisory
 from server.app.models.system_setting import SystemSetting
-from server.app.core.maharashtra_districts import MAHARASHTRA_DISTRICTS, resolve_district_key
-from server.ml_engine.crop_recommender.dataset import SUPPORTED_CROPS
+from server.app.core.maharashtra_districts import MAHARASHTRA_DISTRICTS, resolve_district_key, get_district_meta
+from server.ml_engine.crop_recommender.dataset import SUPPORTED_CROPS, CROP_METADATA
 
 router = APIRouter(tags=["Admin & Dashboard Statistics"])
 
@@ -526,52 +533,238 @@ def get_farmer_all_queries(
         "counts": counts,
     }
 
+def _localize_option(options: List[Dict[str, str]], raw_val: Optional[str], lang: str) -> str:
+    val = (raw_val or "").strip()
+    if not val:
+        return ""
+    low = val.lower()
+    for opt in options:
+        if (opt.get("value") or "").lower() == low:
+            return opt.get(lang) or opt.get("en") or val
+    return val
+
+
+def _localize_crop_name(raw_crop: Optional[str], lang: str) -> str:
+    val = (raw_crop or "").strip()
+    if not val:
+        return ""
+    low = val.lower()
+    for ck, meta in CROP_METADATA.items():
+        disp = (meta.get("displayName") or "").strip()
+        names = meta.get("names") or {}
+        if low in {
+            ck.lower(),
+            ck.replace("_", " ").lower(),
+            disp.lower(),
+            (names.get("en") or "").lower(),
+            (names.get("hi") or "").lower(),
+            (names.get("mr") or "").lower(),
+        }:
+            return names.get(lang) or disp or val
+    c_loc, _ = localize_scan_fields(val, None, lang)
+    return c_loc or val
+
+
+def _compute_farmer_completeness(farmer: User, farm: Optional[Farm], crops_list: List[str]) -> int:
+    checks = [
+        bool((farmer.name or "").strip()),
+        bool((farmer.district or "").strip()),
+        bool((farmer.taluka or "").strip()),
+        bool((getattr(farmer, "village", None) or "").strip()),
+        bool(farm and (farm.farm_name or "").strip()),
+        bool(farm and farm.land_area_acres is not None and float(farm.land_area_acres) > 0),
+        bool(farm and (farm.soil_type or "").strip()),
+        bool(farm and (farm.irrigation_source or "").strip()),
+        bool(farm and (getattr(farm, "cropping_season", None) or "").strip()),
+        bool(len(crops_list) > 0),
+    ]
+    return round((sum(1 for ok in checks if ok) / len(checks)) * 100)
+
+
+def _normalize_dt_iso(candidates: List[Optional[datetime]]) -> Optional[str]:
+    valid: List[datetime] = []
+    for dt in candidates:
+        if dt is None:
+            continue
+        if dt.tzinfo is None:
+            valid.append(dt.replace(tzinfo=timezone.utc))
+        else:
+            valid.append(dt.astimezone(timezone.utc))
+    if not valid:
+        return None
+    return max(valid).isoformat()
+
+
 @router.get("/admin/farmers")
 def get_admin_farmers(
+    lang: Optional[str] = Query(None),
+    accept_language: Optional[str] = Header(None, alias="Accept-Language"),
     current_user: User = Depends(require_current_user),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
 ):
     """Real farmer accounts directory for agricultural officers and admins."""
     if current_user.role not in ["admin", "officer"]:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
 
+    resolved_lang = _resolve_lang(lang, accept_language)
     farmers = db.query(User).filter(User.role == "farmer").order_by(User.created_at.desc()).all()
+
+    farm_by_uid: Dict[int, Farm] = {fm.user_id: fm for fm in db.query(Farm).all()}
+    scan_agg = {
+        uid: (int(cnt), mx)
+        for uid, cnt, mx in db.query(
+            DiseaseScan.user_id,
+            func.count(DiseaseScan.id),
+            func.max(DiseaseScan.scanned_at),
+        )
+        .filter(DiseaseScan.user_id.isnot(None))
+        .group_by(DiseaseScan.user_id)
+        .all()
+    }
+    soil_agg = {
+        uid: (int(cnt), mx)
+        for uid, cnt, mx in db.query(
+            SoilHealthRecord.user_id,
+            func.count(SoilHealthRecord.id),
+            func.max(SoilHealthRecord.recorded_at),
+        )
+        .filter(SoilHealthRecord.user_id.isnot(None))
+        .group_by(SoilHealthRecord.user_id)
+        .all()
+    }
+    ticket_agg = {
+        uid: (int(cnt), mx)
+        for uid, cnt, mx in db.query(
+            ConsultationTicket.farmer_id,
+            func.count(ConsultationTicket.id),
+            func.max(ConsultationTicket.created_at),
+        )
+        .group_by(ConsultationTicket.farmer_id)
+        .all()
+    }
+    rec_agg = {
+        uid: (int(cnt), mx)
+        for uid, cnt, mx in db.query(
+            CropRecommendationRecord.user_id,
+            func.count(CropRecommendationRecord.id),
+            func.max(CropRecommendationRecord.created_at),
+        )
+        .filter(CropRecommendationRecord.user_id.isnot(None))
+        .group_by(CropRecommendationRecord.user_id)
+        .all()
+    }
+    chat_agg = {
+        uid: (int(cnt), mx)
+        for uid, cnt, mx in db.query(
+            ChatSession.user_id,
+            func.count(ChatMessage.id),
+            func.max(ChatMessage.created_at),
+        )
+        .join(ChatMessage, ChatMessage.session_id == ChatSession.id)
+        .filter(ChatSession.user_id.isnot(None), ChatMessage.role == "user")
+        .group_by(ChatSession.user_id)
+        .all()
+    }
+
     results = []
+    total_acres = 0.0
+    total_scans = 0
+    total_soil = 0
+    total_tickets = 0
+    total_advisories = 0
+    total_chats = 0
+    districts_set = set()
 
     for f in farmers:
-        scans_count = db.query(DiseaseScan).filter(DiseaseScan.user_id == f.id).count()
-        soil_count = db.query(SoilHealthRecord).filter(SoilHealthRecord.user_id == f.id).count()
-        tickets_count = db.query(ConsultationTicket).filter(ConsultationTicket.farmer_id == f.id).count()
-        farm = db.query(Farm).filter(Farm.user_id == f.id).first()
-        land_acres = float(farm.land_area_acres) if farm and farm.land_area_acres else 2.0
-        land_area = f"{land_acres:g} Acres"
+        farm = farm_by_uid.get(f.id)
+        scans_count, scan_last = scan_agg.get(f.id, (0, None))
+        soil_count, soil_last = soil_agg.get(f.id, (0, None))
+        tickets_count, ticket_last = ticket_agg.get(f.id, (0, None))
+        advisories_count, rec_last = rec_agg.get(f.id, (0, None))
+        chats_count, chat_last = chat_agg.get(f.id, (0, None))
 
+        land_acres: Optional[float] = (
+            float(farm.land_area_acres)
+            if (farm and farm.land_area_acres is not None and float(farm.land_area_acres) > 0)
+            else None
+        )
+        land_area = f"{land_acres:g} Acres" if land_acres is not None else ""
         crops_list = _parse_crops_list(farm.active_crops_json if farm else None)
+        crops_localized = [
+            {"value": c, "label": _localize_crop_name(c, resolved_lang)} for c in crops_list
+        ]
+
+        raw_dist = (f.district or "").strip()
+        _, d_meta = get_district_meta(raw_dist) if raw_dist else (None, {})
+        district_canon = d_meta.get("name") or raw_dist or "Maharashtra"
+        district_label = d_meta.get(resolved_lang) or district_canon
+        if raw_dist:
+            districts_set.add(district_canon)
+
+        soil_raw = farm.soil_type if farm else None
+        irrig_raw = farm.irrigation_source if farm else None
+        season_raw = getattr(farm, "cropping_season", None) if farm else None
+        apmc_raw = getattr(farm, "preferred_apmc", None) if farm else None
+
+        total_acres += land_acres or 0.0
+        total_scans += scans_count
+        total_soil += soil_count
+        total_tickets += tickets_count
+        total_advisories += advisories_count
+        total_chats += chats_count
 
         results.append({
             "id": f.id,
             "name": f.name,
             "phone": f.phone,
             "email": getattr(f, "email", None),
-            "district": f.district or "Maharashtra",
-            "taluka": f.taluka or "-",
-            "village": getattr(f, "village", None) or "",
+            "district": raw_dist or "Maharashtra",
+            "district_label": district_label,
+            "taluka": (f.taluka or "").strip(),
+            "village": (getattr(f, "village", None) or "").strip(),
+            "farm_name": (farm.farm_name or "").strip() if farm else "",
             "land": land_area,
             "land_area_acres": land_acres,
-            "soil_type": farm.soil_type if farm else None,
-            "irrigation_source": farm.irrigation_source if farm else None,
-            "cropping_season": getattr(farm, "cropping_season", None) if farm else None,
-            "preferred_apmc": getattr(farm, "preferred_apmc", None) if farm else None,
+            "soil_type": soil_raw,
+            "soil_type_label": _localize_option(_PROFILE_SOIL_OPTIONS, soil_raw, resolved_lang),
+            "irrigation_source": irrig_raw,
+            "irrigation_label": _localize_option(_PROFILE_IRRIGATION_OPTIONS, irrig_raw, resolved_lang),
+            "cropping_season": season_raw,
+            "season_label": _localize_option(_PROFILE_SEASON_OPTIONS, season_raw, resolved_lang),
+            "preferred_apmc": apmc_raw,
             "preferred_language": f.preferred_language or "mr",
             "crops": crops_list,
+            "crops_localized": crops_localized,
+            "profile_completeness": _compute_farmer_completeness(f, farm, crops_list),
             "is_active": getattr(f, "is_active", True) is not False,
             "scans_count": scans_count,
             "soil_count": soil_count,
             "tickets_count": tickets_count,
+            "advisories_count": advisories_count,
+            "chats_count": chats_count,
+            "last_active_at": _normalize_dt_iso(
+                [scan_last, soil_last, ticket_last, rec_last, chat_last, f.created_at]
+            ),
             "created_at": f.created_at.isoformat() if f.created_at else None,
         })
 
-    return {"farmers": results, "total": len(results)}
+    active_count = sum(1 for r in results if r["is_active"])
+    return {
+        "farmers": results,
+        "total": len(results),
+        "summary": {
+            "total_farmers": len(results),
+            "active_farmers": active_count,
+            "suspended_farmers": len(results) - active_count,
+            "total_acres": round(total_acres, 1),
+            "total_scans": total_scans,
+            "total_soil_cards": total_soil,
+            "total_tickets": total_tickets,
+            "total_advisories": total_advisories,
+            "total_chats": total_chats,
+            "districts_count": len(districts_set),
+        },
+    }
 
 
 class AdvisoryCreateRequest(BaseModel):
@@ -996,65 +1189,132 @@ def get_admin_overview(
 @router.get("/admin/farmers/{farmer_id}/activity")
 def get_admin_farmer_activity(
     farmer_id: int,
-    admin_user: User = Depends(_require_admin),
+    lang: Optional[str] = Query(None),
+    accept_language: Optional[str] = Header(None, alias="Accept-Language"),
+    current_user: User = Depends(require_current_user),
     db: Session = Depends(get_db),
 ):
-    """Returns live farm profile, scans, soil cards, and consultation tickets for a specific farmer."""
+    """Returns live farm profile, scans, soil cards, crop recommendations, AI chats, and tickets for a farmer."""
+    if current_user.role not in ["admin", "officer"]:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+
+    resolved_lang = _resolve_lang(lang, accept_language)
     farmer = db.query(User).filter(User.id == farmer_id, User.role == "farmer").first()
     if not farmer:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Farmer not found.")
 
     farm = db.query(Farm).filter(Farm.user_id == farmer.id).first()
-    scans = (
-        db.query(DiseaseScan)
-        .filter(DiseaseScan.user_id == farmer.id)
-        .order_by(DiseaseScan.scanned_at.desc())
-        .limit(10)
-        .all()
+    scans_q = db.query(DiseaseScan).filter(DiseaseScan.user_id == farmer.id)
+    scans_total = scans_q.count()
+    scans = scans_q.order_by(DiseaseScan.scanned_at.desc()).limit(10).all()
+
+    soils_q = db.query(SoilHealthRecord).filter(SoilHealthRecord.user_id == farmer.id)
+    soil_total = soils_q.count()
+    soils = soils_q.order_by(SoilHealthRecord.recorded_at.desc()).limit(8).all()
+
+    tickets_q = db.query(ConsultationTicket).filter(ConsultationTicket.farmer_id == farmer.id)
+    tickets_total = tickets_q.count()
+    tickets = tickets_q.order_by(ConsultationTicket.created_at.desc()).limit(8).all()
+
+    officer_ids = {tk.assigned_officer_id for tk in tickets if tk.assigned_officer_id}
+    officer_names: Dict[int, str] = {}
+    if officer_ids:
+        officer_names = {
+            u.id: u.name
+            for u in db.query(User).filter(User.id.in_(list(officer_ids))).all()
+        }
+
+    recs_q = db.query(CropRecommendationRecord).filter(CropRecommendationRecord.user_id == farmer.id)
+    advisories_total = recs_q.count()
+    recs = recs_q.order_by(CropRecommendationRecord.created_at.desc()).limit(8).all()
+
+    chats_q = (
+        db.query(ChatMessage, ChatSession)
+        .join(ChatSession, ChatMessage.session_id == ChatSession.id)
+        .filter(ChatSession.user_id == farmer.id, ChatMessage.role == "user")
     )
-    soils = (
-        db.query(SoilHealthRecord)
-        .filter(SoilHealthRecord.user_id == farmer.id)
-        .order_by(SoilHealthRecord.recorded_at.desc())
-        .limit(10)
-        .all()
+    chats_total = chats_q.count()
+    chats = chats_q.order_by(ChatMessage.created_at.desc()).limit(8).all()
+
+    crops_list = _parse_crops_list(farm.active_crops_json if farm else None)
+    raw_dist = (farmer.district or "").strip()
+    _, d_meta = get_district_meta(raw_dist) if raw_dist else (None, {})
+    district_label = d_meta.get(resolved_lang) or d_meta.get("name") or raw_dist
+
+    soil_raw = farm.soil_type if farm else None
+    irrig_raw = farm.irrigation_source if farm else None
+    season_raw = getattr(farm, "cropping_season", None) if farm else None
+    land_acres = (
+        float(farm.land_area_acres)
+        if (farm and farm.land_area_acres is not None and float(farm.land_area_acres) > 0)
+        else None
     )
-    tickets = (
-        db.query(ConsultationTicket)
-        .filter(ConsultationTicket.farmer_id == farmer.id)
-        .order_by(ConsultationTicket.created_at.desc())
-        .limit(10)
-        .all()
-    )
+
+    localized_scans = []
+    for s in scans:
+        c_loc, d_loc = localize_scan_fields(s.crop, s.disease_predicted, resolved_lang)
+        raw_conf = float(s.confidence or 0.0)
+        conf_pct = round(raw_conf * 100, 1) if raw_conf <= 1.0 else round(raw_conf, 1)
+        localized_scans.append({
+            "id": s.id,
+            "crop": s.crop,
+            "crop_label": c_loc or s.crop,
+            "disease": s.disease_predicted,
+            "disease_label": d_loc or s.disease_predicted,
+            "confidence": s.confidence,
+            "confidence_pct": conf_pct,
+            "is_uncertain": bool(s.is_uncertain),
+            "created_at": s.scanned_at.isoformat() if s.scanned_at else None,
+        })
+
+    localized_recs = []
+    for r in recs:
+        localized_recs.append({
+            "id": r.id,
+            "top_crop": r.top_crop,
+            "top_crop_label": _localize_crop_name(r.top_crop, resolved_lang),
+            "confidence_pct": r.confidence_pct,
+            "season": r.season,
+            "season_label": _localize_option(_PROFILE_SEASON_OPTIONS, r.season, resolved_lang),
+            "created_at": r.created_at.isoformat() if r.created_at else None,
+        })
 
     return {
         "farmer": {
             "id": farmer.id,
             "name": farmer.name,
             "phone": farmer.phone,
+            "email": getattr(farmer, "email", None),
             "district": farmer.district,
+            "district_label": district_label,
             "taluka": farmer.taluka,
             "village": getattr(farmer, "village", None),
-            "preferred_language": farmer.preferred_language,
+            "preferred_language": farmer.preferred_language or "mr",
             "is_active": getattr(farmer, "is_active", True) is not False,
             "created_at": farmer.created_at.isoformat() if farmer.created_at else None,
             "farm_name": farm.farm_name if farm else None,
-            "land_area_acres": farm.land_area_acres if farm else None,
-            "soil_type": farm.soil_type if farm else None,
-            "irrigation_source": farm.irrigation_source if farm else None,
-            "crops": _parse_crops_list(farm.active_crops_json if farm else None),
+            "land_area_acres": land_acres,
+            "soil_type": soil_raw,
+            "soil_type_label": _localize_option(_PROFILE_SOIL_OPTIONS, soil_raw, resolved_lang),
+            "irrigation_source": irrig_raw,
+            "irrigation_label": _localize_option(_PROFILE_IRRIGATION_OPTIONS, irrig_raw, resolved_lang),
+            "cropping_season": season_raw,
+            "season_label": _localize_option(_PROFILE_SEASON_OPTIONS, season_raw, resolved_lang),
+            "preferred_apmc": getattr(farm, "preferred_apmc", None) if farm else None,
+            "crops": crops_list,
+            "crops_localized": [
+                {"value": c, "label": _localize_crop_name(c, resolved_lang)} for c in crops_list
+            ],
+            "profile_completeness": _compute_farmer_completeness(farmer, farm, crops_list),
         },
-        "scans": [
-            {
-                "id": s.id,
-                "crop": s.crop,
-                "disease": s.disease_predicted,
-                "confidence": s.confidence,
-                "is_uncertain": bool(s.is_uncertain),
-                "created_at": s.scanned_at.isoformat() if s.scanned_at else None,
-            }
-            for s in scans
-        ],
+        "counts": {
+            "scans_total": scans_total,
+            "soil_total": soil_total,
+            "tickets_total": tickets_total,
+            "advisories_total": advisories_total,
+            "chats_total": chats_total,
+        },
+        "scans": localized_scans,
         "soil_records": [
             {
                 "id": sr.id,
@@ -1067,13 +1327,28 @@ def get_admin_farmer_activity(
             }
             for sr in soils
         ],
+        "crop_recommendations": localized_recs,
+        "chat_queries": [
+            {
+                "id": msg.id,
+                "question": msg.content,
+                "session_title": sess.title,
+                "language": msg.language,
+                "created_at": msg.created_at.isoformat() if msg.created_at else None,
+            }
+            for msg, sess in chats
+        ],
         "tickets": [
             {
                 "id": tk.id,
                 "crop": tk.crop,
+                "crop_label": _localize_crop_name(tk.crop, resolved_lang),
                 "subject": tk.subject,
                 "status": tk.status,
+                "status_label": _localize_activity_status(tk.status or "pending", resolved_lang),
                 "officer_response": tk.officer_response,
+                "assigned_officer_id": tk.assigned_officer_id,
+                "assigned_officer_name": officer_names.get(tk.assigned_officer_id) if tk.assigned_officer_id else None,
                 "created_at": tk.created_at.isoformat() if tk.created_at else None,
             }
             for tk in tickets
