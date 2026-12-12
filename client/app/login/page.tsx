@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
@@ -27,6 +27,7 @@ import {
   Shield,
   Loader2,
   AlertCircle,
+  CheckCircle2,
   UserCheck,
   Languages
 } from "lucide-react"
@@ -44,6 +45,16 @@ export default function LoginPage() {
   const [password, setPassword] = useState("")
   const [isLoading, setIsLoading] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [deletedBanner, setDeletedBanner] = useState(false)
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search)
+      if (params.get("deleted") === "1") {
+        setDeletedBanner(true)
+      }
+    }
+  }, [])
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -155,6 +166,19 @@ export default function LoginPage() {
               </CardDescription>
             </CardHeader>
             <CardContent className="pt-4 space-y-4">
+              {deletedBanner && (
+                <div className="p-3 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-sm rounded-lg flex items-center gap-2 border border-emerald-500/25">
+                  <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
+                  <span>
+                    {language === "mr"
+                      ? "तुमचे खाते आणि शेताचा सर्व डेटा कायमचा हटवला गेला आहे."
+                      : language === "hi"
+                        ? "आपका खाता और खेत का पूरा डेटा स्थायी रूप से हटा दिया गया है।"
+                        : "Your account and all associated farm data have been permanently deleted."}
+                  </span>
+                </div>
+              )}
+
               {errorMsg && (
                 <div className="p-3 bg-destructive/10 text-destructive text-sm rounded-lg flex items-center gap-2 border border-destructive/20">
                   <AlertCircle className="w-4 h-4 flex-shrink-0" />

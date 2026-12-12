@@ -18,6 +18,7 @@ from server.app.schemas.auth import (
     UserResponse,
     UserProfileUpdate,
     PasswordChangeRequest,
+    AccountDeleteRequest,
 )
 from fastapi.security import OAuth2PasswordBearer
 from typing import Deque, Dict, List, Optional
@@ -373,3 +374,112 @@ def change_password(
     current_user.hashed_password = get_password_hash(req.new_password)
     db.commit()
     return {"status": "ok", "message": "Password updated successfully"}
+
+
+@router.delete("/account")
+def delete_my_account(
+    req: AccountDeleteRequest,
+    request: Request,
+    current_user: User = Depends(require_current_user),
+    db: Session = Depends(get_db),
+):
+    """Permanently deletes the authenticated user's account and all linked farm/activity records in an atomic transaction."""
+    _enforce_rate_limit(request, "delete_account", max_attempts=10)
+
+    if req.confirm_text.strip().upper() != "DELETE":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Please type DELETE to confirm permanent account deletion.",
+        )
+
+    if not verify_password(req.password, current_user.hashed_password):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Incorrect password. Account deletion aborted.",
+        )
+
+    from server.app.models.chat import ChatSession, ChatMessage
+    from server.app.models.consultation import ConsultationTicket, ConsultationMessage
+    from server.app.models.disease import DiseaseScan
+    from server.app.models.soil import SoilHealthRecord
+    from server.app.models.recommendation import CropRecommendationRecord
+    from server.app.models.advisory import OfficialAdvisory
+
+    uid = current_user.id
+    try:
+        session_ids = [s.id for s in db.query(ChatSession.id).filter(ChatSession.user_id == uid).all()]
+        deleted_chat_msgs = (
+            db.query(ChatMessage).filter(ChatMessage.session_id.in_(session_ids)).delete(synchronize_session=False)
+            if session_ids
+            else 0
+        )
+        deleted_chat_sessions = (
+            db.query(ChatSession).filter(ChatSession.user_id == uid).delete(synchronize_session=False)
+        )
+
+        ticket_ids = [
+            t.id for t in db.query(ConsultationTicket.id).filter(ConsultationTicket.farmer_id == uid).all()
+        ]
+        if ticket_ids:
+            deleted_ticket_msgs = (
+                db.query(ConsultationMessage)
+                .filter(
+                    (ConsultationMessage.ticket_id.in_(ticket_ids)) | (ConsultationMessage.sender_id == uid)
+                )
+                .delete(synchronize_session=False)
+            )
+        else:
+            deleted_ticket_msgs = (
+                db.query(ConsultationMessage)
+                .filter(ConsultationMessage.sender_id == uid)
+                .delete(synchronize_session=False)
+            )
+        deleted_tickets = (
+            db.query(ConsultationTicket).filter(ConsultationTicket.farmer_id == uid).delete(synchronize_session=False)
+        )
+        db.query(ConsultationTicket).filter(ConsultationTicket.assigned_officer_id == uid).update(
+            {"assigned_officer_id": None}, synchronize_session=False
+        )
+
+        deleted_crops = (
+            db.query(CropRecommendationRecord)
+            .filter(CropRecommendationRecord.user_id == uid)
+            .delete(synchronize_session=False)
+        )
+        deleted_soil = (
+            db.query(SoilHealthRecord).filter(SoilHealthRecord.user_id == uid).delete(synchronize_session=False)
+        )
+        deleted_scans = db.query(DiseaseScan).filter(DiseaseScan.user_id == uid).delete(synchronize_session=False)
+        deleted_farms = db.query(Farm).filter(Farm.user_id == uid).delete(synchronize_session=False)
+
+        db.query(OfficialAdvisory).filter(OfficialAdvisory.created_by == uid).update(
+            {"created_by": None}, synchronize_session=False
+        )
+
+        db.query(User).filter(User.id == uid).delete(synchronize_session=False)
+        db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to delete account cleanly. No data was modified.",
+        )
+
+    return {
+        "status": "deleted",
+        "user_id": uid,
+        "message": "Your account and all associated farm records have been permanently deleted.",
+        "deleted_records": {
+            "farms": deleted_farms,
+            "disease_scans": deleted_scans,
+            "soil_records": deleted_soil,
+            "crop_recommendations": deleted_crops,
+            "chat_sessions": deleted_chat_sessions,
+            "chat_messages": deleted_chat_msgs,
+            "consultation_tickets": deleted_tickets,
+            "consultation_messages": deleted_ticket_msgs,
+        },
+    }

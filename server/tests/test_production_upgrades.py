@@ -1576,3 +1576,88 @@ def test_help_guide_multilingual_specs_and_filtering():
     assert len(f_data["faqs"]) >= 1
     assert all(m["category"] == "disease" for m in f_data["feature_manuals"])
     assert all(fq["category"] == "disease" for fq in f_data["faqs"])
+
+
+def test_permanent_account_deletion_cascade_and_guards():
+    """DELETE /api/v1/auth/account enforces password + DELETE confirmation and cascades across all linked tables."""
+    from server.app.core.database import SessionLocal
+    from server.app.models.user import User, Farm
+    from server.app.models.recommendation import CropRecommendationRecord
+    from server.app.models.soil import SoilHealthRecord
+    from server.app.models.disease import DiseaseScan
+    from server.app.models.chat import ChatSession, ChatMessage
+    from server.app.models.consultation import ConsultationTicket
+
+    phone = "9822982299"
+    r_reg = client.post(
+        "/api/v1/auth/register",
+        json={
+            "name": "Delete Test Farmer",
+            "phone": phone,
+            "password": "DeletePass123!",
+            "role": "farmer",
+            "district": "Amravati",
+            "taluka": "Morshi",
+            "crops": ["Orange"],
+        },
+    )
+    assert r_reg.status_code == 201
+    tok = r_reg.json()["access_token"]
+    uid = r_reg.json()["user"]["id"]
+    headers = {"Authorization": f"Bearer {tok}"}
+
+    # Seed linked child rows across FK-constrained tables
+    db = SessionLocal()
+    try:
+        db.add(CropRecommendationRecord(user_id=uid, district="Amravati", season="kharif", top_crop="orange", confidence_pct=91.0))
+        db.add(SoilHealthRecord(user_id=uid, nitrogen_kg_ha=250.0, phosphorus_kg_ha=22.0, potassium_kg_ha=180.0, ph_level=7.1))
+        db.add(DiseaseScan(user_id=uid, crop="Orange", disease_predicted="Citrus Canker", confidence=95.0, is_uncertain=False))
+        sess = ChatSession(user_id=uid, title="Test Chat")
+        db.add(sess)
+        db.flush()
+        db.add(ChatMessage(session_id=sess.id, role="user", content="Hello", language="en"))
+        db.add(ConsultationTicket(farmer_id=uid, crop="Orange", subject="Spots", description="Yellow halo spots"))
+        db.commit()
+    finally:
+        db.close()
+
+    # 1. Unauthenticated blocked
+    r_unauth = client.request("DELETE", "/api/v1/auth/account", json={"password": "DeletePass123!", "confirm_text": "DELETE"})
+    assert r_unauth.status_code == 401
+
+    # 2. Wrong confirmation keyword blocked
+    r_bad_txt = client.request("DELETE", "/api/v1/auth/account", headers=headers, json={"password": "DeletePass123!", "confirm_text": "NO"})
+    assert r_bad_txt.status_code == 400
+
+    # 3. Wrong password blocked
+    r_bad_pw = client.request("DELETE", "/api/v1/auth/account", headers=headers, json={"password": "WrongPassword!", "confirm_text": "DELETE"})
+    assert r_bad_pw.status_code == 400
+
+    # 4. Valid permanent deletion succeeds cleanly
+    r_del = client.request("DELETE", "/api/v1/auth/account", headers=headers, json={"password": "DeletePass123!", "confirm_text": "delete"})
+    assert r_del.status_code == 200
+    d_body = r_del.json()
+    assert d_body["status"] == "deleted"
+    assert d_body["deleted_records"]["farms"] >= 1
+    assert d_body["deleted_records"]["crop_recommendations"] == 1
+    assert d_body["deleted_records"]["soil_records"] == 1
+    assert d_body["deleted_records"]["disease_scans"] == 1
+    assert d_body["deleted_records"]["chat_sessions"] == 1
+    assert d_body["deleted_records"]["chat_messages"] == 1
+    assert d_body["deleted_records"]["consultation_tickets"] == 1
+
+    # 5. Token & login rejected immediately; zero orphan rows remain
+    assert client.get("/api/v1/auth/me", headers=headers).status_code == 401
+    assert client.post("/api/v1/auth/login", json={"phone": phone, "password": "DeletePass123!"}).status_code == 401
+
+    db_check = SessionLocal()
+    try:
+        assert db_check.query(User).filter(User.id == uid).first() is None
+        assert db_check.query(Farm).filter(Farm.user_id == uid).count() == 0
+        assert db_check.query(CropRecommendationRecord).filter(CropRecommendationRecord.user_id == uid).count() == 0
+        assert db_check.query(SoilHealthRecord).filter(SoilHealthRecord.user_id == uid).count() == 0
+        assert db_check.query(DiseaseScan).filter(DiseaseScan.user_id == uid).count() == 0
+        assert db_check.query(ChatSession).filter(ChatSession.user_id == uid).count() == 0
+        assert db_check.query(ConsultationTicket).filter(ConsultationTicket.farmer_id == uid).count() == 0
+    finally:
+        db_check.close()

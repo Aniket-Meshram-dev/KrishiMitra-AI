@@ -490,6 +490,22 @@ class ApiClient {
     });
   }
 
+  async deleteAccount(password: string, confirmText: string) {
+    const res = await fetch(`${getApiBaseUrl()}/auth/account`, {
+      method: "DELETE",
+      headers: this.getHeaders(),
+      body: JSON.stringify({
+        password,
+        confirm_text: confirmText,
+      }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: "Account deletion failed" }));
+      throw new Error(err.detail || "Account deletion failed");
+    }
+    return res.json();
+  }
+
   async getAdminFarmers() {
     return this.get("/admin/farmers");
   }

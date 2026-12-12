@@ -413,7 +413,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
       </header>
 
       {/* Main Content */}
-      <main className="lg:pl-72 pt-16 lg:pt-0 min-h-screen min-w-0 overflow-x-hidden print:pl-0 print:pt-0">{children}</main>
+      <main className="lg:pl-72 pt-16 lg:pt-0 pb-24 min-h-screen min-w-0 overflow-x-hidden print:pl-0 print:pt-0 print:pb-0">{children}</main>
     </div>
   )
 }

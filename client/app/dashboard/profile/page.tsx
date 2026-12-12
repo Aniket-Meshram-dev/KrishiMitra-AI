@@ -1,12 +1,22 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
+import { useRouter } from "next/navigation"
 import { DashboardLayout } from "@/components/dashboard/dashboard-layout"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import {
   Select,
   SelectContent,
@@ -32,6 +42,8 @@ import {
   Sparkles,
   Loader2,
   Calendar,
+  Trash2,
+  ShieldAlert,
 } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { useLanguage } from "@/lib/language-context"
@@ -58,6 +70,7 @@ interface OptionItem {
 }
 
 export default function FarmerProfilePage() {
+  const router = useRouter()
   const { lang, setLanguage } = useLanguage()
 
   const [loading, setLoading] = useState(true)
@@ -119,6 +132,13 @@ export default function FarmerProfilePage() {
   const [newPassword, setNewPassword] = useState("")
   const [pwdLoading, setPwdLoading] = useState(false)
   const [pwdMsg, setPwdMsg] = useState<{ ok: boolean; text: string } | null>(null)
+
+  // Permanent Account Deletion
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [deletePassword, setDeletePassword] = useState("")
+  const [deleteConfirmText, setDeleteConfirmText] = useState("")
+  const [deletingAccount, setDeletingAccount] = useState(false)
+  const [deleteErr, setDeleteErr] = useState<string | null>(null)
 
   useEffect(() => {
     let active = true
@@ -459,6 +479,52 @@ export default function FarmerProfilePage() {
       })
     } finally {
       setPwdLoading(false)
+    }
+  }
+
+  const handleDeleteOpenChange = (open: boolean) => {
+    if (deletingAccount && !open) return
+    setDeleteOpen(open)
+    if (!open) {
+      setDeletePassword("")
+      setDeleteConfirmText("")
+      setDeleteErr(null)
+    }
+  }
+
+  const handleDeleteAccount = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!deletePassword || deleteConfirmText.trim().toUpperCase() !== "DELETE") return
+    setDeletingAccount(true)
+    setDeleteErr(null)
+    try {
+      await apiClient.deleteAccount(deletePassword, deleteConfirmText.trim())
+      if (typeof window !== "undefined") {
+        if ("speechSynthesis" in window) {
+          try {
+            window.speechSynthesis.cancel()
+          } catch {}
+        }
+        const savedLang = localStorage.getItem("krishimitra_lang")
+        Object.keys(localStorage)
+          .filter((k) => k.startsWith("krishimitra_") && k !== "krishimitra_lang")
+          .forEach((k) => localStorage.removeItem(k))
+        if (savedLang) localStorage.setItem("krishimitra_lang", savedLang)
+        window.dispatchEvent(new Event("profileUpdated"))
+      }
+      setDeleteOpen(false)
+      router.replace("/login?deleted=1")
+    } catch (err: any) {
+      setDeleteErr(
+        err?.message ||
+          (lang === "mr"
+            ? "खाते हटवणे अयशस्वी झाले. पासवर्ड तपासा."
+            : lang === "hi"
+              ? "खाता हटाना विफल रहा। कृपया पासवर्ड जांचें।"
+              : "Failed to delete account. Please check your password.")
+      )
+    } finally {
+      setDeletingAccount(false)
     }
   }
 
@@ -1082,6 +1148,147 @@ export default function FarmerProfilePage() {
                 </CardContent>
               </Card>
             </div>
+
+            {/* 5. Danger Zone — Permanent Account Deletion */}
+            <Card className="border-destructive/35 bg-destructive/5">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base flex items-center gap-2 text-destructive">
+                  <ShieldAlert className="w-4 h-4 shrink-0" />
+                  {lang === "mr"
+                    ? "खाते कायमचे हटवा (Danger Zone)"
+                    : lang === "hi"
+                      ? "खाता स्थायी रूप से हटाएं (Danger Zone)"
+                      : "Permanent Account Deletion (Danger Zone)"}
+                </CardTitle>
+                <CardDescription className="text-xs leading-relaxed">
+                  {lang === "mr"
+                    ? "तुमचे खाते हटवल्यास तुमचे शेत प्रोफाइल, सर्व पीक रोग स्कॅन, मृदा आरोग्य पत्रिका, पीक शिफारशी, AI चॅट इतिहास आणि कृषी सल्ला नोंदी कायमच्या नष्ट होतील. ही क्रिया परत फिरवता येत नाही."
+                    : lang === "hi"
+                      ? "अपना खाता हटाने पर आपकी खेत प्रोफ़ाइल, सभी रोग स्कैन, मृदा स्वास्थ्य कार्ड, फसल अनुशंसाएं, AI चैट इतिहास और परामर्श टिकट स्थायी रूप से मिट जाएंगे। इसे वापस नहीं लाया जा सकता।"
+                      : "Permanently erases your farmer account, farm profile, disease scans, soil health records, crop advisories, AI chat history, and consultation tickets. This action cannot be undone."}
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-0">
+                <p className="text-xs text-muted-foreground">
+                  {lang === "mr"
+                    ? `खाते: ${name || ""} (${phone || ""})`
+                    : lang === "hi"
+                      ? `खाता: ${name || ""} (${phone || ""})`
+                      : `Account: ${name || ""} (${phone || ""})`}
+                </p>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  onClick={() => setDeleteOpen(true)}
+                  className="gap-1.5 w-full sm:w-auto shrink-0 scroll-mb-24"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  {lang === "mr"
+                    ? "माझे खाते कायमचे हटवा"
+                    : lang === "hi"
+                      ? "मेरा खाता स्थायी रूप से हटाएं"
+                      : "Delete Account Permanently"}
+                </Button>
+              </CardContent>
+            </Card>
+
+            <AlertDialog open={deleteOpen} onOpenChange={handleDeleteOpenChange}>
+              <AlertDialogContent>
+                <form onSubmit={handleDeleteAccount} className="space-y-4">
+                  <AlertDialogHeader>
+                    <AlertDialogTitle className="flex items-center gap-2 text-destructive">
+                      <ShieldAlert className="w-5 h-5 shrink-0" />
+                      {lang === "mr"
+                        ? "तुमचे खाते कायमचे हटवायचे आहे का?"
+                        : lang === "hi"
+                          ? "क्या आप अपना खाता स्थायी रूप से हटाना चाहते हैं?"
+                          : "Delete Your Account Permanently?"}
+                    </AlertDialogTitle>
+                    <AlertDialogDescription className="text-xs leading-relaxed">
+                      {lang === "mr"
+                        ? `खाते (${phone}) मधील सर्व डेटा कायमचा मिटवला जाईल. पुष्टी करण्यासाठी तुमचा पासवर्ड टाका आणि खाली DELETE टाइप करा.`
+                        : lang === "hi"
+                          ? `खाते (${phone}) से जुड़ा पूरा डेटा हमेशा के लिए मिटा दिया जाएगा। पुष्टि के लिए अपना पासवर्ड डालें और नीचे DELETE लिखें।`
+                          : `All farm data linked to ${phone} will be permanently removed and cannot be recovered. Enter your password and type DELETE below to confirm.`}
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+
+                  <div className="space-y-3">
+                    <div className="space-y-1">
+                      <label htmlFor="delete-acct-password" className="text-xs font-semibold text-foreground">
+                        {lang === "mr" ? "सध्याचा पासवर्ड" : lang === "hi" ? "वर्तमान पासवर्ड" : "Current Password"}
+                      </label>
+                      <Input
+                        id="delete-acct-password"
+                        type="password"
+                        value={deletePassword}
+                        onChange={(e) => setDeletePassword(e.target.value)}
+                        placeholder={lang === "mr" ? "पासवर्ड टाका" : lang === "hi" ? "पासवर्ड दर्ज करें" : "Enter your password"}
+                        required
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label htmlFor="delete-acct-confirm" className="text-xs font-semibold text-foreground">
+                        {lang === "mr"
+                          ? "पुष्टीसाठी DELETE टाइप करा"
+                          : lang === "hi"
+                            ? "पुष्टि के लिए DELETE लिखें"
+                            : "Type DELETE to confirm"}
+                      </label>
+                      <Input
+                        id="delete-acct-confirm"
+                        value={deleteConfirmText}
+                        onChange={(e) => setDeleteConfirmText(e.target.value)}
+                        placeholder="DELETE"
+                        autoComplete="off"
+                        required
+                      />
+                    </div>
+
+                    {deleteErr && (
+                      <div className="p-2.5 rounded-lg bg-destructive/10 border border-destructive/30 text-xs text-destructive font-medium flex items-center gap-2">
+                        <AlertTriangle className="w-4 h-4 shrink-0" />
+                        <span>{deleteErr}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <AlertDialogFooter>
+                    <AlertDialogCancel type="button" disabled={deletingAccount}>
+                      {lang === "mr" ? "रद्द करा" : lang === "hi" ? "रद्द करें" : "Cancel"}
+                    </AlertDialogCancel>
+                    <Button
+                      type="submit"
+                      variant="destructive"
+                      disabled={
+                        deletingAccount ||
+                        !deletePassword ||
+                        deleteConfirmText.trim().toUpperCase() !== "DELETE"
+                      }
+                      className="gap-1.5"
+                    >
+                      {deletingAccount ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Trash2 className="w-4 h-4" />
+                      )}
+                      {deletingAccount
+                        ? lang === "mr"
+                          ? "हटवत आहे..."
+                          : lang === "hi"
+                            ? "हटाया जा रहा है..."
+                            : "Deleting..."
+                        : lang === "mr"
+                          ? "कायमचे हटवा"
+                          : lang === "hi"
+                            ? "स्थायी रूप से हटाएं"
+                            : "Confirm Permanent Delete"}
+                    </Button>
+                  </AlertDialogFooter>
+                </form>
+              </AlertDialogContent>
+            </AlertDialog>
           </>
         )}
       </div>

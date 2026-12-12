@@ -60,3 +60,8 @@ class PasswordChangeRequest(BaseModel):
     current_password: str = Field(..., min_length=6)
     new_password: str = Field(..., min_length=6, max_length=128)
 
+
+class AccountDeleteRequest(BaseModel):
+    password: str = Field(..., min_length=1, max_length=128)
+    confirm_text: str = Field(..., min_length=1, max_length=32)
+
