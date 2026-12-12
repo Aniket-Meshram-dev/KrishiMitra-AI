@@ -2,9 +2,11 @@ import ast
 import json
 from collections import defaultdict, deque
 import os
+import re
 import threading
 import time
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from server.app.core.database import get_db
 from server.app.core.security import verify_password, get_password_hash, create_access_token, decode_access_token
@@ -62,6 +64,8 @@ def get_current_user(token: Optional[str] = Depends(oauth2_scheme), db: Session 
     if not phone:
         return None
     user = db.query(User).filter(User.phone == phone).first()
+    if not user or getattr(user, "is_active", True) is False:
+        return None
     return user
 
 def require_current_user(user: Optional[User] = Depends(get_current_user)) -> User:
@@ -96,8 +100,12 @@ def _serialize_user_response(user: User, db: Session) -> UserResponse:
     return UserResponse(
         id=user.id,
         phone=user.phone,
+        email=getattr(user, "email", None),
         name=user.name,
         role=user.role,
+        department_id=getattr(user, "department_id", None),
+        is_active=getattr(user, "is_active", True) is not False,
+        must_change_password=bool(getattr(user, "must_change_password", False)),
         district=user.district,
         taluka=user.taluka,
         village=getattr(user, "village", None),
@@ -252,6 +260,8 @@ def register(user_in: UserRegister, request: Request, db: Session = Depends(get_
         name=user_in.name,
         hashed_password=get_password_hash(user_in.password),
         role="farmer",  # Enforce non-privileged role on public self-registration
+        is_active=True,
+        must_change_password=False,
         district=user_in.district or "Pune",
         taluka=user_in.taluka or "Haveli",
         village=(user_in.village or "").strip() or None,
@@ -280,11 +290,36 @@ def register(user_in: UserRegister, request: Request, db: Session = Depends(get_
 @router.post("/login", response_model=TokenResponse)
 def login(user_in: UserLogin, request: Request, db: Session = Depends(get_db)):
     _enforce_rate_limit(request, "login")
-    user = db.query(User).filter(User.phone == user_in.phone).first()
+    raw_ident = (user_in.identifier or user_in.phone or "").strip()
+    if not raw_ident:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Please provide a mobile number or official email address.",
+        )
+
+    if "@" in raw_ident:
+        user = db.query(User).filter(func.lower(User.email) == raw_ident.lower()).first()
+    else:
+        normalized_phone = re.sub(r"^\+91", "", raw_ident.replace(" ", ""))
+        user = db.query(User).filter(User.phone == normalized_phone).first()
+
     if not user or not verify_password(user_in.password, user.hashed_password):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid phone number or password"
+            detail="Invalid credentials. Check your mobile/email and password."
+        )
+
+    if getattr(user, "is_active", True) is False:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This account has been deactivated. Contact the KrishiMitra Administrator."
+        )
+
+    if user_in.expected_role and user.role != user_in.expected_role:
+        role_labels = {"farmer": "Farmer", "officer": "Extension Officer", "admin": "Administrator"}
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"This account is registered as {role_labels.get(user.role, user.role)}. Please switch to the matching sign-in tab."
         )
 
     token = create_access_token({"sub": user.phone, "role": user.role, "uid": user.id})
@@ -372,6 +407,7 @@ def change_password(
     if not verify_password(req.current_password, current_user.hashed_password):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Current password is incorrect")
     current_user.hashed_password = get_password_hash(req.new_password)
+    current_user.must_change_password = False
     db.commit()
     return {"status": "ok", "message": "Password updated successfully"}
 

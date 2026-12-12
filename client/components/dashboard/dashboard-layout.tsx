@@ -302,6 +302,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
 
   useEffect(() => {
     let active = true
+    const controller = new AbortController()
     const redirectToLogin = () => {
       if (!active) return
       clearAuthSession()
@@ -328,8 +329,8 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
       }
 
       try {
-        const me = await apiClient.getMe()
-        if (!active) return
+        const me = await apiClient.getMe(controller.signal)
+        if (!active || controller.signal.aborted) return
         if (!me) {
           redirectToLogin()
           return
@@ -342,8 +343,9 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
           return merged
         })
         setAuthStatus("authorized")
-      } catch {
-        if (active) setAuthStatus("authorized")
+      } catch (err: any) {
+        if (!active || controller.signal.aborted || err?.name === "AbortError") return
+        setAuthStatus("authorized")
       }
     }
 
@@ -366,6 +368,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
     window.addEventListener("storage", syncUser)
     return () => {
       active = false
+      controller.abort()
       window.removeEventListener("profileUpdated", syncUser)
       window.removeEventListener("authExpired", redirectToLogin)
       window.removeEventListener("storage", syncUser)

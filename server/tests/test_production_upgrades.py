@@ -1667,3 +1667,158 @@ def test_consultation_tickets_requires_auth_and_scopes_farmer():
     """GET /api/v1/consultation/tickets must return 401 unauthenticated and isolate each farmer's tickets."""
     r_unauth = client.get("/api/v1/consultation/tickets")
     assert r_unauth.status_code == 401
+
+
+def test_admin_officer_provisioning_and_email_login():
+    """Verify Admin-only officer creation, Email/Mobile login, role mismatch guard, suspend & password reset."""
+    import uuid
+    from server.app.core.database import SessionLocal
+    from server.app.core.security import create_access_token, get_password_hash
+    from server.app.models.user import User
+
+    suffix = uuid.uuid4().hex[:6]
+    admin_phone = f"9111{suffix[:6]}" if suffix[:6].isdigit() else f"9111{str(uuid.uuid4().int)[:6]}"
+    farmer_phone = f"9222{str(uuid.uuid4().int)[:6]}"
+    officer_phone = f"9333{str(uuid.uuid4().int)[:6]}"
+    officer_email = f"officer.{suffix}@krishimitra.in"
+
+    db = SessionLocal()
+    created_ids = []
+    try:
+        admin_user = User(
+            name="QA Admin",
+            phone=admin_phone,
+            email=f"admin.{suffix}@krishimitra.in",
+            hashed_password=get_password_hash("AdminPass123!"),
+            role="admin",
+            is_active=True,
+        )
+        farmer_user = User(
+            name="QA Farmer",
+            phone=farmer_phone,
+            hashed_password=get_password_hash("FarmerPass123!"),
+            role="farmer",
+            is_active=True,
+        )
+        db.add_all([admin_user, farmer_user])
+        db.commit()
+        db.refresh(admin_user)
+        db.refresh(farmer_user)
+        created_ids.extend([admin_user.id, farmer_user.id])
+
+        admin_tok = create_access_token({"sub": admin_user.phone, "role": "admin", "uid": admin_user.id})
+        farmer_tok = create_access_token({"sub": farmer_user.phone, "role": "farmer", "uid": farmer_user.id})
+
+        # 1. Farmer cannot list or create Extension Officers
+        assert client.get("/api/v1/admin/officers", headers={"Authorization": f"Bearer {farmer_tok}"}).status_code == 403
+        assert (
+            client.post(
+                "/api/v1/admin/officers",
+                headers={"Authorization": f"Bearer {farmer_tok}"},
+                json={
+                    "name": "Fake Officer",
+                    "email": f"fake.{suffix}@krishimitra.in",
+                    "phone": f"9444{str(uuid.uuid4().int)[:6]}",
+                    "password": "Pass123!",
+                    "district": "Amravati",
+                },
+            ).status_code
+            == 403
+        )
+
+        # 2. Admin provisions an Extension Officer
+        r_create = client.post(
+            "/api/v1/admin/officers",
+            headers={"Authorization": f"Bearer {admin_tok}"},
+            json={
+                "name": "Dr. Milind KVK",
+                "email": officer_email,
+                "phone": officer_phone,
+                "password": "OfficerInit123!",
+                "district": "Amravati",
+                "taluka": "Morshi",
+                "department_id": f"KVK-AMR-{suffix}",
+            },
+        )
+        assert r_create.status_code == 201
+        officer_obj = r_create.json()["officer"]
+        officer_id = officer_obj["id"]
+        created_ids.append(officer_id)
+        assert officer_obj["email"] == officer_email
+        assert officer_obj["role"] == "officer"
+        assert officer_obj["must_change_password"] is True
+
+        # 3. Officer logs in via Official Email with expected_role='officer'
+        r_login_mismatch = client.post(
+            "/api/v1/auth/login",
+            json={"identifier": officer_email, "password": "OfficerInit123!", "expected_role": "farmer"},
+        )
+        assert r_login_mismatch.status_code == 403
+
+        r_login_ok = client.post(
+            "/api/v1/auth/login",
+            json={"identifier": officer_email, "password": "OfficerInit123!", "expected_role": "officer"},
+        )
+        assert r_login_ok.status_code == 200
+        officer_tok = r_login_ok.json()["access_token"]
+        assert r_login_ok.json()["user"]["email"] == officer_email
+
+        # 4. Officer cannot access Admin-only officer directory
+        assert client.get("/api/v1/admin/officers", headers={"Authorization": f"Bearer {officer_tok}"}).status_code == 403
+
+        # 5. Admin suspends Officer -> login & existing JWT rejected immediately
+        r_suspend = client.patch(
+            f"/api/v1/admin/officers/{officer_id}/status",
+            headers={"Authorization": f"Bearer {admin_tok}"},
+            json={"is_active": False},
+        )
+        assert r_suspend.status_code == 200
+        assert r_suspend.json()["officer"]["is_active"] is False
+        assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {officer_tok}"}).status_code == 401
+        assert (
+            client.post(
+                "/api/v1/auth/login",
+                json={"identifier": officer_email, "password": "OfficerInit123!", "expected_role": "officer"},
+            ).status_code
+            == 403
+        )
+
+        # 6. Admin reactivates + resets temporary password -> Officer updates own password
+        assert (
+            client.patch(
+                f"/api/v1/admin/officers/{officer_id}/status",
+                headers={"Authorization": f"Bearer {admin_tok}"},
+                json={"is_active": True},
+            ).status_code
+            == 200
+        )
+        assert (
+            client.post(
+                f"/api/v1/admin/officers/{officer_id}/reset-password",
+                headers={"Authorization": f"Bearer {admin_tok}"},
+                json={"new_password": "TempReset999!"},
+            ).status_code
+            == 200
+        )
+        r_login_reset = client.post(
+            "/api/v1/auth/login",
+            json={"identifier": officer_phone, "password": "TempReset999!", "expected_role": "officer"},
+        )
+        assert r_login_reset.status_code == 200
+        new_tok = r_login_reset.json()["access_token"]
+        assert (
+            client.post(
+                "/api/v1/auth/change-password",
+                headers={"Authorization": f"Bearer {new_tok}"},
+                json={"current_password": "TempReset999!", "new_password": "FinalOfficerPass123!"},
+            ).status_code
+            == 200
+        )
+        r_me = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {new_tok}"})
+        assert r_me.status_code == 200
+        assert r_me.json()["must_change_password"] is False
+    finally:
+        if created_ids:
+            db.query(User).filter(User.id.in_(created_ids)).delete(synchronize_session=False)
+            db.commit()
+        db.close()

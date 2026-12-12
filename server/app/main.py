@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from server.app.core.config import settings
-from server.app.core.database import init_db
+from server.app.core.database import init_db, seed_root_admin
 from server.app.models import (  # noqa: F401 - register models before init_db
     User,
     Farm,
@@ -35,6 +35,7 @@ async def lifespan(app: FastAPI):
     ):
         raise RuntimeError("SECURITY ERROR: Change default JWT_SECRET_KEY before running with ENV=production.")
     init_db()
+    seed_root_admin()
     yield
 
 

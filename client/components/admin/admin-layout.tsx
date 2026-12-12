@@ -27,6 +27,7 @@ import {
   Leaf, 
   LayoutDashboard, 
   Users, 
+  UserCheck,
   MessageSquare, 
   FileText, 
   BarChart3, 
@@ -72,6 +73,12 @@ export function AdminLayout({ children }: AdminLayoutProps) {
       badge: "1.2K"
     },
     { 
+      href: "/admin/officers", 
+      label: t("admin.officersLink", "Extension Officers"), 
+      icon: UserCheck,
+      description: t("admin.officersDesc", "Provision & manage officers")
+    },
+    { 
       href: "/admin/queries", 
       label: t("admin.queriesLink"), 
       icon: MessageSquare,
@@ -100,6 +107,7 @@ export function AdminLayout({ children }: AdminLayoutProps) {
 
   useEffect(() => {
     let active = true
+    const controller = new AbortController()
     const verifyAdmin = async () => {
       if (typeof window === "undefined") return
       const token = localStorage.getItem("krishimitra_token")
@@ -113,8 +121,15 @@ export function AdminLayout({ children }: AdminLayoutProps) {
       }
 
       try {
-        const me = await apiClient.getMe()
-        if (!active) return
+        const parsed = JSON.parse(stored)
+        if (active && parsed?.role === "admin") {
+          setCurrentUser(parsed)
+        }
+      } catch {}
+
+      try {
+        const me = await apiClient.getMe(controller.signal)
+        if (!active || controller.signal.aborted) return
         if (!me) {
           clearAuthSession()
           setIsAuthorized(false)
@@ -128,8 +143,17 @@ export function AdminLayout({ children }: AdminLayoutProps) {
           return
         }
         setIsAuthorized(true)
-      } catch {
-        if (!active) return
+      } catch (err: any) {
+        if (!active || controller.signal.aborted || err?.name === "AbortError") return
+        const fallbackStored = localStorage.getItem("krishimitra_user")
+        try {
+          const parsed = fallbackStored ? JSON.parse(fallbackStored) : null
+          if (parsed?.role === "admin" && localStorage.getItem("krishimitra_token")) {
+            setCurrentUser(parsed)
+            setIsAuthorized(true)
+            return
+          }
+        } catch {}
         clearAuthSession()
         setIsAuthorized(false)
         router.replace("/login?next=%2Fadmin")
@@ -138,6 +162,7 @@ export function AdminLayout({ children }: AdminLayoutProps) {
     verifyAdmin()
     return () => {
       active = false
+      controller.abort()
     }
   }, [router])
 
@@ -304,7 +329,7 @@ export function AdminLayout({ children }: AdminLayoutProps) {
 
         <div className="flex items-center gap-2">
           <Select value={language} onValueChange={(val) => setLanguage(val as Language)}>
-            <SelectTrigger className="w-24 h-8 text-xs bg-background/10 border-background/20 text-background">
+            <SelectTrigger className="w-auto min-w-[112px] h-8 px-2.5 text-xs bg-background/10 border-background/20 text-background">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

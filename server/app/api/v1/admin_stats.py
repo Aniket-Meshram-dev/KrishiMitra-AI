@@ -1,11 +1,18 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Header, Query
 from pydantic import BaseModel, Field
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from typing import List, Dict, Any, Optional
 import json
 import re
 from server.app.core.database import get_db
+from server.app.core.security import get_password_hash
 from server.app.api.v1.auth import get_current_user, require_current_user
+from server.app.schemas.auth import (
+    OfficerCreateRequest,
+    OfficerStatusUpdateRequest,
+    OfficerResetPasswordRequest,
+)
 from server.app.api.v1.disease import localize_scan_fields, extract_scan_detail, _resolve_lang
 from server.app.api.v1.soil_card import extract_soil_detail
 from server.app.models.user import User, Farm
@@ -650,3 +657,141 @@ def toggle_official_advisory(
     db.commit()
     db.refresh(adv)
     return _serialize_advisory(adv)
+
+
+def _require_admin(current_user: User = Depends(require_current_user)) -> User:
+    if current_user.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only Administrators can manage Extension Officer accounts.",
+        )
+    return current_user
+
+
+def _serialize_officer_row(u: User, db: Session) -> Dict[str, Any]:
+    assigned_count = db.query(ConsultationTicket).filter(ConsultationTicket.assigned_officer_id == u.id).count()
+    resolved_count = (
+        db.query(ConsultationTicket)
+        .filter(
+            ConsultationTicket.assigned_officer_id == u.id,
+            ConsultationTicket.status.in_(["resolved", "answered"]),
+        )
+        .count()
+    )
+    return {
+        "id": u.id,
+        "name": u.name,
+        "email": getattr(u, "email", None),
+        "phone": u.phone,
+        "role": u.role,
+        "department_id": getattr(u, "department_id", None) or "",
+        "district": u.district or "Maharashtra",
+        "taluka": u.taluka or "-",
+        "preferred_language": u.preferred_language or "mr",
+        "is_active": getattr(u, "is_active", True) is not False,
+        "must_change_password": bool(getattr(u, "must_change_password", False)),
+        "tickets_assigned": assigned_count,
+        "tickets_resolved": resolved_count,
+        "created_at": u.created_at.isoformat() if u.created_at else None,
+    }
+
+
+@router.get("/admin/officers")
+def list_admin_officers(
+    admin_user: User = Depends(_require_admin),
+    db: Session = Depends(get_db),
+):
+    """Returns all provisioned Extension Officers and Administrators for Admin management."""
+    staff = (
+        db.query(User)
+        .filter(User.role.in_(["officer", "admin"]))
+        .order_by(User.role.asc(), User.created_at.desc())
+        .all()
+    )
+    rows = [_serialize_officer_row(u, db) for u in staff]
+    return {
+        "officers": rows,
+        "total": len(rows),
+        "active_officers": sum(1 for r in rows if r["role"] == "officer" and r["is_active"]),
+        "total_officers": sum(1 for r in rows if r["role"] == "officer"),
+    }
+
+
+@router.post("/admin/officers", status_code=status.HTTP_201_CREATED)
+def create_extension_officer(
+    payload: OfficerCreateRequest,
+    admin_user: User = Depends(_require_admin),
+    db: Session = Depends(get_db),
+):
+    """Admin-only creation of verified Extension Officer credentials (never open to public signup)."""
+    clean_email = payload.email.strip().lower()
+    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", clean_email):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid official email address.")
+
+    clean_phone = re.sub(r"^\+91", "", payload.phone.replace(" ", "").strip())
+    if not re.match(r"^\d{10}$", clean_phone):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Please enter a valid 10-digit mobile number.")
+
+    if db.query(User).filter(User.phone == clean_phone).first():
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Mobile number is already registered.")
+    if db.query(User).filter(func.lower(User.email) == clean_email).first():
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Official email address is already registered.")
+
+    dept_id = (payload.department_id or "").strip() or f"KVK-{(payload.district or 'MH')[:3].upper()}-{clean_phone[-4:]}"
+    officer = User(
+        name=payload.name.strip(),
+        email=clean_email,
+        phone=clean_phone,
+        hashed_password=get_password_hash(payload.password),
+        role="officer",
+        department_id=dept_id,
+        district=(payload.district or "Amravati").strip(),
+        taluka=(payload.taluka or payload.district or "Amravati").strip(),
+        preferred_language=payload.preferred_language or "mr",
+        is_active=True,
+        must_change_password=True,
+    )
+    db.add(officer)
+    db.commit()
+    db.refresh(officer)
+    return {"officer": _serialize_officer_row(officer, db)}
+
+
+@router.patch("/admin/officers/{officer_id}/status")
+def update_officer_status(
+    officer_id: int,
+    payload: OfficerStatusUpdateRequest,
+    admin_user: User = Depends(_require_admin),
+    db: Session = Depends(get_db),
+):
+    """Enable or suspend an Extension Officer account without deleting historical tickets."""
+    target = db.query(User).filter(User.id == officer_id).first()
+    if not target:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Officer account not found.")
+    if target.id == admin_user.id or target.role == "admin":
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Administrator accounts cannot be deactivated here.")
+    if target.role != "officer":
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Target account is not an Extension Officer.")
+
+    target.is_active = bool(payload.is_active)
+    db.commit()
+    db.refresh(target)
+    return {"officer": _serialize_officer_row(target, db)}
+
+
+@router.post("/admin/officers/{officer_id}/reset-password")
+def reset_officer_password(
+    officer_id: int,
+    payload: OfficerResetPasswordRequest,
+    admin_user: User = Depends(_require_admin),
+    db: Session = Depends(get_db),
+):
+    """Admin resets an Extension Officer's temporary password and flags must_change_password."""
+    target = db.query(User).filter(User.id == officer_id).first()
+    if not target or target.role != "officer":
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Extension Officer not found.")
+
+    target.hashed_password = get_password_hash(payload.new_password)
+    target.must_change_password = True
+    db.commit()
+    return {"status": "ok", "message": "Temporary password updated for Extension Officer."}

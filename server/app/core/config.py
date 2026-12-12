@@ -13,6 +13,12 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440
 
+    # Optional Root Administrator bootstrap credentials (configured via .env)
+    ADMIN_NAME: str = "KrishiMitra Administrator"
+    ADMIN_EMAIL: str = ""
+    ADMIN_PHONE: str = ""
+    ADMIN_PASSWORD: str = ""
+
     DATABASE_URL: str = "sqlite:///./krishimitra.db"
 
     # 90% confidence threshold for disease detection safety

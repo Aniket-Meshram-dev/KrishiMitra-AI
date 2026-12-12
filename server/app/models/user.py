@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey, Text
+from sqlalchemy import Boolean, Column, Integer, String, Float, DateTime, ForeignKey, Text
 from sqlalchemy.orm import relationship
 from datetime import datetime, timezone
 from server.app.core.database import Base
@@ -8,9 +8,13 @@ class User(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     phone = Column(String(20), unique=True, index=True, nullable=False)
+    email = Column(String(120), index=True, nullable=True)
     name = Column(String(100), nullable=False)
     hashed_password = Column(String(255), nullable=False)
     role = Column(String(20), default="farmer", index=True)  # farmer, officer, admin
+    department_id = Column(String(64), nullable=True)
+    is_active = Column(Boolean, default=True, nullable=True)
+    must_change_password = Column(Boolean, default=False, nullable=True)
     district = Column(String(50), default="Pune")
     taluka = Column(String(50), default="Haveli")
     village = Column(String(80), nullable=True)

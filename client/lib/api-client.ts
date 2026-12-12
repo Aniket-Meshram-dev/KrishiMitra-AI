@@ -65,11 +65,17 @@ class ApiClient {
     return payload;
   }
 
-  async login(phone: string, password: string) {
+  async login(identifier: string, password: string, expectedRole?: "farmer" | "officer" | "admin") {
+    const cleanIdent = identifier.trim();
     const res = await fetch(`${getApiBaseUrl()}/auth/login`, {
       method: "POST",
       headers: this.getHeaders(),
-      body: JSON.stringify({ phone, password }),
+      body: JSON.stringify({
+        identifier: cleanIdent,
+        phone: cleanIdent,
+        password,
+        ...(expectedRole ? { expected_role: expectedRole } : {}),
+      }),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ detail: "Invalid credentials" }));
@@ -84,9 +90,10 @@ class ApiClient {
     return data;
   }
 
-  async getMe() {
+  async getMe(signal?: AbortSignal) {
     const res = await fetch(`${getApiBaseUrl()}/auth/me`, {
       headers: this.getHeaders(),
+      signal,
     });
     if (res.status === 401) {
       if (typeof window !== "undefined") {
@@ -96,8 +103,16 @@ class ApiClient {
       }
       return null;
     }
-    if (!res.ok) return null;
-    return res.json();
+    if (!res.ok) {
+      throw new Error(`Session check failed (${res.status})`);
+    }
+    const me = await res.json();
+    if (typeof window !== "undefined" && me) {
+      try {
+        localStorage.setItem("krishimitra_user", JSON.stringify(me));
+      } catch {}
+    }
+    return me;
   }
 
   // --- 1. Plant Disease Diagnostics ---
@@ -523,6 +538,42 @@ class ApiClient {
 
   async getAdminFarmers() {
     return this.get("/admin/farmers");
+  }
+
+  async getAdminOfficers() {
+    return this.get("/admin/officers");
+  }
+
+  async createAdminOfficer(data: {
+    name: string;
+    email: string;
+    phone: string;
+    password: string;
+    district: string;
+    taluka?: string;
+    department_id?: string;
+    preferred_language?: string;
+  }) {
+    return this.post("/admin/officers", data);
+  }
+
+  async updateOfficerStatus(officerId: number, isActive: boolean) {
+    const res = await fetch(`${getApiBaseUrl()}/admin/officers/${officerId}/status`, {
+      method: "PATCH",
+      headers: this.getHeaders(),
+      body: JSON.stringify({ is_active: isActive }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: "Failed to update officer status" }));
+      throw new Error(err.detail || "Failed to update officer status");
+    }
+    return res.json();
+  }
+
+  async resetOfficerPassword(officerId: number, newPassword: string) {
+    return this.post(`/admin/officers/${officerId}/reset-password`, {
+      new_password: newPassword,
+    });
   }
 
   async getAdvisories(district?: string, includeInactive = false) {

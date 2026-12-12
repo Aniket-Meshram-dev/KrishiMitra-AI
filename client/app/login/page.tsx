@@ -33,6 +33,7 @@ import {
   Languages,
   ShieldCheck,
   Sparkles,
+  Mail,
 } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { useLanguage } from "@/lib/language-context"
@@ -95,8 +96,11 @@ export default function LoginPage() {
     setErrorMsg(null)
     setIsLoading(true)
 
-    const cleanPhone = phone.replace(/\s+/g, "").replace(/^(\+91)/, "")
-    if (!cleanPhone) {
+    const rawIdent = phone.trim()
+    const cleanIdentifier = rawIdent.includes("@")
+      ? rawIdent.toLowerCase()
+      : rawIdent.replace(/\s+/g, "").replace(/^(\+91)/, "")
+    if (!cleanIdentifier) {
       setErrorMsg(t("auth.errPhone"))
       setIsLoading(false)
       return
@@ -108,7 +112,7 @@ export default function LoginPage() {
     }
 
     try {
-      const res = await apiClient.login(cleanPhone, password)
+      const res = await apiClient.login(cleanIdentifier, password, userType)
       const role = res?.user?.role || "farmer"
       router.replace(getSafeRedirectTarget(nextParam, role))
     } catch (err: any) {
@@ -289,7 +293,7 @@ export default function LoginPage() {
                   setErrorMsg(null)
                 }}
               >
-                <TabsList className="grid w-full grid-cols-3 mb-4 rounded-xl p-1 h-auto">
+                <TabsList className="grid w-full grid-cols-3 sm:grid-cols-[0.9fr_1.35fr_1.15fr] mb-4 rounded-xl p-1 h-auto">
                   <TabsTrigger value="farmer" className="flex-col sm:flex-row text-[11px] sm:text-xs gap-1 sm:gap-1.5 py-2 px-1.5 rounded-lg min-w-0 leading-tight whitespace-normal text-center">
                     <User className="w-3.5 h-3.5 shrink-0" />
                     <span className="truncate max-w-full">{t("auth.roleFarmer")}</span>
@@ -305,14 +309,59 @@ export default function LoginPage() {
                 </TabsList>
 
                 <form onSubmit={handleLogin} className="space-y-4">
+                  {(userType === "officer" || userType === "admin") && (
+                    <div className="p-2.5 rounded-xl bg-muted/60 border border-border/60 text-[11px] text-muted-foreground flex items-start gap-2">
+                      <ShieldCheck className="w-3.5 h-3.5 text-primary shrink-0 mt-0.5" />
+                      <span>
+                        {language === "mr"
+                          ? userType === "officer"
+                            ? "कृषी अधिकारी खाती प्रशासकाद्वारे तयार केली जातात. आपल्या अधिकृत ईमेल किंवा मोबाईलने लॉगिन करा."
+                            : "प्रशासक खात्याच्या अधिकृत ईमेल किंवा मोबाईल क्रमांकाने लॉगिन करा."
+                          : language === "hi"
+                            ? userType === "officer"
+                              ? "कृषि अधिकारी खाते एडमिन द्वारा बनाए जाते हैं। अपने आधिकारिक ईमेल या मोबाइल से लॉगिन करें।"
+                              : "प्रशासक खाते के आधिकारिक ईमेल या मोबाइल नंबर से लॉगिन करें।"
+                            : userType === "officer"
+                              ? "Extension Officer accounts are provisioned by your Administrator. Sign in with your official email or mobile."
+                              : "Sign in with your Administrator official email or mobile number."}
+                      </span>
+                    </div>
+                  )}
+
                   <div className="space-y-1.5">
-                    <Label htmlFor="phone">{t("auth.phoneLabel")}</Label>
+                    <Label htmlFor="phone">
+                      {userType === "farmer"
+                        ? t("auth.phoneLabel")
+                        : language === "mr"
+                          ? "अधिकृत ईमेल किंवा मोबाईल क्रमांक"
+                          : language === "hi"
+                            ? "आधिकारिक ईमेल या मोबाइल नंबर"
+                            : "Official Email or Mobile Number"}
+                    </Label>
                     <div className="relative">
-                      <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground z-10 pointer-events-none" />
+                      {userType === "farmer" ? (
+                        <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground z-10 pointer-events-none" />
+                      ) : (
+                        <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground z-10 pointer-events-none" />
+                      )}
                       <Input
                         id="phone"
-                        type="tel"
-                        placeholder={t("auth.phonePlaceholder")}
+                        type={userType === "farmer" ? "tel" : "text"}
+                        placeholder={
+                          userType === "farmer"
+                            ? t("auth.phonePlaceholder")
+                            : userType === "officer"
+                              ? language === "mr"
+                                ? "officer@krishimitra.in किंवा मोबाईल"
+                                : language === "hi"
+                                  ? "officer@krishimitra.in या मोबाइल"
+                                  : "officer@krishimitra.in or 10-digit mobile"
+                              : language === "mr"
+                                ? "admin@krishimitra.in किंवा मोबाईल"
+                                : language === "hi"
+                                  ? "admin@krishimitra.in या मोबाइल"
+                                  : "admin@krishimitra.in or 10-digit mobile"
+                        }
                         className="pl-10 h-11 rounded-xl"
                         value={phone}
                         onChange={(e) => setPhone(e.target.value)}

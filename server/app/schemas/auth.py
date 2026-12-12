@@ -16,15 +16,21 @@ class UserRegister(BaseModel):
 
 
 class UserLogin(BaseModel):
-    phone: str = Field(..., json_schema_extra={"example": "7000000000"})
+    identifier: Optional[str] = Field(None, json_schema_extra={"example": "officer@krishimitra.in"})
+    phone: Optional[str] = Field(None, json_schema_extra={"example": "7000000000"})
     password: str = Field(..., json_schema_extra={"example": "SecurePass123!"})
+    expected_role: Optional[str] = Field(None, pattern="^(farmer|officer|admin)$")
 
 
 class UserResponse(BaseModel):
     id: int
     phone: str
+    email: Optional[str] = None
     name: str
     role: str
+    department_id: Optional[str] = None
+    is_active: bool = True
+    must_change_password: bool = False
     district: Optional[str]
     taluka: Optional[str]
     village: Optional[str] = None
@@ -64,4 +70,23 @@ class PasswordChangeRequest(BaseModel):
 class AccountDeleteRequest(BaseModel):
     password: str = Field(..., min_length=1, max_length=128)
     confirm_text: str = Field(..., min_length=1, max_length=32)
+
+
+class OfficerCreateRequest(BaseModel):
+    name: str = Field(..., min_length=2, max_length=100)
+    email: str = Field(..., min_length=5, max_length=120)
+    phone: str = Field(..., min_length=10, max_length=20)
+    password: str = Field(..., min_length=6, max_length=128)
+    district: str = Field("Amravati", max_length=50)
+    taluka: Optional[str] = Field("Amravati", max_length=50)
+    department_id: Optional[str] = Field(None, max_length=64)
+    preferred_language: Optional[str] = Field("mr", pattern="^(mr|hi|en)$")
+
+
+class OfficerStatusUpdateRequest(BaseModel):
+    is_active: bool
+
+
+class OfficerResetPasswordRequest(BaseModel):
+    new_password: str = Field(..., min_length=6, max_length=128)
 

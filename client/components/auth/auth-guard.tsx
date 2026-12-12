@@ -30,9 +30,10 @@ export function AuthGuard({
 
   useEffect(() => {
     let active = true
+    const controller = new AbortController()
 
     const redirectToLogin = () => {
-      if (typeof window === "undefined") return
+      if (!active || typeof window === "undefined") return
       const currentTarget = `${window.location.pathname}${window.location.search}`
       const nextQuery = currentTarget && currentTarget !== "/" ? `?next=${encodeURIComponent(currentTarget)}` : ""
       router.replace(`${loginPath}${nextQuery}`)
@@ -50,8 +51,8 @@ export function AuthGuard({
       }
 
       try {
-        const me = await apiClient.getMe()
-        if (!active) return
+        const me = await apiClient.getMe(controller.signal)
+        if (!active || controller.signal.aborted) return
         if (!me || !me.role) {
           clearAuthSession()
           setStatus("unauthorized")
@@ -64,11 +65,32 @@ export function AuthGuard({
           return
         }
         setStatus("authorized")
-      } catch {
-        if (!active) return
-        clearAuthSession()
-        setStatus("unauthorized")
-        redirectToLogin()
+      } catch (err: any) {
+        if (!active || controller.signal.aborted || err?.name === "AbortError") {
+          return
+        }
+        // Only invalidate session if token is actually absent; do not wipe localStorage on navigation aborts/network blips
+        const stillHasToken = localStorage.getItem("krishimitra_token")
+        const stillHasUser = localStorage.getItem("krishimitra_user")
+        if (!stillHasToken || !stillHasUser) {
+          clearAuthSession()
+          setStatus("unauthorized")
+          redirectToLogin()
+          return
+        }
+        try {
+          const parsed = JSON.parse(stillHasUser)
+          if (parsed?.role && allowedRoles.includes(parsed.role)) {
+            setStatus("authorized")
+          } else {
+            setStatus("unauthorized")
+            router.replace(getRoleHomePath(parsed?.role))
+          }
+        } catch {
+          clearAuthSession()
+          setStatus("unauthorized")
+          redirectToLogin()
+        }
       }
     }
 
@@ -84,6 +106,7 @@ export function AuthGuard({
     window.addEventListener("authExpired", handleAuthExpired)
     return () => {
       active = false
+      controller.abort()
       window.removeEventListener("authExpired", handleAuthExpired)
     }
   }, [allowedRoles, loginPath, router])
