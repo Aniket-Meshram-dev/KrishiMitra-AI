@@ -1,31 +1,60 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useMemo } from "react"
 import { DashboardLayout } from "@/components/dashboard/dashboard-layout"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
-import { 
-  Landmark, 
-  Search, 
-  ExternalLink, 
-  CheckCircle2, 
-  Coins, 
+import {
+  Search,
+  ExternalLink,
+  CheckCircle2,
+  Coins,
   Building2,
-  Tag
+  Tag,
+  FileText,
+  Sparkles,
+  Volume2,
+  VolumeX
 } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { useLanguage } from "@/lib/language-context"
+import { useSpeechTts } from "@/lib/use-speech-tts"
+
+type SchemeCategory = "all" | "matched" | "income" | "insurance" | "irrigation" | "horticulture" | "machinery"
+
+const VIDARBHA_DISTRICTS = new Set([
+  "amravati", "akola", "buldhana", "washim", "yavatmal",
+  "nagpur", "wardha", "bhandara", "gondia", "chandrapur", "gadchiroli",
+])
 
 export default function SchemesPage() {
   const { t, language } = useLanguage()
   const [schemes, setSchemes] = useState<any[]>([])
   const [searchTerm, setSearchTerm] = useState("")
+  const [activeCategory, setActiveCategory] = useState<SchemeCategory>("all")
+  const [farmerDistrict, setFarmerDistrict] = useState<string>("")
+  const [farmerCrops, setFarmerCrops] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
+  const { speakingId, speak, stop } = useSpeechTts(language)
 
   useEffect(() => {
     loadSchemes()
+  }, [language])
+
+  useEffect(() => {
+    let active = true
+    apiClient.getFarmerDashboardStats(language)
+      .then((stats: any) => {
+        if (!active || !stats) return
+        if (stats.district) setFarmerDistrict(stats.district)
+        if (Array.isArray(stats.primary_crops)) setFarmerCrops(stats.primary_crops)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
   }, [language])
 
   const loadSchemes = async () => {
@@ -45,14 +74,58 @@ export default function SchemesPage() {
     return scheme.name
   }
 
-  const filteredSchemes = schemes.filter(s => {
-    const title = getSchemeTitle(s).toLowerCase()
-    const nameEn = (s.name || "").toLowerCase()
-    const nameMr = (s.marathi_name || "").toLowerCase()
-    const benefits = (s.benefits || "").toLowerCase()
-    const term = searchTerm.toLowerCase()
-    return title.includes(term) || nameEn.includes(term) || nameMr.includes(term) || benefits.includes(term)
-  })
+  const isMatchedForFarmer = (scheme: any): boolean => {
+    const cropsJoined = (scheme.target_crops || []).join(" ").toLowerCase()
+    const eligLower = (scheme.eligibility || "").toLowerCase()
+    const cropMatch = farmerCrops.some((fc) => {
+      const base = fc.split("(")[0].trim().toLowerCase()
+      return (
+        cropsJoined.includes(base) ||
+        (base === "orange" && (cropsJoined.includes("संत्रा") || cropsJoined.includes("संतरा") || cropsJoined.includes("orchards") || cropsJoined.includes("फळबागा")))
+      )
+    })
+    const vidarbhaMatch =
+      VIDARBHA_DISTRICTS.has(farmerDistrict.toLowerCase()) &&
+      (eligLower.includes("vidarbha") || eligLower.includes("विदर्भ"))
+    const universal =
+      cropsJoined.includes("all crops") || cropsJoined.includes("सर्व पिके") || cropsJoined.includes("सभी फसल")
+    return cropMatch || vidarbhaMatch || universal
+  }
+
+  const categoryTabs: Array<{ key: SchemeCategory; label: string }> = [
+    { key: "all", label: language === "mr" ? "सर्व योजना" : language === "hi" ? "सभी योजनाएं" : "All Schemes" },
+    { key: "matched", label: language === "mr" ? "तुमच्या शेतासाठी" : language === "hi" ? "आपकी फसल के लिए" : "For Your Farm" },
+    { key: "horticulture", label: language === "mr" ? "फळबाग" : language === "hi" ? "बागवानी" : "Orchards" },
+    { key: "irrigation", label: language === "mr" ? "सिंचन व ठिबक" : language === "hi" ? "सिंचाई व ड्रिप" : "Irrigation" },
+    { key: "insurance", label: language === "mr" ? "पीक विमा" : language === "hi" ? "फसल बीमा" : "Insurance" },
+    { key: "income", label: language === "mr" ? "थेट अर्थसहाय्य" : language === "hi" ? "आय सहायता" : "Income Support" },
+    { key: "machinery", label: language === "mr" ? "कृषी यंत्रे" : language === "hi" ? "कृषि यंत्र" : "Machinery" },
+  ]
+
+  const filteredSchemes = useMemo(() => {
+    const term = searchTerm.trim().toLowerCase()
+    return schemes.filter((s) => {
+      if (activeCategory === "matched" && !isMatchedForFarmer(s)) return false
+      if (activeCategory !== "all" && activeCategory !== "matched" && s.category !== activeCategory) return false
+      if (!term) return true
+      const hay = [
+        getSchemeTitle(s),
+        s.name,
+        s.marathi_name,
+        s.hindi_name,
+        s.department,
+        s.benefits,
+        s.eligibility,
+        s.subsidy_amount,
+        ...(s.target_crops || []),
+        ...(s.required_documents || []),
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+      return hay.includes(term)
+    })
+  }, [schemes, searchTerm, activeCategory, farmerDistrict, farmerCrops, language])
 
   return (
     <DashboardLayout>
@@ -66,6 +139,12 @@ export default function SchemesPage() {
               <Badge variant="secondary">
                 {t("schemes.verifiedBadge")}
               </Badge>
+              {farmerDistrict && farmerCrops[0] && (
+                <Badge variant="outline" className="bg-emerald-500/10 text-emerald-700 border-emerald-500/30 gap-1">
+                  <Sparkles className="w-3 h-3" />
+                  {farmerDistrict} · {farmerCrops[0]}
+                </Badge>
+              )}
             </div>
             <h1 className="text-2xl lg:text-3xl font-bold text-foreground">
               {t("schemes.title")}
@@ -86,6 +165,37 @@ export default function SchemesPage() {
           </div>
         </div>
 
+        {/* Category Filter Pills */}
+        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+          {categoryTabs.map((tab) => {
+            const active = activeCategory === tab.key
+            const count =
+              tab.key === "all"
+                ? schemes.length
+                : tab.key === "matched"
+                  ? schemes.filter(isMatchedForFarmer).length
+                  : schemes.filter((s) => s.category === tab.key).length
+            return (
+              <Button
+                key={tab.key}
+                size="sm"
+                variant={active ? "default" : "outline"}
+                onClick={() => setActiveCategory(tab.key)}
+                className="rounded-full text-xs flex-shrink-0 gap-1.5"
+              >
+                <span>{tab.label}</span>
+                <span
+                  className={`px-1.5 rounded-full text-[10px] ${
+                    active ? "bg-primary-foreground/20 text-primary-foreground" : "bg-muted text-muted-foreground"
+                  }`}
+                >
+                  {count}
+                </span>
+              </Button>
+            )
+          })}
+        </div>
+
         {loading ? (
           <div className="text-center py-12 text-sm text-muted-foreground">
             {t("schemes.loading")}
@@ -96,73 +206,114 @@ export default function SchemesPage() {
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {filteredSchemes.map((scheme) => (
-              <Card key={scheme.id} className="border-border hover:border-primary/40 transition-colors flex flex-col justify-between">
-                <CardHeader>
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <CardTitle className="text-lg text-foreground font-bold leading-snug">
-                        {getSchemeTitle(scheme)}
-                      </CardTitle>
-                    </div>
-                    <Badge variant="outline" className="text-xs bg-primary/5 text-primary border-primary/20 flex-shrink-0">
-                      {scheme.subsidy_amount}
-                    </Badge>
-                  </div>
-                  <CardDescription className="flex items-center gap-1.5 text-xs text-muted-foreground mt-2">
-                    <Building2 className="w-3.5 h-3.5" />
-                    {scheme.department}
-                  </CardDescription>
-                </CardHeader>
+            {filteredSchemes.map((scheme) => {
+              const title = getSchemeTitle(scheme)
+              const matched = (farmerCrops.length > 0 || farmerDistrict) && isMatchedForFarmer(scheme)
+              const isSpeaking = speakingId === scheme.id
 
-                <CardContent className="space-y-4 flex-1">
-                  <div className="space-y-2.5 text-xs">
-                    <div>
-                      <span className="font-semibold text-foreground flex items-center gap-1 mb-1">
-                        <Coins className="w-3.5 h-3.5 text-amber-500" />
-                        {t("schemes.benefitsTitle")}
-                      </span>
-                      <p className="text-muted-foreground leading-relaxed pl-4">
-                        {scheme.benefits}
-                      </p>
+              return (
+                <Card key={scheme.id} className="border-border hover:border-primary/40 transition-colors flex flex-col justify-between">
+                  <CardHeader>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="space-y-1.5">
+                        {matched && (
+                          <Badge variant="outline" className="text-[10px] bg-emerald-500/10 text-emerald-700 border-emerald-500/30 gap-1">
+                            <Sparkles className="w-2.5 h-2.5" />
+                            {language === "mr" ? "तुमच्या शेतासाठी उपयुक्त" : language === "hi" ? "आपकी खेती के लिए उपयुक्त" : "Matched for Your Farm"}
+                          </Badge>
+                        )}
+                        <CardTitle className="text-lg text-foreground font-bold leading-snug">
+                          {title}
+                        </CardTitle>
+                      </div>
+                      <Badge variant="outline" className="text-xs bg-primary/5 text-primary border-primary/20 flex-shrink-0">
+                        {scheme.subsidy_amount}
+                      </Badge>
                     </div>
+                    <CardDescription className="flex items-center gap-1.5 text-xs text-muted-foreground mt-2">
+                      <Building2 className="w-3.5 h-3.5" />
+                      {scheme.department}
+                    </CardDescription>
+                  </CardHeader>
 
-                    <div>
-                      <span className="font-semibold text-foreground flex items-center gap-1 mb-1">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-green-500" />
-                        {t("schemes.eligibilityTitle")}
-                      </span>
-                      <p className="text-muted-foreground pl-4 leading-relaxed">
-                        {scheme.eligibility}
-                      </p>
-                    </div>
-
-                    {scheme.target_crops && scheme.target_crops.length > 0 && (
+                  <CardContent className="space-y-4 flex-1">
+                    <div className="space-y-2.5 text-xs">
                       <div>
                         <span className="font-semibold text-foreground flex items-center gap-1 mb-1">
-                          <Tag className="w-3.5 h-3.5 text-primary" />
-                          {t("schemes.targetCropsTitle")}
+                          <Coins className="w-3.5 h-3.5 text-amber-500" />
+                          {t("schemes.benefitsTitle")}
                         </span>
-                        <div className="flex flex-wrap gap-1 pl-4">
-                          {scheme.target_crops.map((crop: string, i: number) => {
-                            const clean = crop.split(" ")[0].trim()
-                            return (
-                              <Badge key={i} variant="secondary" className="text-[11px] font-normal">
-                                {t("crops." + clean, crop)}
-                              </Badge>
-                            )
-                          })}
-                        </div>
+                        <p className="text-muted-foreground leading-relaxed pl-4">
+                          {scheme.benefits}
+                        </p>
                       </div>
-                    )}
-                  </div>
+
+                      <div>
+                        <span className="font-semibold text-foreground flex items-center gap-1 mb-1">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-green-500" />
+                          {t("schemes.eligibilityTitle")}
+                        </span>
+                        <p className="text-muted-foreground pl-4 leading-relaxed">
+                          {scheme.eligibility}
+                        </p>
+                      </div>
+
+                      {scheme.target_crops && scheme.target_crops.length > 0 && (
+                        <div>
+                          <span className="font-semibold text-foreground flex items-center gap-1 mb-1">
+                            <Tag className="w-3.5 h-3.5 text-primary" />
+                            {t("schemes.targetCropsTitle")}
+                          </span>
+                          <div className="flex flex-wrap gap-1 pl-4">
+                            {scheme.target_crops.map((crop: string, i: number) => {
+                              const clean = crop.split(" ")[0].trim()
+                              return (
+                                <Badge key={i} variant="secondary" className="text-[11px] font-normal">
+                                  {t("crops." + clean, crop)}
+                                </Badge>
+                              )
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {Array.isArray(scheme.required_documents) && scheme.required_documents.length > 0 && (
+                        <div>
+                          <span className="font-semibold text-foreground flex items-center gap-1 mb-1">
+                            <FileText className="w-3.5 h-3.5 text-blue-500" />
+                            {language === "mr" ? "आवश्यक कागदपत्रे:" : language === "hi" ? "आवश्यक दस्तावेज़:" : "Required Documents:"}
+                          </span>
+                          <div className="flex flex-wrap gap-1 pl-4">
+                            {scheme.required_documents.map((doc: string, idx: number) => (
+                              <Badge key={idx} variant="outline" className="text-[10px] font-normal">
+                                {doc}
+                              </Badge>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
 
                     <div className="pt-3 border-t border-border mt-auto flex flex-col sm:flex-row items-center justify-between gap-2">
-                      <div className="text-[11px] text-muted-foreground flex items-center gap-1.5 self-start sm:self-center">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                        <span>
-                          {language === "mr" ? "सत्यापित:" : language === "hi" ? "सत्यापित:" : "Verified:"} {scheme.last_verified || "31/03/2026"}
+                      <div className="text-[11px] text-muted-foreground flex items-center gap-2 self-start sm:self-center">
+                        <span className="flex items-center gap-1.5">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                          {language === "mr" ? "सत्यापित:" : language === "hi" ? "सत्यापित:" : "Verified:"} {scheme.last_verified || "2026-12-12"}
                         </span>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="h-7 w-7"
+                          onClick={() =>
+                            isSpeaking
+                              ? stop()
+                              : speak(scheme.id, `${title}. ${scheme.subsidy_amount}. ${scheme.benefits}. ${scheme.eligibility}`)
+                          }
+                          title={language === "mr" ? "माहिती ऐका" : language === "hi" ? "जानकारी सुनें" : "Listen scheme details"}
+                        >
+                          {isSpeaking ? <VolumeX className="w-3.5 h-3.5 text-primary" /> : <Volume2 className="w-3.5 h-3.5" />}
+                        </Button>
                       </div>
                       <a href={scheme.application_portal} target="_blank" rel="noreferrer" className="w-full sm:w-auto">
                         <Button className="w-full sm:w-auto text-xs min-h-[44px]" variant="outline">
@@ -173,10 +324,12 @@ export default function SchemesPage() {
                     </div>
                   </CardContent>
                 </Card>
-              ))}
-            </div>
+              )
+            })}
+          </div>
         )}
       </div>
     </DashboardLayout>
   )
 }
+

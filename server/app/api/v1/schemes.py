@@ -20,6 +20,7 @@ def _resolve_lang(accept_language: Optional[str] = None, lang: Optional[str] = N
 SCHEMES_RAW = [
     {
         "id": "namo_shetkari",
+        "category": "income",
         "name_en": "Namo Shetkari Mahasanman Nidhi Yojana",
         "name_mr": "नमो शेतकरी महासन्मान निधी योजना",
         "name_hi": "नमो शेतकारी महासम्मान निधि योजना",
@@ -52,6 +53,7 @@ SCHEMES_RAW = [
     },
     {
         "id": "pm_kisan",
+        "category": "income",
         "name_en": "Pradhan Mantri Kisan Samman Nidhi",
         "name_mr": "पंतप्रधान किसान सन्मान निधी",
         "name_hi": "प्रधानमंत्री किसान सम्मान निधि",
@@ -84,6 +86,7 @@ SCHEMES_RAW = [
     },
     {
         "id": "pmfby_one_rupee",
+        "category": "insurance",
         "name_en": "One Rupee Crop Insurance Scheme",
         "name_mr": "एक रुपयात पीक विमा योजना",
         "name_hi": "एक रुपये में फसल बीमा योजना",
@@ -116,6 +119,7 @@ SCHEMES_RAW = [
     },
     {
         "id": "magel_tyala_shet_tale",
+        "category": "irrigation",
         "name_en": "Farm Pond On Demand Scheme",
         "name_mr": "मागेल त्याला शेततळे योजना",
         "name_hi": "मांगने पर खेत तालाब योजना",
@@ -148,6 +152,7 @@ SCHEMES_RAW = [
     },
     {
         "id": "smam_mechanization",
+        "category": "machinery",
         "name_en": "Sub-Mission on Agricultural Mechanization",
         "name_mr": "कृषी यांत्रिकीकरण उप-अभियान",
         "name_hi": "कृषि यंत्रीकरण उप-अभियान",
@@ -180,6 +185,7 @@ SCHEMES_RAW = [
     },
     {
         "id": "pocra_nanaji_deshmukh",
+        "category": "irrigation",
         "name_en": "Nanaji Deshmukh Krishi Sanjeevani Prakalp",
         "name_mr": "नानाजी देशमुख कृषी संजीवनी प्रकल्प",
         "name_hi": "नानाजी देशमुख कृषि संजीवनी परियोजना",
@@ -209,8 +215,102 @@ SCHEMES_RAW = [
             "en": "Up to 75% for small/marginal farmers"
         },
         "application_portal": "https://mahapocra.gov.in"
+    },
+    {
+        "id": "bhausaheb_fundkar_phalbag",
+        "category": "horticulture",
+        "name_en": "Bhausaheb Fundkar Fruit Orchard Plantation Scheme",
+        "name_mr": "भाऊसाहेब फुंडकर फळबाग लागवड योजना",
+        "name_hi": "भाऊसाहेब फुंडकर फलोद्यान रोपण योजना",
+        "department": {
+            "mr": "फलोत्पादन संचालनालय, कृषी विभाग महाराष्ट्र",
+            "hi": "बागवानी निदेशालय, कृषि विभाग महाराष्ट्र",
+            "en": "Directorate of Horticulture, Govt. of Maharashtra"
+        },
+        "benefits": {
+            "mr": "संत्रा, मोसंबी, लिंबू, डाळिंब, आंबा व पेरू या बहुवार्षिक फळबाग लागवडीसाठी खड्डे खोदणे, रोपे, ठिबक सिंचन व पीक संरक्षणासाठी ३ वर्षांत १००% अनुदान (५०% + ३०% + २०%).",
+            "hi": "संतरा, मौसंबी, नींबू, अनार, आम और अमरूद बागवानी लगाने के लिए पौधे, गड्ढे और संरक्षण हेतु ३ वर्षों में १००% सरकारी अनुदान (५०% + ३०% + २०%)।",
+            "en": "100% phased government subsidy over 3 years (50% + 30% + 20%) for planting certified perennial fruit orchards including Nagpur Santra Orange, Mosambi, Lemon, Pomegranate, Mango & Guava."
+        },
+        "eligibility": {
+            "mr": "महाराष्ट्रातील स्वतःच्या नावावर ७/१२ असणारे शेतकरी (किमान ०.१० ते कमाल ६ हेक्टर क्षेत्रापर्यंत).",
+            "hi": "महाराष्ट्र के ७/१२ भूमिधारक किसान (न्यूनतम ०.१० से अधिकतम ६ हेक्टेयर क्षेत्र तक)।",
+            "en": "Landholding farmers in Maharashtra with valid 7/12 extract (0.10 ha to 6.0 ha eligible)."
+        },
+        "target_crops": {
+            "mr": ["संत्रा", "मोसंबी", "लिंबू", "डाळिंब", "आंबा", "पेरू", "सिताफळ"],
+            "hi": ["संतरा", "मौसंबी", "नींबू", "अनार", "आम", "अमरूद", "सीताफल"],
+            "en": ["Orange", "Mosambi", "Lemon", "Pomegranate", "Mango", "Guava", "Custard Apple"]
+        },
+        "subsidy_amount": {
+            "mr": "३ वर्षांत १००% फळबाग अनुदान",
+            "hi": "३ वर्षों में १००% बागवानी अनुदान",
+            "en": "100% Orchard Grant (3-Year Phased)"
+        },
+        "application_portal": "https://mahadbt.maharashtra.gov.in"
+    },
+    {
+        "id": "pmksy_per_drop_more_crop",
+        "category": "irrigation",
+        "name_en": "PMKSY Per Drop More Crop (Drip & Sprinkler)",
+        "name_mr": "प्रधानमंत्री कृषी सिंचन योजना — प्रति थेंब अधिक पीक (ठिबक व तुषार)",
+        "name_hi": "प्रधानमंत्री कृषि सिंचाई योजना — प्रति बूंद अधिक फसल (ड्रिप/स्प्रिंकलर)",
+        "department": {
+            "mr": "केंद्र व महाराष्ट्र शासन (मुख्यमंत्री शाश्वत कृषी सिंचन)",
+            "hi": "केंद्र व महाराष्ट्र सरकार (सूक्ष्म सिंचाई प्रभाग)",
+            "en": "Govt. of India & Maharashtra Micro-Irrigation Mission"
+        },
+        "benefits": {
+            "mr": "फळबागा, भाजीपाला व कापूस-सोयाबीनसाठी ठिबक आणि तुषार सिंचन संचावर अल्पभूधारक शेतकऱ्यांना ८०% तर इतर शेतकऱ्यांना ७५% पर्यंत एकत्रित अनुदान.",
+            "hi": "फलोद्यान, सब्जी व नकदी फसलों के लिए ड्रिप और स्प्रिंकलर सेट पर लघु किसानों को ८०% और अन्य किसानों को ७५% तक संयुक्त सब्सिडी।",
+            "en": "Combined Central + Maharashtra state top-up subsidy up to 80% (small/marginal farmers) and 75% (other farmers) on drip & sprinkler irrigation systems."
+        },
+        "eligibility": {
+            "mr": "पाण्याचा शाश्वत स्रोत उपलब्ध असणारे महाराष्ट्रातील सर्व शेतकरी (५ हेक्टर मर्यादेपर्यंत).",
+            "hi": "सिंचाई जल स्रोत वाले महाराष्ट्र के सभी किसान (अधिकतम ५ हेक्टेयर तक)।",
+            "en": "All farmers in Maharashtra with an assured water source (up to 5 hectares limit)."
+        },
+        "target_crops": {
+            "mr": ["संत्रा", "द्राक्ष", "डाळिंब", "केळी", "कापूस", "ऊस", "भाजीपाला"],
+            "hi": ["संतरा", "अंगूर", "अनार", "केला", "कपास", "गन्ना", "सब्जियां"],
+            "en": ["Orange", "Grapes", "Pomegranate", "Banana", "Cotton", "Sugarcane", "Vegetables"]
+        },
+        "subsidy_amount": {
+            "mr": "७५% ते ८०% ठिबक सिंचन अनुदान",
+            "hi": "७५% से ८०% सूक्ष्म सिंचाई अनुदान",
+            "en": "75% to 80% Drip/Sprinkler Subsidy"
+        },
+        "application_portal": "https://mahadbt.maharashtra.gov.in"
     }
 ]
+
+_REQUIRED_DOCS_BY_CATEGORY = {
+    "income": {
+        "mr": ["आधार कार्ड", "७/१२ उतारा व ८अ", "बँक पासबुक (DBT लिंक)", "मोबाईल OTP"],
+        "hi": ["आधार कार्ड", "७/१२ खसरा व ८अ", "बैंक पासबुक (DBT लिंक)", "मोबाइल OTP"],
+        "en": ["Aadhaar Card", "7/12 Utara & 8A", "DBT-Linked Bank Passbook", "Mobile OTP"],
+    },
+    "insurance": {
+        "mr": ["७/१२ उतारा", "पीक पेरा स्वयंघोषणापत्र", "आधार कार्ड", "बँक पासबुक"],
+        "hi": ["७/१२ खसरा", "बुवाई प्रमाणपत्र", "आधार कार्ड", "बैंक पासबुक"],
+        "en": ["7/12 Extract", "Crop Sowing Certificate", "Aadhaar Card", "Bank Passbook"],
+    },
+    "irrigation": {
+        "mr": ["७/१२ व ८अ उतारा", "पाणी उपलब्धता प्रमाणपत्र", "आधार व बँक पासबुक", "अंदाजपत्रक"],
+        "hi": ["७/१२ व ८अ", "जल स्रोत प्रमाणपत्र", "आधार व बैंक पासबुक", "अनुमानित कोटेशन"],
+        "en": ["7/12 & 8A Extract", "Water Source Proof", "Aadhaar & Bank Passbook", "Vendor Quotation"],
+    },
+    "horticulture": {
+        "mr": ["७/१२ व ८अ उतारा", "आधार संमतीपत्र", "बँक पासबुक", "रोपवाटिका हमीपत्र"],
+        "hi": ["७/१२ व ८अ", "आधार सहमति", "बैंक पासबुक", "नर्सरी पौध रसीद"],
+        "en": ["7/12 & 8A Extract", "Aadhaar Card", "Bank Passbook", "Certified Nursery Receipt"],
+    },
+    "machinery": {
+        "mr": ["७/१२ व ८अ उतारा", "अधिकृत डीलर कोटेशन", "आधार कार्ड", "बँक पासबुक"],
+        "hi": ["७/१२ व ८अ", "अधिकृत डीलर कोटेशन", "आधार कार्ड", "बैंक पासबुक"],
+        "en": ["7/12 & 8A Extract", "Authorized Dealer Quotation", "Aadhaar Card", "Bank Passbook"],
+    },
+}
 
 @router.get("", response_model=SchemesResponse)
 def get_schemes(
@@ -227,6 +327,8 @@ def get_schemes(
         eligibility_loc = s["eligibility"].get(resolved_lang, s["eligibility"]["en"])
         subsidy_loc = s["subsidy_amount"].get(resolved_lang, s["subsidy_amount"]["en"])
         target_crops_loc = s["target_crops"].get(resolved_lang, s["target_crops"]["en"])
+        cat = s.get("category", "income")
+        docs_loc = (_REQUIRED_DOCS_BY_CATEGORY.get(cat) or _REQUIRED_DOCS_BY_CATEGORY["income"]).get(resolved_lang, [])
 
         localized_schemes.append(
             SchemeItem(
@@ -234,15 +336,17 @@ def get_schemes(
                 name=name_loc,
                 marathi_name=s["name_mr"],
                 hindi_name=s["name_hi"],
+                category=cat,
                 department=dept_loc,
                 benefits=benefits_loc,
                 eligibility=eligibility_loc,
                 target_crops=target_crops_loc,
+                required_documents=docs_loc,
                 subsidy_amount=subsidy_loc,
                 application_portal=s["application_portal"],
                 source_url=s["application_portal"],
                 source_authority=dept_loc,
-                last_verified="2026-03-31"
+                last_verified="2026-12-12"
             )
         )
 
