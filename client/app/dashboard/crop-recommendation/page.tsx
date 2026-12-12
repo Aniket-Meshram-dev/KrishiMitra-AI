@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useEffect, useRef } from "react"
+import Link from "next/link"
 import { DashboardLayout } from "@/components/dashboard/dashboard-layout"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -26,6 +27,9 @@ import {
   CloudSun,
   FlaskConical,
   CheckCircle2,
+  History,
+  ArrowRight,
+  FileSpreadsheet,
 } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { useLanguage } from "@/lib/language-context"
@@ -64,6 +68,8 @@ export default function CropRecommendationPage() {
   const [soilType, setSoilType] = useState("Black Soil")
   const [fertLoading, setFertLoading] = useState(false)
   const [fertPlan, setFertPlan] = useState<any>(null)
+  const [activePreset, setActivePreset] = useState<string | null>(null)
+  const [recentQueries, setRecentQueries] = useState<any[]>([])
   const prevLangRef = useRef(lang)
 
   useEffect(() => {
@@ -124,7 +130,19 @@ export default function CropRecommendationPage() {
         autoFillWeather(profileDist)
       }
     }
+    loadRecentCropQueries()
   }, [])
+
+  const loadRecentCropQueries = async () => {
+    try {
+      const res = await apiClient.getAllQueries(lang, "crop")
+      if (Array.isArray(res?.queries)) setRecentQueries(res.queries.slice(0, 4))
+    } catch {}
+  }
+
+  useEffect(() => {
+    loadRecentCropQueries()
+  }, [lang])
 
   const autoFillWeather = async (dist: string) => {
     setSelectedDistrict(dist)
@@ -148,7 +166,8 @@ export default function CropRecommendationPage() {
     }
   }
 
-  const applyPreset = (presetVals: any) => {
+  const applyPreset = (presetId: string, presetVals: any) => {
+    setActivePreset(presetId)
     setRawShcNpk(null)
     setSoilSyncBanner(false)
     setN(presetVals.nitrogen)
@@ -183,6 +202,7 @@ export default function CropRecommendationPage() {
         lang
       )
       setResult(res)
+      loadRecentCropQueries()
       if (res?.top_crop) {
         setSelectedFertCrop({ crop: res.top_crop, displayName: res.display_name || res.top_crop })
         calculateFertilizerForCrop(res.top_crop, fertStage, soilType)
@@ -226,10 +246,10 @@ export default function CropRecommendationPage() {
             <Badge variant="outline" className="text-primary border-primary">
               <span>
                 {lang === "mr"
-                  ? "३९ पिके व फळे · Random Forest ML + ICAR STCR खत सल्ला"
+                  ? "३९ पिके व फळे · NARP कृषी विभाग + ICAR खत सल्ला"
                   : lang === "hi"
-                  ? "39 फसलें व फल · Random Forest ML + ICAR STCR उर्वरक सलाह"
-                  : "39 Crops & Fruits · Random Forest ML + ICAR STCR Fertilizer"}
+                  ? "39 फसलें व फल · NARP कृषि क्षेत्र + ICAR उर्वरक सलाह"
+                  : "39 Crops & Fruits · NARP Agro-Zones + ICAR Fertilizer"}
               </span>
             </Badge>
           </div>
@@ -251,36 +271,53 @@ export default function CropRecommendationPage() {
         )}
 
         {/* District Live Weather Auto-Fill + Quick Presets */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-4 rounded-2xl border border-border bg-card">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-semibold text-foreground flex items-center gap-1">
-              <CloudSun className="w-4 h-4 text-primary" />
-              {lang === "mr" ? "जिल्ह्याचे थेट हवामान भरा:" : lang === "hi" ? "जिले का लाइव मौसम भरें:" : "Auto-fill District Weather:"}
-            </span>
-            <Select value={selectedDistrict} onValueChange={autoFillWeather}>
-              <SelectTrigger className="w-52 h-8 text-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {(districts.length > 0
-                  ? districts
-                  : [{ key: "nashik", name: "Nashik", mr: "नाशिक", hi: "नासिक", en: "Nashik" }]
-                ).map((d: any) => (
-                  <SelectItem key={d.key} value={d.name}>
-                    {lang === "mr" ? d.mr : lang === "hi" ? d.hi : d.en}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Button variant="secondary" size="sm" className="h-8 text-xs" onClick={() => autoFillWeather(selectedDistrict)} disabled={isWeatherFilling}>
-              {isWeatherFilling ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" /> : <MapPin className="w-3.5 h-3.5 mr-1" />}
-              {lang === "mr" ? "हवामान आणा" : lang === "hi" ? "मौसम भरें" : "Sync Weather"}
-            </Button>
+        <div className="space-y-3 p-4 rounded-2xl border border-border bg-card">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                <CloudSun className="w-4 h-4 text-primary" />
+                {lang === "mr" ? "जिल्ह्याचे थेट हवामान भरा:" : lang === "hi" ? "जिले का लाइव मौसम भरें:" : "Auto-fill District Weather:"}
+              </span>
+              <Select value={selectedDistrict} onValueChange={autoFillWeather}>
+                <SelectTrigger className="w-48 h-8 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {(districts.length > 0
+                    ? districts
+                    : [{ key: "nashik", name: "Nashik", mr: "नाशिक", hi: "नासिक", en: "Nashik" }]
+                  ).map((d: any) => (
+                    <SelectItem key={d.key} value={d.name}>
+                      {lang === "mr" ? d.mr : lang === "hi" ? d.hi : d.en}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button variant="secondary" size="sm" className="h-8 text-xs gap-1" onClick={() => autoFillWeather(selectedDistrict)} disabled={isWeatherFilling}>
+                {isWeatherFilling ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <MapPin className="w-3.5 h-3.5" />}
+                {lang === "mr" ? "हवामान आणा" : lang === "hi" ? "मौसम भरें" : "Sync Weather"}
+              </Button>
+            </div>
+            <Link href="/dashboard/soil-health">
+              <Button variant="outline" size="sm" className="h-8 text-xs gap-1.5 rounded-xl">
+                <FileSpreadsheet className="w-3.5 h-3.5 text-primary" />
+                {t("cropReco.useSoilCardBtn")}
+              </Button>
+            </Link>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="pt-2.5 border-t border-border/50 flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-semibold text-muted-foreground mr-1">
+              {t("cropReco.presetsTitle")}
+            </span>
             {PRESETS.map((preset) => (
-              <Button key={preset.id} variant="outline" size="sm" onClick={() => applyPreset(preset.values)} className="text-xs h-7">
+              <Button
+                key={preset.id}
+                variant={activePreset === preset.id ? "default" : "outline"}
+                size="sm"
+                onClick={() => applyPreset(preset.id, preset.values)}
+                className="text-xs h-7 rounded-full"
+              >
                 {t(`cropReco.${preset.id}`)}
               </Button>
             ))}
@@ -293,15 +330,15 @@ export default function CropRecommendationPage() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
           {/* Input Form */}
           <Card className="border-border">
             <CardHeader>
               <CardTitle className="text-lg flex items-center gap-2">
                 <Sliders className="w-5 h-5 text-primary" />
-                {t("cropReco.title")}
+                {t("cropReco.formTitle")}
               </CardTitle>
-              <CardDescription>{t("cropReco.subtitle")}</CardDescription>
+              <CardDescription>{t("cropReco.formDesc")}</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="grid grid-cols-3 gap-3">
@@ -430,7 +467,7 @@ export default function CropRecommendationPage() {
                   <div className="flex items-center justify-between">
                     <div>
                       <div className="flex flex-wrap items-center gap-2 mb-1">
-                        <Badge variant="secondary" className="text-xs">#1 Best Match</Badge>
+                        <Badge variant="secondary" className="text-xs">{t("cropReco.bestMatch")}</Badge>
                         {result.season && <Badge variant="outline" className="text-xs">{result.season}</Badge>}
                         {result.duration && <Badge variant="outline" className="text-xs">{result.duration}</Badge>}
                         {result.agro_zone && (
@@ -512,13 +549,24 @@ export default function CropRecommendationPage() {
                 </CardContent>
               </Card>
             ) : (
-              <Card className="border-border border-dashed h-full min-h-[300px] flex items-center justify-center text-center p-8">
-                <div className="space-y-2">
-                  <div className="w-12 h-12 rounded-full bg-primary/10 text-primary flex items-center justify-center mx-auto">
-                    <Sprout className="w-6 h-6" />
+              <Card className="border-border border-dashed min-h-[300px] flex items-center justify-center p-6 sm:p-8">
+                <div className="space-y-4 max-w-sm w-full">
+                  <div className="text-center space-y-2">
+                    <div className="w-12 h-12 rounded-full bg-primary/10 text-primary flex items-center justify-center mx-auto">
+                      <Sprout className="w-6 h-6" />
+                    </div>
+                    <h3 className="font-semibold text-foreground text-sm">{t("cropReco.resultTitle")}</h3>
                   </div>
-                  <h3 className="font-semibold text-foreground text-sm">{t("cropReco.resultTitle")}</h3>
-                  <p className="text-xs text-muted-foreground max-w-xs">{t("cropReco.subtitle")}</p>
+                  <div className="space-y-2.5 text-left text-xs text-muted-foreground">
+                    {[t("cropReco.howStep1"), t("cropReco.howStep2"), t("cropReco.howStep3")].map((stepText, idx) => (
+                      <div key={idx} className="flex items-start gap-2.5 p-2.5 rounded-xl bg-muted/40 border border-border/50">
+                        <span className="w-5 h-5 rounded-full bg-primary text-primary-foreground text-[11px] font-bold flex items-center justify-center flex-shrink-0">
+                          {idx + 1}
+                        </span>
+                        <span className="leading-relaxed">{stepText}</span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               </Card>
             )}
@@ -570,9 +618,9 @@ export default function CropRecommendationPage() {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="Black Soil">Black Soil</SelectItem>
-                      <SelectItem value="Loamy Soil">Loamy Soil</SelectItem>
-                      <SelectItem value="Sandy Soil">Sandy / Laterite</SelectItem>
+                      <SelectItem value="Black Soil">{t("cropReco.soilBlack")}</SelectItem>
+                      <SelectItem value="Loamy Soil">{t("cropReco.soilLoamy")}</SelectItem>
+                      <SelectItem value="Sandy Soil">{t("cropReco.soilSandy")}</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -581,7 +629,7 @@ export default function CropRecommendationPage() {
             <CardContent className="space-y-4">
               {fertLoading ? (
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <Loader2 className="w-4 h-4 animate-spin" /> Calculating exact dosage...
+                  <Loader2 className="w-4 h-4 animate-spin" /> {t("cropReco.calculatingDose")}
                 </div>
               ) : fertPlan ? (
                 <>
@@ -613,6 +661,43 @@ export default function CropRecommendationPage() {
                   </div>
                 </>
               ) : null}
+            </CardContent>
+          </Card>
+        )}
+
+        {recentQueries.length > 0 && (
+          <Card className="border-border">
+            <CardHeader className="py-3.5 flex flex-row items-center justify-between gap-2">
+              <CardTitle className="text-sm flex items-center gap-1.5">
+                <History className="w-4 h-4 text-primary" />
+                {t("cropReco.recentTitle")}
+              </CardTitle>
+              <Link
+                href="/dashboard/queries?type=crop"
+                className="text-xs font-semibold text-primary hover:underline inline-flex items-center gap-1"
+              >
+                {t("dashboard.viewAllQueries")}
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </CardHeader>
+            <CardContent className="pt-0 pb-4 grid sm:grid-cols-2 gap-2.5">
+              {recentQueries.map((item: any, idx: number) => (
+                <Link
+                  key={item.id || idx}
+                  href={`/dashboard/queries?id=${encodeURIComponent(item.id)}`}
+                  className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border/60 bg-muted/30 hover:bg-muted/60 hover:border-primary/40 transition-colors text-xs group"
+                >
+                  <div className="min-w-0">
+                    <p className="font-semibold text-foreground group-hover:text-primary transition-colors truncate">
+                      {item.title}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground mt-0.5 truncate">{item.subtitle}</p>
+                  </div>
+                  <Badge variant="success" className="flex-shrink-0 text-[10px]">
+                    {item.status_label || t("statuses.resolved")}
+                  </Badge>
+                </Link>
+              ))}
             </CardContent>
           </Card>
         )}
