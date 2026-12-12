@@ -446,6 +446,40 @@ def get_help_guide(
             },
             "cta": {"en": "Open Saved History", "hi": "इतिहास देखें", "mr": "इतिहास पहा"},
         },
+        {
+            "id": "farm_profile",
+            "category": "getting_started",
+            "icon": "user",
+            "route": "/dashboard/profile",
+            "title": {
+                "en": "My Farm Profile & Language Setup",
+                "hi": "मेरा खेत, प्रोफ़ाइल और भाषा सेटअप",
+                "mr": "माझे शेत, प्रोफाइल आणि भाषा सेटअप",
+            },
+            "tagline": {
+                "en": "Save your Village, Acres, Soil, Irrigation, Preferred APMC & up to 6 Crops once to sync every page.",
+                "hi": "अपना गांव, एकड़, मिट्टी, सिंचाई, पसंदीदा मंडी और 6 फसलें एक बार सेव करें और पूरा पोर्टल ऑटो-सिंक करें।",
+                "mr": "तुमचे गाव, एकर, माती, सिंचन, आवडती मंडी आणि ६ पिके एकदा सेव्ह करून सर्व पाने आपोआप सिंक करा.",
+            },
+            "steps": {
+                "en": [
+                    "Open 'My Farm Profile', confirm your District, Taluka, Village, and preferred Marathi/Hindi/English language.",
+                    "Fill Land Area (Acres), Soil Type, Irrigation Source, and Preferred APMC Market.",
+                    "Tap up to 6 crops you grow and click 'Save Profile' — Mandi, Advisory, Schemes & Scanner update immediately.",
+                ],
+                "hi": [
+                    "'मेरा खेत व प्रोफ़ाइल' खोलें और अपना जिला, तहसील, गांव और पसंदीदा भाषा चुनें।",
+                    "जमीन (एकड़), मिट्टी का प्रकार, सिंचाई और पसंदीदा मंडी भरें।",
+                    "अपनी 6 तक फसलें चुनकर 'प्रोफ़ाइल सहेजें' दबाएं — मंडी, सलाह, योजनाएं व स्कैनर तुरंत अपडेट हो जाएंगे।",
+                ],
+                "mr": [
+                    "'माझे शेत व प्रोफाइल' उघडून तुमचा जिल्हा, तालुका, गाव आणि भाषा निवडा.",
+                    "जमिनीचे क्षेत्र (एकर), मातीचा प्रकार, सिंचन व आवडती मंडी भरा.",
+                    "तुमची ६ पिके निवडून 'प्रोफाइल जतन करा' दाबा — मंडी, सल्ला, योजना व स्कॅनर लगेच अपडेट होतील.",
+                ],
+            },
+            "cta": {"en": "Open My Farm Profile", "hi": "मेरा खेत व प्रोफ़ाइल खोलें", "mr": "माझे शेत व प्रोफाइल उघडा"},
+        },
     ]
 
     faqs_raw: List[Dict[str, Any]] = [

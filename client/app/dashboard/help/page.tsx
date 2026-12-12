@@ -523,16 +523,30 @@ export default function HelpGuidePage() {
                   <Card className="border-dashed">
                     <CardContent className="p-8 text-center space-y-3">
                       <p className="text-sm text-muted-foreground">{labels.noMatches}</p>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => {
-                          setSelectedCategory("all")
-                          setSearchQuery("")
-                        }}
-                      >
-                        {labels.resetFilter}
-                      </Button>
+                      <div className="flex flex-wrap items-center justify-center gap-2">
+                        {filteredFaqs.length > 0 && (
+                          <Button size="sm" onClick={() => setActiveTab("faqs")} className="gap-1.5">
+                            <span>
+                              {lang === "mr"
+                                ? `${filteredFaqs.length} संबंधित प्रश्न पहा`
+                                : lang === "hi"
+                                ? `${filteredFaqs.length} मिलते सवाल-जवाब देखें`
+                                : `View ${filteredFaqs.length} matching FAQ(s)`}
+                            </span>
+                            <ArrowRight className="w-3.5 h-3.5" />
+                          </Button>
+                        )}
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setSelectedCategory("all")
+                            setSearchQuery("")
+                          }}
+                        >
+                          {labels.resetFilter}
+                        </Button>
+                      </div>
                     </CardContent>
                   </Card>
                 ) : (
@@ -599,16 +613,30 @@ export default function HelpGuidePage() {
                   <Card className="border-dashed">
                     <CardContent className="p-8 text-center space-y-3">
                       <p className="text-sm text-muted-foreground">{labels.noMatches}</p>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => {
-                          setSelectedCategory("all")
-                          setSearchQuery("")
-                        }}
-                      >
-                        {labels.resetFilter}
-                      </Button>
+                      <div className="flex flex-wrap items-center justify-center gap-2">
+                        {filteredManuals.length > 0 && (
+                          <Button size="sm" onClick={() => setActiveTab("guides")} className="gap-1.5">
+                            <span>
+                              {lang === "mr"
+                                ? `${filteredManuals.length} संबंधित मार्गदर्शक पहा`
+                                : lang === "hi"
+                                ? `${filteredManuals.length} मिलते ऐप गाइड देखें`
+                                : `View ${filteredManuals.length} matching Guide(s)`}
+                            </span>
+                            <ArrowRight className="w-3.5 h-3.5" />
+                          </Button>
+                        )}
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setSelectedCategory("all")
+                            setSearchQuery("")
+                          }}
+                        >
+                          {labels.resetFilter}
+                        </Button>
+                      </div>
                     </CardContent>
                   </Card>
                 ) : (
