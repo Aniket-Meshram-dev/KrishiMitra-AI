@@ -51,29 +51,10 @@ interface DistrictItem {
   en: string
 }
 
-const SOIL_OPTIONS = [
-  { value: "Black Soil", mr: "काळी कसदार जमीन (रेगूर)", hi: "काली मिट्टी (रेगुर)", en: "Black Soil (Regur)" },
-  { value: "Medium Black Soil", mr: "मध्यम काळी जमीन", hi: "मध्यम काली मिट्टी", en: "Medium Black Soil" },
-  { value: "Well-Drained Citrus Loam", mr: "निचऱ्याची दोमट (संत्रा बाग) जमीन", hi: "अच्छी जल निकासी दोमट (संतरा बाग)", en: "Well-Drained Citrus / Loamy Soil" },
-  { value: "Red Laterite Soil", mr: "तांबडी जांभा जमीन", hi: "लाल लेटराइट मिट्टी", en: "Red Laterite Soil" },
-  { value: "Alluvial Soil", mr: "गाळाची जमीन", hi: "जलोढ़ मिट्टी", en: "Alluvial Soil" },
-  { value: "Sandy Loam", mr: "वालुकामय दोमट जमीन", hi: "बलुई दोमट मिट्टी", en: "Sandy Loam" },
-]
-
-const IRRIGATION_OPTIONS = [
-  { value: "Drip Irrigation", mr: "ठिबक सिंचन (Drip)", hi: "ड्रिप सिंचाई (टपक)", en: "Drip Irrigation" },
-  { value: "Sprinkler Irrigation", mr: "तुषार सिंचन (Sprinkler)", hi: "स्प्रिंकलर सिंचाई", en: "Sprinkler Irrigation" },
-  { value: "Well / Borewell", mr: "विहीर / बोअरवेल", hi: "कुआं / बोरवेल", en: "Well / Borewell" },
-  { value: "Canal Irrigation", mr: "कालवा सिंचन", hi: "नहर सिंचाई", en: "Canal Irrigation" },
-  { value: "Rainfed / Monsoon", mr: "कोरडवाहू (पावसावर आधारित)", hi: "वर्षा आधारित (असिंचित)", en: "Rainfed / Monsoon" },
-]
-
-const SEASON_OPTIONS = [
-  { value: "Perennial / Bahar", mr: "फळबाग बहार (आंबिया / मृग)", hi: "बागवानी बहार (अंबिया / मृग)", en: "Perennial / Orchard Bahar" },
-  { value: "Kharif", mr: "खरीप हंगाम", hi: "खरीफ सीजन", en: "Kharif Season" },
-  { value: "Rabi", mr: "रब्बी हंगाम", hi: "रबी सीजन", en: "Rabi Season" },
-  { value: "Summer / Zaid", mr: "उन्हाळी हंगाम", hi: "जायद / ग्रीष्म सीजन", en: "Summer / Zaid" },
-]
+interface SelectOption {
+  value: string
+  label: string
+}
 
 export default function FarmerProfilePage() {
   const { lang, setLanguage } = useLanguage()
@@ -84,15 +65,15 @@ export default function FarmerProfilePage() {
   const [saveErr, setSaveErr] = useState<string | null>(null)
   const [gpsDetecting, setGpsDetecting] = useState(false)
 
-  // Account & Identity
+  // Account & Identity (strictly hydrated from backend / local session)
   const [phone, setPhone] = useState("")
-  const [role, setRole] = useState("farmer")
+  const [role, setRole] = useState("")
   const [createdAt, setCreatedAt] = useState<string | null>(null)
   const [name, setName] = useState("")
   const [preferredLang, setPreferredLang] = useState<Language>(lang)
 
   // Location
-  const [district, setDistrict] = useState("Amravati")
+  const [district, setDistrict] = useState("")
   const [taluka, setTaluka] = useState("")
   const [village, setVillage] = useState("")
   const [customVillage, setCustomVillage] = useState("")
@@ -102,12 +83,17 @@ export default function FarmerProfilePage() {
 
   // Farm Details
   const [farmName, setFarmName] = useState("")
-  const [landAreaAcres, setLandAreaAcres] = useState("2.0")
-  const [soilType, setSoilType] = useState("Black Soil")
-  const [irrigationSource, setIrrigationSource] = useState("Drip Irrigation")
-  const [croppingSeason, setCroppingSeason] = useState("Perennial / Bahar")
+  const [landAreaAcres, setLandAreaAcres] = useState("")
+  const [soilType, setSoilType] = useState("")
+  const [irrigationSource, setIrrigationSource] = useState("")
+  const [croppingSeason, setCroppingSeason] = useState("")
   const [preferredApmc, setPreferredApmc] = useState("")
   const [districtMarkets, setDistrictMarkets] = useState<string[]>([])
+  const [profileOptions, setProfileOptions] = useState<{
+    soil_types: SelectOption[]
+    irrigation_sources: SelectOption[]
+    cropping_seasons: SelectOption[]
+  }>({ soil_types: [], irrigation_sources: [], cropping_seasons: [] })
 
   // Crops & Reference Info
   const [selectedCrops, setSelectedCrops] = useState<string[]>([])
@@ -183,7 +169,7 @@ export default function FarmerProfilePage() {
           setRole(prof.role || "farmer")
           setCreatedAt(prof.created_at || null)
           setName(prof.name || "")
-          setDistrict(prof.district || "Amravati")
+          setDistrict(prof.district || "")
           setTaluka(prof.taluka || "")
 
           let resolvedVillage = prof.village || ""
@@ -208,15 +194,16 @@ export default function FarmerProfilePage() {
           setSelectedCrops(Array.from(new Set(normalizedCrops)))
 
           if (prof.regional_desk) setRegionalDesk(prof.regional_desk)
+          if (prof.profile_options) setProfileOptions(prof.profile_options)
           if (Array.isArray(prof.district_markets) && prof.district_markets.length > 0) {
             setDistrictMarkets(prof.district_markets)
           }
           if (prof.farm) {
             setFarmName(prof.farm.farm_name || "")
-            setLandAreaAcres(String(prof.farm.land_area_acres ?? 2.0))
-            setSoilType(prof.farm.soil_type || "Black Soil")
-            setIrrigationSource(prof.farm.irrigation_source || "Drip Irrigation")
-            setCroppingSeason(prof.farm.cropping_season || "Perennial / Bahar")
+            setLandAreaAcres(prof.farm.land_area_acres != null ? String(prof.farm.land_area_acres) : "")
+            setSoilType(prof.farm.soil_type || "")
+            setIrrigationSource(prof.farm.irrigation_source || "")
+            setCroppingSeason(prof.farm.cropping_season || "")
             setPreferredApmc(prof.farm.preferred_apmc || "")
           }
         }
@@ -339,7 +326,8 @@ export default function FarmerProfilePage() {
     setSaveSuccess(false)
 
     const effectiveVillage = village === "__other__" ? customVillage.trim() : village.trim()
-    const numericAcres = Math.max(0.25, Math.min(500, parseFloat(landAreaAcres) || 2.0))
+    const parsedAcres = parseFloat(landAreaAcres)
+    const numericAcres = !Number.isNaN(parsedAcres) && parsedAcres > 0 ? Math.min(500, parsedAcres) : undefined
 
     try {
       const updated = await apiClient.updateProfile({
@@ -348,12 +336,12 @@ export default function FarmerProfilePage() {
         taluka: taluka || "",
         village: effectiveVillage || "",
         preferred_language: preferredLang,
-        crops: selectedCrops.length > 0 ? selectedCrops : ["Orange (Nagpur Santra)"],
+        crops: selectedCrops,
         farm_name: farmName.trim() || undefined,
         land_area_acres: numericAcres,
-        soil_type: soilType,
-        irrigation_source: irrigationSource,
-        cropping_season: croppingSeason,
+        soil_type: soilType || undefined,
+        irrigation_source: irrigationSource || undefined,
+        cropping_season: croppingSeason || undefined,
         preferred_apmc: preferredApmc,
       })
 
@@ -488,14 +476,18 @@ export default function FarmerProfilePage() {
                   </div>
                   <div className="space-y-1">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <h1 className="text-xl sm:text-2xl font-bold text-foreground">{name || "KrishiMitra Farmer"}</h1>
-                      <Badge variant="outline" className="capitalize border-primary/40 text-primary text-xs">
-                        {role}
-                      </Badge>
-                      <Badge variant="secondary" className="text-xs gap-1">
-                        <Phone className="w-3 h-3" />
-                        {phone || "Verified"}
-                      </Badge>
+                      <h1 className="text-xl sm:text-2xl font-bold text-foreground">{name || "—"}</h1>
+                      {role && (
+                        <Badge variant="outline" className="capitalize border-primary/40 text-primary text-xs">
+                          {role}
+                        </Badge>
+                      )}
+                      {phone && (
+                        <Badge variant="secondary" className="text-xs gap-1">
+                          <Phone className="w-3 h-3" />
+                          {phone}
+                        </Badge>
+                      )}
                     </div>
                     <p className="text-xs sm:text-sm text-muted-foreground flex items-center gap-1.5 flex-wrap">
                       <MapPin className="w-3.5 h-3.5 text-primary" />
@@ -724,14 +716,16 @@ export default function FarmerProfilePage() {
                         <Input
                           value={farmName}
                           onChange={(e) => setFarmName(e.target.value)}
-                          placeholder="e.g. Meshram Santra Farm"
+                          placeholder={lang === "mr" ? "शेताचे नाव लिहा" : lang === "hi" ? "खेत का नाम लिखें" : "Enter farm or orchard name"}
                         />
                       </div>
 
                       <div className="space-y-1">
                         <label className="text-xs font-semibold flex items-center justify-between">
                           <span>{lang === "mr" ? "एकूण क्षेत्र (एकर)" : lang === "hi" ? "कुल क्षेत्रफल (एकड़)" : "Land Area (Acres)"}</span>
-                          <span className="text-[11px] font-normal text-primary">≈ {hectares} ha</span>
+                          {Number(landAreaAcres) > 0 && (
+                            <span className="text-[11px] font-normal text-primary">≈ {hectares} ha</span>
+                          )}
                         </label>
                         <Input
                           type="number"
@@ -740,6 +734,7 @@ export default function FarmerProfilePage() {
                           max="500"
                           value={landAreaAcres}
                           onChange={(e) => setLandAreaAcres(e.target.value)}
+                          placeholder={lang === "mr" ? "उदा. २.५" : lang === "hi" ? "उदा. 2.5" : "Acres"}
                         />
                       </div>
                     </div>
@@ -749,14 +744,14 @@ export default function FarmerProfilePage() {
                         <label className="text-xs font-semibold">
                           {lang === "mr" ? "जमिनीचा प्रकार" : lang === "hi" ? "मिट्टी का प्रकार" : "Dominant Soil Type"}
                         </label>
-                        <Select value={soilType} onValueChange={setSoilType}>
+                        <Select value={soilType || undefined} onValueChange={setSoilType}>
                           <SelectTrigger className="w-full">
-                            <SelectValue />
+                            <SelectValue placeholder={lang === "mr" ? "माती निवडा" : lang === "hi" ? "मिट्टी चुनें" : "Select soil type"} />
                           </SelectTrigger>
                           <SelectContent>
-                            {SOIL_OPTIONS.map((opt) => (
+                            {profileOptions.soil_types.map((opt) => (
                               <SelectItem key={opt.value} value={opt.value}>
-                                {(opt as any)[lang] || opt.en}
+                                {opt.label}
                               </SelectItem>
                             ))}
                           </SelectContent>
@@ -768,14 +763,14 @@ export default function FarmerProfilePage() {
                           <Droplets className="w-3.5 h-3.5 text-sky-500" />
                           {lang === "mr" ? "सिंचन स्रोत" : lang === "hi" ? "सिंचाई का स्रोत" : "Irrigation Source"}
                         </label>
-                        <Select value={irrigationSource} onValueChange={setIrrigationSource}>
+                        <Select value={irrigationSource || undefined} onValueChange={setIrrigationSource}>
                           <SelectTrigger className="w-full">
-                            <SelectValue />
+                            <SelectValue placeholder={lang === "mr" ? "सिंचन निवडा" : lang === "hi" ? "सिंचाई चुनें" : "Select irrigation"} />
                           </SelectTrigger>
                           <SelectContent>
-                            {IRRIGATION_OPTIONS.map((opt) => (
+                            {profileOptions.irrigation_sources.map((opt) => (
                               <SelectItem key={opt.value} value={opt.value}>
-                                {(opt as any)[lang] || opt.en}
+                                {opt.label}
                               </SelectItem>
                             ))}
                           </SelectContent>
@@ -788,14 +783,14 @@ export default function FarmerProfilePage() {
                         <label className="text-xs font-semibold">
                           {lang === "mr" ? "मुख्य हंगाम / बहार" : lang === "hi" ? "मुख्य सीजन / बहार" : "Season / Bahar Focus"}
                         </label>
-                        <Select value={croppingSeason} onValueChange={setCroppingSeason}>
+                        <Select value={croppingSeason || undefined} onValueChange={setCroppingSeason}>
                           <SelectTrigger className="w-full">
-                            <SelectValue />
+                            <SelectValue placeholder={lang === "mr" ? "हंगाम निवडा" : lang === "hi" ? "सीजन चुनें" : "Select season"} />
                           </SelectTrigger>
                           <SelectContent>
-                            {SEASON_OPTIONS.map((opt) => (
+                            {profileOptions.cropping_seasons.map((opt) => (
                               <SelectItem key={opt.value} value={opt.value}>
-                                {(opt as any)[lang] || opt.en}
+                                {opt.label}
                               </SelectItem>
                             ))}
                           </SelectContent>
@@ -937,29 +932,33 @@ export default function FarmerProfilePage() {
 
             {/* 4. Regional KVK Desk + Account Security */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-base flex items-center gap-2">
-                    <Building2 className="w-4 h-4 text-primary" />
-                    {lang === "mr" ? "प्रादेशिक KVK आणि कृषी विद्यापीठ मदत" : lang === "hi" ? "क्षेत्रीय KVK व कृषि विश्वविद्यालय सहायता" : "Regional KVK & University Support"}
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-3 text-xs">
-                  <div className="p-3 rounded-xl bg-primary/5 border border-primary/20 space-y-1">
-                    <p className="font-semibold text-foreground">{regionalDesk?.district_label || district}</p>
-                    <p className="text-muted-foreground">{regionalDesk?.agro_zone || "Maharashtra SAU Zone"}</p>
-                  </div>
-                  <div className="flex items-center justify-between p-3 rounded-xl bg-muted/40 border border-border/50">
-                    <span className="flex items-center gap-2 font-medium">
-                      <PhoneCall className="w-4 h-4 text-primary" />
-                      {lang === "mr" ? "किसान कॉल सेंटर (टोल-फ्री)" : lang === "hi" ? "किसान कॉल सेंटर (टोल-फ्री)" : "Kisan Call Centre (Toll-Free)"}
-                    </span>
-                    <Badge variant="outline" className="font-mono">
-                      {regionalDesk?.kvk_helpline || "1800-180-1551"}
-                    </Badge>
-                  </div>
-                </CardContent>
-              </Card>
+              {regionalDesk && (
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-base flex items-center gap-2">
+                      <Building2 className="w-4 h-4 text-primary" />
+                      {lang === "mr" ? "प्रादेशिक KVK आणि कृषी विद्यापीठ मदत" : lang === "hi" ? "क्षेत्रीय KVK व कृषि विश्वविद्यालय सहायता" : "Regional KVK & University Support"}
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-3 text-xs">
+                    <div className="p-3 rounded-xl bg-primary/5 border border-primary/20 space-y-1">
+                      <p className="font-semibold text-foreground">{regionalDesk.district_label || district}</p>
+                      <p className="text-muted-foreground">{regionalDesk.agro_zone}</p>
+                    </div>
+                    {regionalDesk.kvk_helpline && (
+                      <div className="flex items-center justify-between p-3 rounded-xl bg-muted/40 border border-border/50">
+                        <span className="flex items-center gap-2 font-medium">
+                          <PhoneCall className="w-4 h-4 text-primary" />
+                          {lang === "mr" ? "किसान कॉल सेंटर (टोल-फ्री)" : lang === "hi" ? "किसान कॉल सेंटर (टोल-फ्री)" : "Kisan Call Centre (Toll-Free)"}
+                        </span>
+                        <Badge variant="outline" className="font-mono">
+                          {regionalDesk.kvk_helpline}
+                        </Badge>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              )}
 
               <Card>
                 <CardHeader>

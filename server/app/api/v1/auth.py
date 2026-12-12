@@ -106,28 +106,60 @@ def _serialize_user_response(user: User, db: Session) -> UserResponse:
     )
 
 
+_PROFILE_CATALOG = {
+    "soil_types": [
+        {"value": "Black Soil", "mr": "काळी कसदार जमीन (रेगूर)", "hi": "काली मिट्टी (रेगुर)", "en": "Black Soil (Regur)"},
+        {"value": "Medium Black Soil", "mr": "मध्यम काळी जमीन", "hi": "मध्यम काली मिट्टी", "en": "Medium Black Soil"},
+        {"value": "Well-Drained Citrus Loam", "mr": "निचऱ्याची दोमट (संत्रा बाग) जमीन", "hi": "अच्छी जल निकासी दोमट (संतरा बाग)", "en": "Well-Drained Citrus / Loamy Soil"},
+        {"value": "Red Laterite Soil", "mr": "तांबडी जांभा जमीन", "hi": "लाल लेटराइट मिट्टी", "en": "Red Laterite Soil"},
+        {"value": "Alluvial Soil", "mr": "गाळाची जमीन", "hi": "जलोढ़ मिट्टी", "en": "Alluvial Soil"},
+        {"value": "Sandy Loam", "mr": "वालुकामय दोमट जमीन", "hi": "बलुई दोमट मिट्टी", "en": "Sandy Loam"},
+    ],
+    "irrigation_sources": [
+        {"value": "Drip Irrigation", "mr": "ठिबक सिंचन (Drip)", "hi": "ड्रिप सिंचाई (टपक)", "en": "Drip Irrigation"},
+        {"value": "Sprinkler Irrigation", "mr": "तुषार सिंचन (Sprinkler)", "hi": "स्प्रिंकलर सिंचाई", "en": "Sprinkler Irrigation"},
+        {"value": "Well / Borewell", "mr": "विहीर / बोअरवेल", "hi": "कुआं / बोरवेल", "en": "Well / Borewell"},
+        {"value": "Canal Irrigation", "mr": "कालवा सिंचन", "hi": "नहर सिंचाई", "en": "Canal Irrigation"},
+        {"value": "Rainfed / Monsoon", "mr": "कोरडवाहू (पावसावर आधारित)", "hi": "वर्षा आधारित (असिंचित)", "en": "Rainfed / Monsoon"},
+    ],
+    "cropping_seasons": [
+        {"value": "Perennial / Bahar", "mr": "फळबाग बहार (आंबिया / मृग)", "hi": "बागवानी बहार (अंबिया / मृग)", "en": "Perennial / Orchard Bahar"},
+        {"value": "Kharif", "mr": "खरीप हंगाम", "hi": "खरीफ सीजन", "en": "Kharif Season"},
+        {"value": "Rabi", "mr": "रब्बी हंगाम", "hi": "रबी सीजन", "en": "Rabi Season"},
+        {"value": "Summer / Zaid", "mr": "उन्हाळी हंगाम", "hi": "जायद / ग्रीष्म सीजन", "en": "Summer / Zaid"},
+    ],
+}
+
+
 def _build_full_profile_payload(user: User, db: Session, lang: str = "en") -> Dict:
     resolved_lang = lang if lang in ("mr", "hi", "en") else "en"
+    from server.ml_engine.crop_recommender.dataset import CROP_METADATA, SUPPORTED_CROPS
+
+    d_key = resolve_district_key(user.district or "")
+    _, d_meta = get_district_meta(user.district or "")
+    agro = get_district_agronomy(d_key or "")
+
     farm = db.query(Farm).filter(Farm.user_id == user.id).first()
     if not farm:
+        default_keys = agro.get("primary_crops", [])[:2]
+        default_crops = [
+            (CROP_METADATA.get(ck) or {}).get("displayName") or ck.replace("_", " ").title()
+            for ck in default_keys
+        ]
+        default_soil = (agro.get("dominant_soil") or {}).get("en") or "Medium Black Soil"
         farm = Farm(
             user_id=user.id,
             farm_name=f"{user.name}'s Farm",
-            land_area_acres=2.0,
-            soil_type="Black Soil",
-            irrigation_source="Drip Irrigation",
-            active_crops_json=json.dumps(["Orange"], ensure_ascii=False),
+            land_area_acres=None,
+            soil_type=default_soil,
+            irrigation_source=None,
+            active_crops_json=json.dumps(default_crops, ensure_ascii=False),
         )
         db.add(farm)
         db.commit()
         db.refresh(farm)
 
     crops = _parse_crops_list(farm.active_crops_json)
-    d_key = resolve_district_key(user.district or "") or "amravati"
-    _, d_meta = get_district_meta(user.district or "Amravati")
-    agro = get_district_agronomy(d_key)
-
-    from server.ml_engine.crop_recommender.dataset import CROP_METADATA, SUPPORTED_CROPS
     supported_crops = []
     for ck in SUPPORTED_CROPS:
         cmeta = CROP_METADATA.get(ck, {})
@@ -148,7 +180,7 @@ def _build_full_profile_payload(user: User, db: Session, lang: str = "en") -> Di
     district_markets: List[str] = []
     try:
         from server.app.models.mandi import MandiPriceCache, MandiPriceHistory
-        d_canon = d_meta.get("name", user.district or "")
+        d_canon = d_meta.get("name") or user.district or ""
         cached_m = db.query(MandiPriceCache).filter(MandiPriceCache.district.ilike(d_canon)).first()
         if cached_m and cached_m.commodities_json:
             rows = json.loads(cached_m.commodities_json)
@@ -165,36 +197,42 @@ def _build_full_profile_payload(user: User, db: Session, lang: str = "en") -> Di
     except Exception:
         district_markets = []
 
+    profile_options = {
+        k: [{"value": o["value"], "label": o.get(resolved_lang) or o["en"]} for o in opts]
+        for k, opts in _PROFILE_CATALOG.items()
+    }
+
     return {
         "id": user.id,
         "phone": user.phone,
         "name": user.name,
         "role": user.role,
-        "district": user.district or d_meta.get("name", "Amravati"),
+        "district": user.district or d_meta.get("name", ""),
         "taluka": user.taluka or "",
         "village": getattr(user, "village", None) or "",
-        "preferred_language": user.preferred_language or "mr",
+        "preferred_language": user.preferred_language or resolved_lang,
         "created_at": user.created_at.isoformat() if user.created_at else None,
         "crops": crops,
         "district_markets": district_markets,
         "farm": {
             "id": farm.id,
-            "farm_name": farm.farm_name or f"{user.name}'s Farm",
-            "land_area_acres": float(farm.land_area_acres or 2.0),
-            "land_area_hectares": round(float(farm.land_area_acres or 2.0) * 0.404686, 2),
-            "soil_type": farm.soil_type or "Black Soil",
-            "irrigation_source": farm.irrigation_source or "Drip Irrigation",
-            "cropping_season": getattr(farm, "cropping_season", None) or "Perennial / Bahar",
+            "farm_name": farm.farm_name or "",
+            "land_area_acres": float(farm.land_area_acres) if farm.land_area_acres is not None else None,
+            "land_area_hectares": round(float(farm.land_area_acres) * 0.404686, 2) if farm.land_area_acres is not None else None,
+            "soil_type": farm.soil_type or "",
+            "irrigation_source": farm.irrigation_source or "",
+            "cropping_season": getattr(farm, "cropping_season", None) or "",
             "preferred_apmc": getattr(farm, "preferred_apmc", None) or "",
         },
         "regional_desk": {
-            "district_label": d_meta.get(f"name_{resolved_lang}") or d_meta.get("name", ""),
+            "district_label": d_meta.get(f"name_{resolved_lang}") or d_meta.get("name", user.district or ""),
             "agro_zone": (agro.get("agro_zone") or {}).get(resolved_lang) or (agro.get("agro_zone") or {}).get("en", ""),
             "recommended_soil": (agro.get("dominant_soil") or {}).get(resolved_lang) or (agro.get("dominant_soil") or {}).get("en", ""),
             "recommended_crops": recommended_crops,
             "kvk_helpline": "1800-180-1551",
         },
         "supported_crops": supported_crops,
+        "profile_options": profile_options,
     }
 
 
