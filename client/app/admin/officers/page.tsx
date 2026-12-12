@@ -174,6 +174,7 @@ export default function AdminOfficersPage() {
       setCopiedCreds(false)
       setCreateOpen(false)
       await fetchOfficers()
+      window.dispatchEvent(new Event("adminUpdated"))
     } catch (err: any) {
       setCreateError(err?.message || "Failed to provision officer")
     } finally {
@@ -187,6 +188,7 @@ export default function AdminOfficersPage() {
     try {
       await apiClient.updateOfficerStatus(officer.id, !officer.is_active)
       await fetchOfficers()
+      window.dispatchEvent(new Event("adminUpdated"))
     } catch (err: any) {
       setErrorMsg(err?.message || "Failed to update officer status")
     } finally {

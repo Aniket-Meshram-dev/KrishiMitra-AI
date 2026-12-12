@@ -401,6 +401,13 @@ export function FarmerDashboardContent() {
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-8 max-w-7xl mx-auto">
+      {publicStats?.portal_announcement && (
+        <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center gap-2.5 text-xs sm:text-sm font-medium text-foreground">
+          <Bell className="w-4 h-4 text-amber-600 shrink-0" />
+          <span>{publicStats.portal_announcement}</span>
+        </div>
+      )}
+
       {/* Welcome Banner */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 p-6 rounded-3xl bg-gradient-to-r from-primary/10 via-emerald-500/5 to-transparent border border-primary/20 backdrop-blur-md">
         <div>

@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useEffect, useRef, Suspense } from "react"
+import Link from "next/link"
 import { useSearchParams } from "next/navigation"
 import { DashboardLayout } from "@/components/dashboard/dashboard-layout"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
@@ -253,6 +254,18 @@ function ConsultationContent() {
             <Badge variant="outline" className="text-primary border-primary">
               {t("consult.deskBadge")}
             </Badge>
+            {currentUser?.role === "officer" && (
+              <Badge className="bg-emerald-600 text-white text-xs">
+                {lang === "mr" ? "अधिकारी कक्ष" : lang === "hi" ? "अधिकारी समीक्षा डेस्क" : "Extension Officer Review Mode"}
+              </Badge>
+            )}
+            {currentUser?.role === "admin" && (
+              <Link href="/admin/queries">
+                <Badge variant="secondary" className="text-xs cursor-pointer hover:bg-secondary/80">
+                  ← {lang === "mr" ? "प्रशासक तक्रार कक्ष" : lang === "hi" ? "एडमिन टिकट डेस्क" : "Back to Admin Triage"}
+                </Badge>
+              </Link>
+            )}
             {deskInfo?.agro_zone && (
               <Badge variant="secondary" className="text-xs gap-1 whitespace-normal text-left h-auto py-1 max-w-full">
                 <MapPin className="w-3 h-3 text-primary shrink-0" />
@@ -495,6 +508,16 @@ function ConsultationContent() {
                               {ticket.district}
                             </Badge>
                           )}
+                          {(currentUser?.role === "officer" || currentUser?.role === "admin") && ticket.farmer_name && (
+                            <Badge variant="outline" className="text-[10px]">
+                              {ticket.farmer_name}{ticket.farmer_phone ? ` · ${ticket.farmer_phone}` : ""}
+                            </Badge>
+                          )}
+                          {ticket.assigned_officer_id && ticket.assigned_officer_id === currentUser?.id && (
+                            <Badge className="bg-primary text-primary-foreground text-[10px]">
+                              {lang === "mr" ? "तुमच्याकडे सोपवलेला" : lang === "hi" ? "आपको आवंटित" : "Assigned to You"}
+                            </Badge>
+                          )}
                           <span className="text-[11px] text-muted-foreground">
                             {formatDate(ticket.created_at, lang)}
                           </span>
@@ -502,7 +525,9 @@ function ConsultationContent() {
                         <h4 className="font-semibold text-sm text-foreground mt-1">{ticket.subject}</h4>
                       </div>
                       <Badge variant={ticket.status === "resolved" ? "default" : "secondary"} className="text-[11px]">
-                        {statusBadgeText}
+                        {ticket.status === "in_progress"
+                          ? (lang === "mr" ? "अधिकारी नेमलेले" : lang === "hi" ? "आवंटित" : "Assigned")
+                          : statusBadgeText}
                       </Badge>
                     </div>
 

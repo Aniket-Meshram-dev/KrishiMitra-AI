@@ -6,6 +6,7 @@ from server.app.models.chat import ChatSession, ChatMessage
 from server.app.models.mandi import MandiPriceCache, MandiPriceHistory
 from server.app.models.advisory import OfficialAdvisory
 from server.app.models.recommendation import CropRecommendationRecord
+from server.app.models.system_setting import SystemSetting
 
 __all__ = [
     "User",
@@ -20,4 +21,5 @@ __all__ = [
     "MandiPriceHistory",
     "OfficialAdvisory",
     "CropRecommendationRecord",
+    "SystemSetting",
 ]

@@ -19,6 +19,7 @@ class ConsultationTicket(Base):
     updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
     farmer = relationship("User", back_populates="consultations", foreign_keys=[farmer_id])
+    assigned_officer = relationship("User", foreign_keys=[assigned_officer_id])
     messages = relationship("ConsultationMessage", back_populates="ticket", cascade="all, delete-orphan")
 
 class ConsultationMessage(Base):

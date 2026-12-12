@@ -552,6 +552,78 @@ class ApiClient {
     return this.get("/admin/farmers");
   }
 
+  async getAdminOverview() {
+    return this.get("/admin/overview");
+  }
+
+  async getAdminFarmerActivity(farmerId: number) {
+    return this.get(`/admin/farmers/${farmerId}/activity`);
+  }
+
+  async updateFarmerStatus(farmerId: number, isActive: boolean) {
+    const res = await fetch(`${getApiBaseUrl()}/admin/farmers/${farmerId}/status`, {
+      method: "PATCH",
+      headers: this.getHeaders(),
+      body: JSON.stringify({ is_active: isActive }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: "Failed to update farmer status" }));
+      throw new Error(err.detail || "Failed to update farmer status");
+    }
+    return res.json();
+  }
+
+  async assignConsultationTicket(ticketId: number, officerId: number | null) {
+    const res = await fetch(`${getApiBaseUrl()}/consultation/tickets/${ticketId}/assign`, {
+      method: "PATCH",
+      headers: this.getHeaders(),
+      body: JSON.stringify({ officer_id: officerId }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: "Failed to assign consultation ticket" }));
+      throw new Error(err.detail || "Failed to assign consultation ticket");
+    }
+    return res.json();
+  }
+
+  async getAdminReports() {
+    return this.get("/admin/reports");
+  }
+
+  async getAdminSettings() {
+    return this.get("/admin/settings");
+  }
+
+  async updateAdminSettings(data: {
+    disease_confidence_threshold?: number;
+    kisan_helpline?: string;
+    portal_announcement?: string;
+    auto_escalate_uncertain?: boolean;
+  }) {
+    const res = await fetch(`${getApiBaseUrl()}/admin/settings`, {
+      method: "PUT",
+      headers: this.getHeaders(),
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: "Failed to save settings" }));
+      throw new Error(err.detail || "Failed to save settings");
+    }
+    return res.json();
+  }
+
+  async deleteAdvisory(advisoryId: number) {
+    const res = await fetch(`${getApiBaseUrl()}/advisories/${advisoryId}`, {
+      method: "DELETE",
+      headers: this.getHeaders(),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: "Failed to delete advisory" }));
+      throw new Error(err.detail || "Failed to delete advisory");
+    }
+    return res.json();
+  }
+
   async getAdminOfficers() {
     return this.get("/admin/officers");
   }

@@ -17,6 +17,10 @@ class ConsultationCreate(BaseModel):
 class ConsultationResponse(BaseModel):
     id: int
     farmer_id: int
+    farmer_name: Optional[str] = None
+    farmer_phone: Optional[str] = None
+    assigned_officer_id: Optional[int] = None
+    assigned_officer_name: Optional[str] = None
     crop: str
     subject: str
     status: str
@@ -34,4 +38,8 @@ class ConsultationReview(BaseModel):
     ticket_id: int
     officer_response: str
     status: str = "resolved"  # reviewed, resolved
+
+
+class ConsultationAssignRequest(BaseModel):
+    officer_id: Optional[int] = None
 

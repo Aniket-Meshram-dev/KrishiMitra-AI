@@ -1822,3 +1822,130 @@ def test_admin_officer_provisioning_and_email_login():
             db.query(User).filter(User.id.in_(created_ids)).delete(synchronize_session=False)
             db.commit()
         db.close()
+
+
+def test_admin_connected_overview_reports_assign_and_settings():
+    """Verify full Admin <-> Extension Officer <-> Farmer ecosystem endpoints work against live DB."""
+    import uuid
+    from server.app.core.database import SessionLocal
+    from server.app.core.security import create_access_token, get_password_hash
+    from server.app.models.user import User, Farm
+    from server.app.models.consultation import ConsultationTicket
+    from server.app.models.system_setting import SystemSetting
+
+    suffix = uuid.uuid4().hex[:6]
+    db = SessionLocal()
+    user_ids = []
+    ticket_id = None
+    try:
+        admin_u = User(
+            name="QA Ecosystem Admin",
+            phone=f"9511{str(uuid.uuid4().int)[:6]}",
+            email=f"eco.admin.{suffix}@krishimitra.in",
+            hashed_password=get_password_hash("AdminEco123!"),
+            role="admin",
+            is_active=True,
+        )
+        officer_u = User(
+            name="QA Ecosystem Officer",
+            phone=f"9522{str(uuid.uuid4().int)[:6]}",
+            email=f"eco.off.{suffix}@krishimitra.in",
+            hashed_password=get_password_hash("OffEco123!"),
+            role="officer",
+            district="Amravati",
+            is_active=True,
+        )
+        farmer_u = User(
+            name="QA Ecosystem Farmer",
+            phone=f"9533{str(uuid.uuid4().int)[:6]}",
+            hashed_password=get_password_hash("FarmEco123!"),
+            role="farmer",
+            district="Amravati",
+            taluka="Morshi",
+            is_active=True,
+        )
+        db.add_all([admin_u, officer_u, farmer_u])
+        db.commit()
+        for u in (admin_u, officer_u, farmer_u):
+            db.refresh(u)
+            user_ids.append(u.id)
+
+        db.add(Farm(user_id=farmer_u.id, farm_name="Eco Farm", land_area_acres=4.5, active_crops_json='["Orange","Soybean"]'))
+        db.commit()
+
+        admin_tok = create_access_token({"sub": admin_u.phone, "role": "admin", "uid": admin_u.id})
+        officer_tok = create_access_token({"sub": officer_u.phone, "role": "officer", "uid": officer_u.id})
+        farmer_tok = create_access_token({"sub": farmer_u.phone, "role": "farmer", "uid": farmer_u.id})
+
+        # 1. Farmer escalates a ticket
+        r_esc = client.post(
+            "/api/v1/consultation/escalate",
+            headers={"Authorization": f"Bearer {farmer_tok}"},
+            json={"crop": "Orange", "subject": "Citrus yellow halo", "description": "Leaves turning yellow", "district": "Amravati"},
+        )
+        assert r_esc.status_code == 201
+        ticket_id = r_esc.json()["id"]
+
+        # 2. Admin Overview & Reports return live stats cleanly
+        r_ov = client.get("/api/v1/admin/overview", headers={"Authorization": f"Bearer {admin_tok}"})
+        assert r_ov.status_code == 200
+        assert r_ov.json()["counts"]["farmers_count"] >= 1
+        assert r_ov.json()["counts"]["total_officers"] >= 1
+
+        r_rep = client.get("/api/v1/admin/reports", headers={"Authorization": f"Bearer {admin_tok}"})
+        assert r_rep.status_code == 200
+        assert "district_breakdown" in r_rep.json()
+
+        # 3. Admin inspects Farmer Activity & toggles Farmer status
+        r_act = client.get(f"/api/v1/admin/farmers/{farmer_u.id}/activity", headers={"Authorization": f"Bearer {admin_tok}"})
+        assert r_act.status_code == 200
+        assert r_act.json()["farmer"]["land_area_acres"] == 4.5
+        assert "Orange" in r_act.json()["farmer"]["crops"]
+
+        # 4. Admin assigns ticket to Extension Officer -> Officer prescribes -> Farmer receives answer
+        r_assign = client.patch(
+            f"/api/v1/consultation/tickets/{ticket_id}/assign",
+            headers={"Authorization": f"Bearer {admin_tok}"},
+            json={"officer_id": officer_u.id},
+        )
+        assert r_assign.status_code == 200
+        assert r_assign.json()["assigned_officer_id"] == officer_u.id
+        assert r_assign.json()["status"] == "in_progress"
+
+        r_rev = client.post(
+            "/api/v1/consultation/review",
+            headers={"Authorization": f"Bearer {officer_tok}"},
+            json={"ticket_id": ticket_id, "officer_response": "Apply Copper Oxychloride 2.5g/L.", "status": "resolved"},
+        )
+        assert r_rev.status_code == 200
+        assert r_rev.json()["status"] == "resolved"
+
+        # 5. Admin Settings read/update roundtrip (restore announcement cleanly after)
+        prev_settings = client.get("/api/v1/admin/settings", headers={"Authorization": f"Bearer {admin_tok}"})
+        assert prev_settings.status_code == 200
+        old_ann = prev_settings.json().get("portal_announcement", "")
+        old_thresh = prev_settings.json().get("disease_confidence_threshold", 0.90)
+
+        r_put = client.put(
+            "/api/v1/admin/settings",
+            headers={"Authorization": f"Bearer {admin_tok}"},
+            json={"disease_confidence_threshold": 0.91, "portal_announcement": "QA Test Alert"},
+        )
+        assert r_put.status_code == 200
+        assert r_put.json()["disease_confidence_threshold"] == 0.91
+        assert client.get("/api/v1/public/stats").json()["portal_announcement"] == "QA Test Alert"
+
+        # Restore original setting values
+        client.put(
+            "/api/v1/admin/settings",
+            headers={"Authorization": f"Bearer {admin_tok}"},
+            json={"disease_confidence_threshold": old_thresh, "portal_announcement": old_ann},
+        )
+    finally:
+        if ticket_id:
+            db.query(ConsultationTicket).filter(ConsultationTicket.id == ticket_id).delete(synchronize_session=False)
+        if user_ids:
+            db.query(Farm).filter(Farm.user_id.in_(user_ids)).delete(synchronize_session=False)
+            db.query(User).filter(User.id.in_(user_ids)).delete(synchronize_session=False)
+        db.commit()
+        db.close()

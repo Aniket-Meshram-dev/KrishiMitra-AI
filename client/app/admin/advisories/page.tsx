@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useCallback } from "react"
 import { AdminLayout } from "@/components/admin/admin-layout"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -8,23 +8,57 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { EmptyState } from "@/components/ui/empty-state"
-import { Bell, AlertTriangle, Send, CheckCircle2, RefreshCw } from "lucide-react"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import { Bell, AlertTriangle, Send, CheckCircle2, RefreshCw, Trash2 } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { useLanguage } from "@/lib/language-context"
+import { MAHARASHTRA_DISTRICTS_LIST } from "@/lib/maharashtra-districts"
+
+const ADVISORY_TYPES = [
+  "Official Broadcast",
+  "Disease Alert",
+  "Weather Warning",
+  "Spray Advisory",
+  "Market Update",
+]
+
+const ADVISORY_CROPS = [
+  "All Crops",
+  "Orange",
+  "Cotton",
+  "Soybean",
+  "Onion",
+  "Tomato",
+  "Grape",
+  "Pomegranate",
+  "Sugarcane",
+  "Wheat",
+  "Rice",
+  "Chickpea",
+  "Turmeric",
+  "Banana",
+]
 
 export default function AdminAdvisoriesPage() {
-  const { t, language } = useLanguage()
+  const { language, t } = useLanguage()
   const [advisories, setAdvisories] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [title, setTitle] = useState("")
-  const [district, setDistrict] = useState("Nashik")
-  const [crop, setCrop] = useState("Tomato")
+  const [district, setDistrict] = useState("All Maharashtra")
+  const [crop, setCrop] = useState("All Crops")
+  const [advisoryType, setAdvisoryType] = useState("Official Broadcast")
   const [content, setContent] = useState("")
   const [published, setPublished] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
 
-  const loadAdvisories = async () => {
+  const loadAdvisories = useCallback(async () => {
     setLoading(true)
     try {
       const res = await apiClient.getAdvisories(undefined, true)
@@ -34,11 +68,11 @@ export default function AdminAdvisoriesPage() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [])
 
   useEffect(() => {
     loadAdvisories()
-  }, [])
+  }, [loadAdvisories])
 
   const handlePublish = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -51,12 +85,13 @@ export default function AdminAdvisoriesPage() {
         district: district.trim() || "All Maharashtra",
         crop: crop.trim() || "All Crops",
         content: content.trim(),
-        advisory_type: "Official Broadcast",
+        advisory_type: advisoryType,
       })
       setAdvisories((prev) => [created, ...prev])
       setTitle("")
       setContent("")
       setPublished(true)
+      window.dispatchEvent(new Event("adminUpdated"))
       setTimeout(() => setPublished(false), 4000)
     } catch (e: any) {
       setErrorMsg(e.message || "Failed to publish advisory")
@@ -69,8 +104,19 @@ export default function AdminAdvisoriesPage() {
     try {
       const updated = await apiClient.toggleAdvisory(id)
       setAdvisories((prev) => prev.map((a) => (a.id === id ? updated : a)))
+      window.dispatchEvent(new Event("adminUpdated"))
     } catch (e: any) {
       setErrorMsg(e.message || "Failed to update advisory")
+    }
+  }
+
+  const handleDelete = async (id: number) => {
+    try {
+      await apiClient.deleteAdvisory(id)
+      setAdvisories((prev) => prev.filter((a) => a.id !== id))
+      window.dispatchEvent(new Event("adminUpdated"))
+    } catch (e: any) {
+      setErrorMsg(e.message || "Failed to delete advisory")
     }
   }
 
@@ -83,7 +129,7 @@ export default function AdminAdvisoriesPage() {
               {language === "mr" ? "कृषी प्रसारण" : language === "hi" ? "कृषि प्रसारण" : "Agronomic Broadcast"}
             </Badge>
             <Badge variant="secondary">
-              {language === "mr" ? "प्रशासकीय कक्ष" : language === "hi" ? "प्रशासनिक कक्ष" : "Officer Desk"}
+              {language === "mr" ? "प्रशासकीय कक्ष" : language === "hi" ? "प्रशासनिक कक्ष" : "Officer & Admin Sync"}
             </Badge>
           </div>
           <h1 className="text-2xl lg:text-3xl font-bold text-foreground">
@@ -91,10 +137,10 @@ export default function AdminAdvisoriesPage() {
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
             {language === "mr"
-              ? "नोंदणीकृत शेतकऱ्यांच्या डॅशबोर्डवर अधिकृत हवामान, फवारणी व रोग इशारे प्रसारित करा."
+              ? "नोंदणीकृत शेतकऱ्यांच्या डॅशबोर्डवर थेट अधिकृत हवामान, फवारणी व रोग इशारे प्रसारित करा."
               : language === "hi"
-              ? "पंजीकृत किसानों के डैशबोर्ड पर मौसम, छिड़काव और रोग चेतावनी प्रसारित करें।"
-              : "Broadcast official weather, disease warning, and spray advisories to registered farmers."}
+                ? "पंजीकृत किसानों के डैशबोर्ड पर मौसम, छिड़काव और रोग चेतावनी सीधे प्रसारित करें।"
+                : "Broadcast live district weather, disease alerts, and spray advisories directly to Farmer Portal notifications."}
           </p>
         </div>
 
@@ -110,59 +156,116 @@ export default function AdminAdvisoriesPage() {
             {language === "mr"
               ? "सल्लागार संदेश यशस्वीरीत्या प्रसारित करण्यात आला!"
               : language === "hi"
-              ? "सलाहकार संदेश सफलतापूर्वक प्रसारित किया गया!"
-              : "Advisory successfully published and broadcasted to farmers in selected districts!"}
+                ? "सलाहकार संदेश सफलतापूर्वक प्रसारित किया गया!"
+                : "Advisory published and synced to matching farmers on the Farmer Portal!"}
           </div>
         )}
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <Card className="border-border/60 bg-card/80 backdrop-blur-sm rounded-2xl shadow-sm lg:col-span-1">
+          <Card className="border-border/60 bg-card/85 backdrop-blur-sm rounded-2xl shadow-sm lg:col-span-1">
             <CardHeader>
               <CardTitle className="text-base flex items-center gap-2">
                 <Bell className="w-4 h-4 text-primary" />
                 {language === "mr" ? "नवीन सल्ला प्रसारित करा" : language === "hi" ? "नई सलाह प्रसारित करें" : "Publish New Advisory"}
               </CardTitle>
               <CardDescription>
-                {language === "mr" ? "जिल्हास्तरीय तातडीचे कृषी संदेश" : language === "hi" ? "जिला स्तरीय कृषि संदेश" : "Issue district-level advisories"}
+                {language === "mr" ? "जिल्हास्तरीय तातडीचे कृषी संदेश" : language === "hi" ? "जिला स्तरीय कृषि संदेश" : "Issue targeted district advisories"}
               </CardDescription>
             </CardHeader>
             <CardContent>
               <form onSubmit={handlePublish} className="space-y-4">
                 <div>
                   <label className="text-xs font-semibold text-foreground mb-1 block">
+                    {language === "mr" ? "सल्ला प्रकार" : language === "hi" ? "सलाह प्रकार" : "Alert Type"}
+                  </label>
+                  <Select value={advisoryType} onValueChange={setAdvisoryType}>
+                    <SelectTrigger className="rounded-xl h-10">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {ADVISORY_TYPES.map((tp) => (
+                        <SelectItem key={tp} value={tp}>
+                          {tp}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold text-foreground mb-1 block">
                     {language === "mr" ? "सल्ला शीर्षक" : language === "hi" ? "सलाह शीर्षक" : "Advisory Headline"}
                   </label>
-                  <Input 
-                    value={title} 
-                    onChange={(e) => setTitle(e.target.value)} 
-                    placeholder={language === "mr" ? "उदा. टोमॅटो करपा रोगाचा प्रादुर्भाव टाळण्यासाठी सल्ला" : language === "hi" ? "उदा. टमाटर झुलसा रोकथाम सलाह" : "e.g. Weather warning for grape vineyards"} 
+                  <Input
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder={
+                      language === "mr"
+                        ? "उदा. टोमॅटो करपा रोगाचा प्रादुर्भाव टाळण्यासाठी सल्ला"
+                        : language === "hi"
+                          ? "उदा. टमाटर झुलसा रोकथाम सलाह"
+                          : "e.g. Preventive Copper Spray Alert for Citrus Orchards"
+                    }
                     className="rounded-xl h-10"
-                    required 
+                    required
                   />
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div>
                     <label className="text-xs font-semibold text-foreground mb-1 block">
-                      {language === "mr" ? "जिल्हा" : language === "hi" ? "जिला" : "District"}
+                      {language === "mr" ? "जिल्हा" : language === "hi" ? "जिला" : "Target District"}
                     </label>
-                    <Input value={district} onChange={(e) => setDistrict(e.target.value)} placeholder="Nashik, Pune" className="rounded-xl h-10" />
+                    <Select value={district} onValueChange={setDistrict}>
+                      <SelectTrigger className="rounded-xl h-10">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent className="max-h-72">
+                        <SelectItem value="All Maharashtra">
+                          {language === "mr" ? "संपूर्ण महाराष्ट्र" : language === "hi" ? "पूरा महाराष्ट्र" : "All Maharashtra"}
+                        </SelectItem>
+                        {MAHARASHTRA_DISTRICTS_LIST.map((d) => (
+                          <SelectItem key={d.key} value={d.en}>
+                            {d[language] || d.en}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
                   <div>
                     <label className="text-xs font-semibold text-foreground mb-1 block">
-                      {language === "mr" ? "पीक" : language === "hi" ? "फसल" : "Crop"}
+                      {language === "mr" ? "पीक" : language === "hi" ? "फसल" : "Target Crop"}
                     </label>
-                    <Input value={crop} onChange={(e) => setCrop(e.target.value)} placeholder="Tomato, Grape" className="rounded-xl h-10" />
+                    <Select value={crop} onValueChange={setCrop}>
+                      <SelectTrigger className="rounded-xl h-10">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent className="max-h-72">
+                        {ADVISORY_CROPS.map((c) => (
+                          <SelectItem key={c} value={c}>
+                            {c === "All Crops" ? c : t("crops." + c, c)}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
                 </div>
+
                 <div>
                   <label className="text-xs font-semibold text-foreground mb-1 block">
                     {language === "mr" ? "सविस्तर मार्गदर्शन" : language === "hi" ? "विस्तृत मार्गदर्शन" : "Detailed Instructions"}
                   </label>
-                  <Textarea 
-                    value={content} 
-                    onChange={(e) => setContent(e.target.value)} 
-                    placeholder={language === "mr" ? "सविस्तर शिफारस, औषधांचे प्रमाण व उपाय लिहा..." : language === "hi" ? "विस्तृत सिफारिश, दवा की मात्रा और उपाय लिखें..." : "Enter guidance notes, chemical dosage, or spray precautions..."} 
-                    rows={4} 
+                  <Textarea
+                    value={content}
+                    onChange={(e) => setContent(e.target.value)}
+                    placeholder={
+                      language === "mr"
+                        ? "सविस्तर शिफारस, औषधांचे प्रमाण व उपाय लिहा..."
+                        : language === "hi"
+                          ? "विस्तृत सिफारिश, दवा की मात्रा और उपाय लिखें..."
+                          : "Enter spray dosage, irrigation precautions, or market guidance..."
+                    }
+                    rows={4}
                     className="rounded-xl"
                   />
                 </div>
@@ -174,15 +277,20 @@ export default function AdminAdvisoriesPage() {
             </CardContent>
           </Card>
 
-          <Card className="border-border/60 bg-card/80 backdrop-blur-sm rounded-2xl shadow-sm lg:col-span-2">
+          <Card className="border-border/60 bg-card/85 backdrop-blur-sm rounded-2xl shadow-sm lg:col-span-2">
             <CardHeader>
               <div className="flex items-center justify-between">
                 <div>
                   <CardTitle className="text-base">
-                    {language === "mr" ? "सक्रिय प्रसारित संदेश" : language === "hi" ? "सक्रिय प्रसारित संदेश" : "Broadcast Advisories"} ({advisories.filter((a) => a.is_active !== false).length})
+                    {language === "mr" ? "सक्रिय प्रसारित संदेश" : language === "hi" ? "सक्रिय प्रसारित संदेश" : "Broadcast Advisories"} (
+                    {advisories.filter((a) => a.is_active !== false).length})
                   </CardTitle>
                   <CardDescription>
-                    {language === "mr" ? "डेटाबेसमधून शेतकऱ्यांच्या डॅशबोर्डवर थेट दिसणारे संदेश" : language === "hi" ? "डेटाबेस से किसान डैशबोर्ड पर दिखाई देने वाले संदेश" : "Persisted in database & broadcasted to farmer dashboards"}
+                    {language === "mr"
+                      ? "डेटाबेसमधून शेतकऱ्यांच्या डॅशबोर्डवर थेट दिसणारे संदेश"
+                      : language === "hi"
+                        ? "डेटाबेस से किसान डैशबोर्ड पर दिखाई देने वाले संदेश"
+                        : "Persisted in PostgreSQL & shown live on matching farmer dashboards"}
                   </CardDescription>
                 </div>
                 <Button variant="outline" size="sm" onClick={loadAdvisories} disabled={loading}>
@@ -195,27 +303,47 @@ export default function AdminAdvisoriesPage() {
                 <EmptyState
                   icon={Bell}
                   title={language === "mr" ? "कोणताही सक्रिय सल्ला नाही" : language === "hi" ? "कोई सक्रिय सलाह नहीं है" : "No active broadcast advisories"}
-                  description={language === "mr" 
-                    ? "डावीकडील फॉर्म वापरून शेतकऱ्यांसाठी पहिला सल्ला किंवा इशारा प्रसारित करा."
-                    : language === "hi"
-                    ? "बाईं ओर दिए गए फॉर्म का उपयोग करके किसानों के लिए पहली सलाह जारी करें।"
-                    : "Use the form on the left to broadcast your first advisory or weather alert to farmers."}
+                  description={
+                    language === "mr"
+                      ? "डावीकडील फॉर्म वापरून शेतकऱ्यांसाठी पहिला सल्ला किंवा इशारा प्रसारित करा."
+                      : language === "hi"
+                        ? "बाईं ओर दिए गए फॉर्म का उपयोग करके किसानों के लिए पहली सलाह जारी करें।"
+                        : "Use the form on the left to broadcast your first advisory or weather alert to farmers."
+                  }
                 />
               ) : (
                 advisories.map((a) => (
-                  <div key={a.id} className={`p-4 rounded-xl border transition-all space-y-2 ${a.is_active === false ? "opacity-60 border-border/40 bg-muted/20" : "border-border/70 bg-card/50 hover:bg-muted/30"}`}>
-                    <div className="flex items-start justify-between gap-2">
+                  <div
+                    key={a.id}
+                    className={`p-4 rounded-xl border transition-all space-y-2 ${
+                      a.is_active === false ? "opacity-60 border-border/40 bg-muted/20" : "border-border/70 bg-card/50 hover:bg-muted/30"
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2 flex-wrap">
                       <div className="flex items-center gap-2 flex-wrap">
                         <Badge variant="outline" className="border-amber-500 text-amber-600 gap-1 text-[10px]">
                           <AlertTriangle className="w-3 h-3" /> {a.type}
                         </Badge>
-                        <Badge variant="secondary" className="text-[10px]">{a.district}</Badge>
-                        <Badge variant="outline" className="text-[10px]">{a.crop}</Badge>
+                        <Badge variant="secondary" className="text-[10px]">
+                          {a.district}
+                        </Badge>
+                        <Badge variant="outline" className="text-[10px]">
+                          {a.crop === "All Crops" ? a.crop : t("crops." + a.crop, a.crop)}
+                        </Badge>
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1.5">
                         <span className="text-xs text-muted-foreground">{a.date}</span>
-                        <Button size="sm" variant="ghost" className="h-6 text-[11px] px-2" onClick={() => handleToggle(a.id)}>
+                        <Button size="sm" variant="ghost" className="h-7 text-[11px] px-2" onClick={() => handleToggle(a.id)}>
                           {a.is_active === false ? "Activate" : "Archive"}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 w-7 p-0 text-destructive hover:text-destructive"
+                          onClick={() => handleDelete(a.id)}
+                          title="Delete Advisory"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
                         </Button>
                       </div>
                     </div>

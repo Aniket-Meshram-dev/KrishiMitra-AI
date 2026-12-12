@@ -608,7 +608,12 @@ export const dictionaries = {
       "queriesDesc": "शेतकऱ्यांचे सर्व प्रश्न",
       "advisoriesDesc": "कृषी सल्ले जारी करा",
       "reportsDesc": "रोग व पीक अहवाल विश्लेषण",
-      "settingsDesc": "प्रणाली सेटिंग्ज"
+      "settingsDesc": "प्रणाली सेटिंग्ज",
+      "btnReports": "अहवाल पहा",
+      "recentQueries": "ताज्या तज्ज्ञ सल्ला विनंत्या",
+      "recentQueriesDesc": "शेतकऱ्यांनी कृषी अधिकाऱ्यांकडे पाठवलेले प्रलंबित व सोडवलेले प्रश्न",
+      "farmersOverview": "नोंदणीकृत शेतकरी आढावा",
+      "farmersOverviewDesc": "सक्रिय शेतकरी खाती व पीक तपासणी स्थिती"
     },
     "pwa": {
       "installTitle": "कृषी मित्र ॲप",
@@ -1319,7 +1324,12 @@ export const dictionaries = {
       "queriesDesc": "किसानों के सभी प्रश्न",
       "advisoriesDesc": "कृषि सलाह जारी करें",
       "reportsDesc": "रोग व फसल रिपोर्ट विश्लेषण",
-      "settingsDesc": "सिस्टम सेटिंग्स"
+      "settingsDesc": "सिस्टम सेटिंग्स",
+      "btnReports": "रिपोर्ट देखें",
+      "recentQueries": "ताज़ा परामर्श टिकट",
+      "recentQueriesDesc": "किसानों द्वारा कृषि अधिकारियों को भेजे गए लंबित व सुलझाए गए प्रश्न",
+      "farmersOverview": "पंजीकृत किसान अवलोकन",
+      "farmersOverviewDesc": "सक्रिय किसान खाते और फसल जांच स्थिति"
     },
     "pwa": {
       "installTitle": "कृषि मित्र ऐप",
@@ -2030,7 +2040,12 @@ export const dictionaries = {
       "queriesDesc": "All farmer queries",
       "advisoriesDesc": "Publish advisories",
       "reportsDesc": "Disease & analytics",
-      "settingsDesc": "System settings"
+      "settingsDesc": "System settings",
+      "btnReports": "View Reports",
+      "recentQueries": "Recent Consultation Escalations",
+      "recentQueriesDesc": "Latest farmer queries routed to Agricultural Extension Officers",
+      "farmersOverview": "Registered Farmers Overview",
+      "farmersOverviewDesc": "Active farmer accounts, crop diagnostics, and support activity"
     },
     "pwa": {
       "installTitle": "KrishiMitra App",
@@ -2174,10 +2189,11 @@ export function formatCurrency(val: number, lang: Language): string {
   }).format(val);
 }
 
-export function formatDate(date: Date | string | number, lang: Language): string {
+export function formatDate(date: Date | string | number | null | undefined, lang: Language): string {
+  if (date === null || date === undefined || date === "") return "—";
   const locale = LOCALES[lang]?.intlLocale || "en-IN";
   const d = typeof date === "string" || typeof date === "number" ? new Date(date) : date;
-  if (isNaN(d.getTime())) return String(date);
+  if (!(d instanceof Date) || isNaN(d.getTime())) return String(date);
   return new Intl.DateTimeFormat(locale, {
     year: "numeric",
     month: "short",

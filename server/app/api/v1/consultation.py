@@ -8,7 +8,12 @@ from server.app.core.maharashtra_agro_zones import get_district_agronomy
 from server.app.api.v1.auth import get_current_user, require_current_user
 from server.app.models.user import User
 from server.app.models.consultation import ConsultationTicket
-from server.app.schemas.consultation import ConsultationCreate, ConsultationResponse, ConsultationReview
+from server.app.schemas.consultation import (
+    ConsultationAssignRequest,
+    ConsultationCreate,
+    ConsultationResponse,
+    ConsultationReview,
+)
 from server.ml_engine.crop_recommender.dataset import CROP_METADATA, SUPPORTED_CROPS
 
 router = APIRouter(prefix="/consultation", tags=["Officer Consultation & Escalations"])
@@ -29,10 +34,16 @@ def _resolve_lang(lang_param: Optional[str] = None, accept_language: Optional[st
 
 
 def _serialize_ticket(ticket: ConsultationTicket, fallback_district: Optional[str] = None) -> ConsultationResponse:
-    farmer_dist = fallback_district or (ticket.farmer.district if getattr(ticket, "farmer", None) else None)
+    farmer_obj = getattr(ticket, "farmer", None)
+    officer_obj = getattr(ticket, "assigned_officer", None)
+    farmer_dist = fallback_district or (farmer_obj.district if farmer_obj else None)
     data = {
         "id": ticket.id,
         "farmer_id": ticket.farmer_id,
+        "farmer_name": farmer_obj.name if farmer_obj else None,
+        "farmer_phone": farmer_obj.phone if farmer_obj else None,
+        "assigned_officer_id": ticket.assigned_officer_id,
+        "assigned_officer_name": officer_obj.name if officer_obj else None,
         "crop": ticket.crop,
         "subject": ticket.subject,
         "status": ticket.status,
@@ -155,8 +166,58 @@ def get_tickets(
     query = db.query(ConsultationTicket)
     if current_user.role not in ["officer", "admin"]:
         query = query.filter(ConsultationTicket.farmer_id == current_user.id)
-    tickets = query.order_by(ConsultationTicket.created_at.desc()).limit(50).all()
+    tickets = query.order_by(ConsultationTicket.created_at.desc()).limit(100).all()
+    if current_user.role == "officer":
+        # Surface tickets explicitly assigned to this Extension Officer or in their district first
+        my_dist = (current_user.district or "").strip().lower()
+        tickets.sort(
+            key=lambda t: (
+                0 if t.assigned_officer_id == current_user.id else 1,
+                0 if (getattr(t, "farmer", None) and (t.farmer.district or "").strip().lower() == my_dist) else 1,
+            )
+        )
     return [_serialize_ticket(t) for t in tickets]
+
+
+@router.patch("/tickets/{ticket_id}/assign", response_model=ConsultationResponse)
+def assign_ticket_to_officer(
+    ticket_id: int,
+    payload: ConsultationAssignRequest,
+    current_user: User = Depends(require_current_user),
+    db: Session = Depends(get_db),
+):
+    """Allows Administrators to assign or reassign a consultation ticket to a verified Extension Officer."""
+    if current_user.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only Administrators can assign consultation tickets to Extension Officers.",
+        )
+
+    ticket = db.query(ConsultationTicket).filter(ConsultationTicket.id == ticket_id).first()
+    if not ticket:
+        raise HTTPException(status_code=404, detail="Consultation ticket not found")
+
+    if payload.officer_id is None:
+        ticket.assigned_officer_id = None
+        if ticket.status == "in_progress":
+            ticket.status = "pending"
+    else:
+        officer = (
+            db.query(User)
+            .filter(User.id == payload.officer_id, User.role.in_(["officer", "admin"]))
+            .first()
+        )
+        if not officer:
+            raise HTTPException(status_code=404, detail="Extension Officer account not found")
+        if getattr(officer, "is_active", True) is False:
+            raise HTTPException(status_code=400, detail="Cannot assign ticket to a suspended officer.")
+        ticket.assigned_officer_id = officer.id
+        if (ticket.status or "pending").lower() in ("pending", "open"):
+            ticket.status = "in_progress"
+
+    db.commit()
+    db.refresh(ticket)
+    return _serialize_ticket(ticket)
 
 
 @router.post("/review", response_model=ConsultationResponse)

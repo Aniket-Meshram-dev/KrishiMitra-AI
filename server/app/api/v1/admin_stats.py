@@ -1,3 +1,4 @@
+from collections import Counter
 from fastapi import APIRouter, Depends, HTTPException, status, Header, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import func
@@ -7,7 +8,7 @@ import json
 import re
 from server.app.core.database import get_db
 from server.app.core.security import get_password_hash
-from server.app.api.v1.auth import get_current_user, require_current_user
+from server.app.api.v1.auth import get_current_user, require_current_user, _parse_crops_list
 from server.app.schemas.auth import (
     OfficerCreateRequest,
     OfficerStatusUpdateRequest,
@@ -22,6 +23,7 @@ from server.app.models.consultation import ConsultationTicket
 from server.app.models.chat import ChatSession, ChatMessage
 from server.app.models.recommendation import CropRecommendationRecord
 from server.app.models.advisory import OfficialAdvisory
+from server.app.models.system_setting import SystemSetting
 from server.app.core.maharashtra_districts import MAHARASHTRA_DISTRICTS, resolve_district_key
 from server.ml_engine.crop_recommender.dataset import SUPPORTED_CROPS
 
@@ -34,9 +36,13 @@ def get_public_stats(db: Session = Depends(get_db)):
     from server.ml_engine.disease_detector.predictor import disease_predictor
 
     farmer_count = db.query(User).filter(User.role == "farmer").count()
+    officer_count = db.query(User).filter(User.role == "officer").count()
     scan_count = db.query(DiseaseScan).count()
     ticket_count = db.query(ConsultationTicket).count()
     soil_count = db.query(SoilHealthRecord).count()
+    advisories_active_count = db.query(OfficialAdvisory).filter(OfficialAdvisory.is_active == True).count()  # noqa: E712
+
+    sys_map = {s.key: s.value for s in db.query(SystemSetting).all()}
 
     unique_disease_classes = len(
         set(disease_predictor.class_names or []) | set(disease_predictor.orange_classes or [])
@@ -44,15 +50,19 @@ def get_public_stats(db: Session = Depends(get_db)):
 
     return {
         "farmers_count": farmer_count,
+        "officers_count": officer_count,
         "scans_count": scan_count,
         "tickets_count": ticket_count,
         "soil_records_count": soil_count,
+        "advisories_active_count": advisories_active_count,
         "districts_covered": len(MAHARASHTRA_DISTRICTS),
         "supported_crops": len(SUPPORTED_CROPS),
         "disease_classes": unique_disease_classes,
         "disease_model_arch": disease_predictor.model_arch,
         "disease_model_status": disease_predictor.model_status,
         "confidence_threshold": settings.DISEASE_CONFIDENCE_THRESHOLD,
+        "kisan_helpline": sys_map.get("kisan_helpline") or "1800-180-1551",
+        "portal_announcement": sys_map.get("portal_announcement") or "",
         "database_status": "Connected",
         "regional_languages": 3,   # Marathi, Hindi, English
     }
@@ -529,32 +539,35 @@ def get_admin_farmers(
 
     for f in farmers:
         scans_count = db.query(DiseaseScan).filter(DiseaseScan.user_id == f.id).count()
+        soil_count = db.query(SoilHealthRecord).filter(SoilHealthRecord.user_id == f.id).count()
         tickets_count = db.query(ConsultationTicket).filter(ConsultationTicket.farmer_id == f.id).count()
         farm = db.query(Farm).filter(Farm.user_id == f.id).first()
-        land_area = f"{farm.land_area_acres} Acres" if farm and farm.land_area_acres else "Registered"
+        land_acres = float(farm.land_area_acres) if farm and farm.land_area_acres else 2.0
+        land_area = f"{land_acres:g} Acres"
 
-        crops_list = ["Maharashtra Crops"]
-        if farm and farm.active_crops_json:
-            try:
-                import ast
-                parsed_crops = ast.literal_eval(farm.active_crops_json)
-                if isinstance(parsed_crops, list) and parsed_crops:
-                    crops_list = [str(c) for c in parsed_crops]
-            except Exception:
-                pass
+        crops_list = _parse_crops_list(farm.active_crops_json if farm else None)
 
         results.append({
             "id": f.id,
             "name": f.name,
             "phone": f.phone,
+            "email": getattr(f, "email", None),
             "district": f.district or "Maharashtra",
             "taluka": f.taluka or "-",
+            "village": getattr(f, "village", None) or "",
             "land": land_area,
+            "land_area_acres": land_acres,
+            "soil_type": farm.soil_type if farm else None,
+            "irrigation_source": farm.irrigation_source if farm else None,
+            "cropping_season": getattr(farm, "cropping_season", None) if farm else None,
+            "preferred_apmc": getattr(farm, "preferred_apmc", None) if farm else None,
+            "preferred_language": f.preferred_language or "mr",
             "crops": crops_list,
-            "kyc": "Verified",
+            "is_active": getattr(f, "is_active", True) is not False,
             "scans_count": scans_count,
+            "soil_count": soil_count,
             "tickets_count": tickets_count,
-            "created_at": f.created_at.strftime("%d/%m/%Y") if f.created_at else "-"
+            "created_at": f.created_at.isoformat() if f.created_at else None,
         })
 
     return {"farmers": results, "total": len(results)}
@@ -795,3 +808,459 @@ def reset_officer_password(
     target.must_change_password = True
     db.commit()
     return {"status": "ok", "message": "Temporary password updated for Extension Officer."}
+
+
+@router.get("/admin/overview")
+def get_admin_overview(
+    admin_user: User = Depends(_require_admin),
+    db: Session = Depends(get_db),
+):
+    """Live Admin Command Center overview aggregating farmers, officers, tickets, scans, and district hotspots."""
+    farmers = db.query(User).filter(User.role == "farmer").order_by(User.created_at.desc()).all()
+    officers = db.query(User).filter(User.role == "officer").all()
+    tickets = db.query(ConsultationTicket).order_by(ConsultationTicket.created_at.desc()).all()
+    scans = db.query(DiseaseScan).order_by(DiseaseScan.scanned_at.desc()).all()
+
+    soil_count = db.query(SoilHealthRecord).count()
+    crop_rec_count = db.query(CropRecommendationRecord).count()
+    chat_count = db.query(ChatSession).count()
+    advisories_active = db.query(OfficialAdvisory).filter(OfficialAdvisory.is_active == True).count()  # noqa: E712
+
+    healthy_scans = sum(1 for s in scans if "healthy" in (s.disease_predicted or "").lower())
+    uncertain_scans = sum(1 for s in scans if bool(s.is_uncertain))
+    infected_scans = max(0, len(scans) - healthy_scans - uncertain_scans)
+
+    pending_tickets = sum(1 for t in tickets if (t.status or "pending").lower() in ("pending", "open"))
+    in_progress_tickets = sum(1 for t in tickets if (t.status or "").lower() == "in_progress")
+    resolved_tickets = sum(1 for t in tickets if (t.status or "").lower() in ("resolved", "answered", "closed"))
+
+    user_by_id = {u.id: u for u in farmers + officers}
+    all_admins = db.query(User).filter(User.role == "admin").all()
+    for a in all_admins:
+        user_by_id[a.id] = a
+
+    recent_tickets = []
+    for t in tickets[:6]:
+        f_obj = user_by_id.get(t.farmer_id)
+        o_obj = user_by_id.get(t.assigned_officer_id) if t.assigned_officer_id else None
+        recent_tickets.append({
+            "id": t.id,
+            "farmer_id": t.farmer_id,
+            "farmer_name": f_obj.name if f_obj else f"Farmer #{t.farmer_id}",
+            "farmer_phone": f_obj.phone if f_obj else "",
+            "district": f_obj.district if f_obj else "Maharashtra",
+            "crop": t.crop,
+            "subject": t.subject,
+            "status": t.status or "pending",
+            "assigned_officer_id": t.assigned_officer_id,
+            "assigned_officer_name": o_obj.name if o_obj else None,
+            "created_at": t.created_at.isoformat() if t.created_at else None,
+        })
+
+    recent_farmers = []
+    for f in farmers[:5]:
+        f_scans = sum(1 for s in scans if s.user_id == f.id)
+        f_tickets = sum(1 for t in tickets if t.farmer_id == f.id)
+        recent_farmers.append({
+            "id": f.id,
+            "name": f.name,
+            "phone": f.phone,
+            "district": f.district or "Maharashtra",
+            "taluka": f.taluka or "-",
+            "is_active": getattr(f, "is_active", True) is not False,
+            "scans_count": f_scans,
+            "tickets_count": f_tickets,
+            "created_at": f.created_at.isoformat() if f.created_at else None,
+        })
+
+    disease_counter: Counter = Counter()
+    for s in scans:
+        pred = (s.disease_predicted or "").strip()
+        low = pred.lower()
+        if (
+            pred
+            and "healthy" not in low
+            and "unknown" not in low
+            and "not a clear" not in low
+            and "mismatch" not in low
+            and "uncertain" not in low
+        ):
+            disease_counter[f"{s.crop} · {pred}"] += 1
+
+    district_counter: Dict[str, Dict[str, Any]] = {}
+    for f in farmers:
+        d = f.district or "Maharashtra"
+        bucket = district_counter.setdefault(d, {"district": d, "farmers": 0, "scans": 0, "tickets": 0})
+        bucket["farmers"] += 1
+    for s in scans:
+        f_obj = user_by_id.get(s.user_id)
+        d = (f_obj.district if f_obj else None) or "Maharashtra"
+        bucket = district_counter.setdefault(d, {"district": d, "farmers": 0, "scans": 0, "tickets": 0})
+        bucket["scans"] += 1
+    for t in tickets:
+        f_obj = user_by_id.get(t.farmer_id)
+        d = (f_obj.district if f_obj else None) or "Maharashtra"
+        bucket = district_counter.setdefault(d, {"district": d, "farmers": 0, "scans": 0, "tickets": 0})
+        bucket["tickets"] += 1
+
+    top_districts = sorted(
+        district_counter.values(),
+        key=lambda x: (x["scans"] + x["tickets"] + x["farmers"]),
+        reverse=True,
+    )[:6]
+
+    return {
+        "counts": {
+            "farmers_count": len(farmers),
+            "active_farmers_count": sum(1 for f in farmers if getattr(f, "is_active", True) is not False),
+            "total_officers": len(officers),
+            "active_officers": sum(1 for o in officers if getattr(o, "is_active", True) is not False),
+            "total_tickets": len(tickets),
+            "pending_tickets": pending_tickets,
+            "in_progress_tickets": in_progress_tickets,
+            "resolved_tickets": resolved_tickets,
+            "scans_count": len(scans),
+            "healthy_scans": healthy_scans,
+            "infected_scans": infected_scans,
+            "uncertain_scans": uncertain_scans,
+            "soil_records_count": soil_count,
+            "crop_recommendations_count": crop_rec_count,
+            "chat_sessions_count": chat_count,
+            "advisories_active_count": advisories_active,
+        },
+        "recent_tickets": recent_tickets,
+        "recent_farmers": recent_farmers,
+        "top_diseases": [{"label": k, "count": v} for k, v in disease_counter.most_common(5)],
+        "top_districts": top_districts,
+    }
+
+
+@router.get("/admin/farmers/{farmer_id}/activity")
+def get_admin_farmer_activity(
+    farmer_id: int,
+    admin_user: User = Depends(_require_admin),
+    db: Session = Depends(get_db),
+):
+    """Returns live farm profile, scans, soil cards, and consultation tickets for a specific farmer."""
+    farmer = db.query(User).filter(User.id == farmer_id, User.role == "farmer").first()
+    if not farmer:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Farmer not found.")
+
+    farm = db.query(Farm).filter(Farm.user_id == farmer.id).first()
+    scans = (
+        db.query(DiseaseScan)
+        .filter(DiseaseScan.user_id == farmer.id)
+        .order_by(DiseaseScan.scanned_at.desc())
+        .limit(10)
+        .all()
+    )
+    soils = (
+        db.query(SoilHealthRecord)
+        .filter(SoilHealthRecord.user_id == farmer.id)
+        .order_by(SoilHealthRecord.recorded_at.desc())
+        .limit(10)
+        .all()
+    )
+    tickets = (
+        db.query(ConsultationTicket)
+        .filter(ConsultationTicket.farmer_id == farmer.id)
+        .order_by(ConsultationTicket.created_at.desc())
+        .limit(10)
+        .all()
+    )
+
+    return {
+        "farmer": {
+            "id": farmer.id,
+            "name": farmer.name,
+            "phone": farmer.phone,
+            "district": farmer.district,
+            "taluka": farmer.taluka,
+            "village": getattr(farmer, "village", None),
+            "preferred_language": farmer.preferred_language,
+            "is_active": getattr(farmer, "is_active", True) is not False,
+            "created_at": farmer.created_at.isoformat() if farmer.created_at else None,
+            "farm_name": farm.farm_name if farm else None,
+            "land_area_acres": farm.land_area_acres if farm else None,
+            "soil_type": farm.soil_type if farm else None,
+            "irrigation_source": farm.irrigation_source if farm else None,
+            "crops": _parse_crops_list(farm.active_crops_json if farm else None),
+        },
+        "scans": [
+            {
+                "id": s.id,
+                "crop": s.crop,
+                "disease": s.disease_predicted,
+                "confidence": s.confidence,
+                "is_uncertain": bool(s.is_uncertain),
+                "created_at": s.scanned_at.isoformat() if s.scanned_at else None,
+            }
+            for s in scans
+        ],
+        "soil_records": [
+            {
+                "id": sr.id,
+                "score": sr.soil_health_score,
+                "n": sr.nitrogen_kg_ha,
+                "p": sr.phosphorus_kg_ha,
+                "k": sr.potassium_kg_ha,
+                "ph": sr.ph_level,
+                "created_at": sr.recorded_at.isoformat() if sr.recorded_at else None,
+            }
+            for sr in soils
+        ],
+        "tickets": [
+            {
+                "id": tk.id,
+                "crop": tk.crop,
+                "subject": tk.subject,
+                "status": tk.status,
+                "officer_response": tk.officer_response,
+                "created_at": tk.created_at.isoformat() if tk.created_at else None,
+            }
+            for tk in tickets
+        ],
+    }
+
+
+@router.patch("/admin/farmers/{farmer_id}/status")
+def update_farmer_status(
+    farmer_id: int,
+    payload: OfficerStatusUpdateRequest,
+    admin_user: User = Depends(_require_admin),
+    db: Session = Depends(get_db),
+):
+    """Allows Admin to suspend or reactivate a farmer account cleanly."""
+    farmer = db.query(User).filter(User.id == farmer_id, User.role == "farmer").first()
+    if not farmer:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Farmer account not found.")
+    farmer.is_active = bool(payload.is_active)
+    db.commit()
+    return {"status": "ok", "id": farmer.id, "is_active": farmer.is_active}
+
+
+@router.delete("/advisories/{advisory_id}")
+def delete_official_advisory(
+    advisory_id: int,
+    current_user: User = Depends(require_current_user),
+    db: Session = Depends(get_db),
+):
+    """Allows verified officers and admins to delete obsolete advisories."""
+    if current_user.role not in ["admin", "officer"]:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+    adv = db.query(OfficialAdvisory).filter(OfficialAdvisory.id == advisory_id).first()
+    if not adv:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Advisory not found")
+    db.delete(adv)
+    db.commit()
+    return {"status": "deleted", "id": advisory_id}
+
+
+@router.get("/admin/reports")
+def get_admin_reports(
+    admin_user: User = Depends(_require_admin),
+    db: Session = Depends(get_db),
+):
+    """Detailed agronomic & platform surveillance analytics aggregated strictly from PostgreSQL."""
+    farmers = db.query(User).filter(User.role == "farmer").all()
+    officers = db.query(User).filter(User.role == "officer").all()
+    farms = db.query(Farm).all()
+    scans = db.query(DiseaseScan).all()
+    soils = db.query(SoilHealthRecord).all()
+    tickets = db.query(ConsultationTicket).all()
+    crop_recs = db.query(CropRecommendationRecord).all()
+
+    farmer_by_id = {f.id: f for f in farmers}
+    healthy = sum(1 for s in scans if "healthy" in (s.disease_predicted or "").lower())
+    uncertain = sum(1 for s in scans if bool(s.is_uncertain))
+    infected = max(0, len(scans) - healthy - uncertain)
+    resolved_tkt = sum(1 for t in tickets if (t.status or "").lower() in ("resolved", "answered", "closed"))
+
+    soil_scores = [float(s.soil_health_score) for s in soils if s.soil_health_score is not None]
+    avg_soil = round(sum(soil_scores) / len(soil_scores), 1) if soil_scores else 0.0
+
+    # District breakdown
+    dist_map: Dict[str, Dict[str, Any]] = {}
+    for f in farmers:
+        d = f.district or "Maharashtra"
+        row = dist_map.setdefault(d, {"district": d, "farmers": 0, "scans": 0, "infected": 0, "tickets": 0})
+        row["farmers"] += 1
+    for s in scans:
+        f_obj = farmer_by_id.get(s.user_id)
+        d = (f_obj.district if f_obj else None) or "Maharashtra"
+        row = dist_map.setdefault(d, {"district": d, "farmers": 0, "scans": 0, "infected": 0, "tickets": 0})
+        row["scans"] += 1
+        pred_low = (s.disease_predicted or "").lower()
+        if pred_low and "healthy" not in pred_low and not s.is_uncertain:
+            row["infected"] += 1
+    for t in tickets:
+        f_obj = farmer_by_id.get(t.farmer_id)
+        d = (f_obj.district if f_obj else None) or "Maharashtra"
+        row = dist_map.setdefault(d, {"district": d, "farmers": 0, "scans": 0, "infected": 0, "tickets": 0})
+        row["tickets"] += 1
+
+    district_breakdown = sorted(
+        dist_map.values(),
+        key=lambda r: (r["scans"] + r["tickets"] + r["farmers"]),
+        reverse=True,
+    )
+
+    # Top detected diseases with average confidence (normalized to 0-100%)
+    disease_buckets: Dict[tuple, List[float]] = {}
+    for s in scans:
+        pred = (s.disease_predicted or "").strip()
+        low = pred.lower()
+        if (
+            not pred
+            or "healthy" in low
+            or "unknown" in low
+            or "not a clear" in low
+            or "mismatch" in low
+            or "uncertain" in low
+        ):
+            continue
+        raw_c = float(s.confidence or 0.0)
+        norm_c = raw_c * 100.0 if 0.0 < raw_c <= 1.0 else raw_c
+        key = (s.crop or "Crop", pred)
+        disease_buckets.setdefault(key, []).append(norm_c)
+
+    top_diseases = sorted(
+        [
+            {
+                "crop": k[0],
+                "disease": k[1],
+                "count": len(confs),
+                "avg_confidence": round(sum(confs) / len(confs), 1) if confs else 0.0,
+            }
+            for k, confs in disease_buckets.items()
+        ],
+        key=lambda x: x["count"],
+        reverse=True,
+    )[:10]
+
+    # Top crops from Farm profiles + Recommendations
+    crop_counter: Counter = Counter()
+    for fm in farms:
+        for c in _parse_crops_list(fm.active_crops_json):
+            crop_counter[c] += 1
+    for cr in crop_recs:
+        if cr.top_crop:
+            crop_counter[cr.top_crop.strip().title()] += 1
+    top_crops = [{"crop": c, "count": n} for c, n in crop_counter.most_common(8)]
+
+    officer_perf = []
+    for off in officers:
+        assigned = sum(1 for t in tickets if t.assigned_officer_id == off.id)
+        resolved = sum(1 for t in tickets if t.assigned_officer_id == off.id and (t.status or "").lower() in ("resolved", "answered"))
+        officer_perf.append({
+            "id": off.id,
+            "name": off.name,
+            "district": off.district or "Maharashtra",
+            "department_id": getattr(off, "department_id", None) or "",
+            "is_active": getattr(off, "is_active", True) is not False,
+            "assigned": assigned,
+            "resolved": resolved,
+        })
+
+    return {
+        "summary": {
+            "total_scans": len(scans),
+            "healthy_scans": healthy,
+            "infected_scans": infected,
+            "uncertain_scans": uncertain,
+            "health_rate_pct": round((healthy / len(scans)) * 100, 1) if scans else 0.0,
+            "total_soil": len(soils),
+            "avg_soil_score": avg_soil,
+            "total_tickets": len(tickets),
+            "resolved_tickets": resolved_tkt,
+            "resolution_rate_pct": round((resolved_tkt / len(tickets)) * 100, 1) if tickets else 0.0,
+            "farmers_count": len(farmers),
+            "officers_count": len(officers),
+        },
+        "district_breakdown": district_breakdown,
+        "top_diseases": top_diseases,
+        "top_crops": top_crops,
+        "officer_performance": officer_perf,
+    }
+
+
+class AdminSettingsUpdateRequest(BaseModel):
+    disease_confidence_threshold: Optional[float] = Field(None, ge=0.50, le=0.99)
+    kisan_helpline: Optional[str] = Field(None, min_length=4, max_length=40)
+    portal_announcement: Optional[str] = Field(None, max_length=500)
+    auto_escalate_uncertain: Optional[bool] = None
+
+
+@router.get("/admin/settings")
+def get_admin_settings(
+    admin_user: User = Depends(_require_admin),
+    db: Session = Depends(get_db),
+):
+    """Returns persisted runtime platform settings alongside ML/DB/Cloud health."""
+    from server.app.core.config import settings
+    from server.ml_engine.disease_detector.predictor import disease_predictor
+
+    sys_map = {s.key: s.value for s in db.query(SystemSetting).all()}
+    saved_thresh = sys_map.get("disease_confidence_threshold")
+    try:
+        thresh_val = float(saved_thresh) if saved_thresh else settings.DISEASE_CONFIDENCE_THRESHOLD
+    except Exception:
+        thresh_val = settings.DISEASE_CONFIDENCE_THRESHOLD
+
+    cloudinary_ok = bool(
+        settings.CLOUDINARY_CLOUD_NAME
+        and ((settings.CLOUDINARY_API_KEY and settings.CLOUDINARY_API_SECRET) or settings.CLOUDINARY_UPLOAD_PRESET)
+    )
+    unique_classes = len(set(disease_predictor.class_names or []) | set(disease_predictor.orange_classes or []))
+
+    return {
+        "disease_confidence_threshold": thresh_val,
+        "kisan_helpline": sys_map.get("kisan_helpline") or "1800-180-1551",
+        "portal_announcement": sys_map.get("portal_announcement") or "",
+        "auto_escalate_uncertain": sys_map.get("auto_escalate_uncertain", "true").lower() == "true",
+        "runtime": {
+            "env": settings.ENV,
+            "disease_model_arch": disease_predictor.model_arch,
+            "disease_model_status": disease_predictor.model_status,
+            "disease_classes": unique_classes,
+            "supported_crops": len(SUPPORTED_CROPS),
+            "districts_covered": len(MAHARASHTRA_DISTRICTS),
+            "cloudinary_configured": cloudinary_ok,
+            "gemini_configured": bool(settings.GEMINI_API_KEY),
+            "openweather_configured": bool(settings.OPENWEATHER_API_KEY),
+            "database_status": "Connected",
+        },
+    }
+
+
+@router.put("/admin/settings")
+def update_admin_settings(
+    payload: AdminSettingsUpdateRequest,
+    admin_user: User = Depends(_require_admin),
+    db: Session = Depends(get_db),
+):
+    """Persists Admin settings in PostgreSQL and applies confidence threshold to active runtime."""
+    from server.app.core.config import settings
+
+    updates: Dict[str, str] = {}
+    if payload.disease_confidence_threshold is not None:
+        val = round(float(payload.disease_confidence_threshold), 2)
+        settings.DISEASE_CONFIDENCE_THRESHOLD = val
+        updates["disease_confidence_threshold"] = str(val)
+    if payload.kisan_helpline is not None:
+        updates["kisan_helpline"] = payload.kisan_helpline.strip()
+    if payload.portal_announcement is not None:
+        updates["portal_announcement"] = payload.portal_announcement.strip()
+    if payload.auto_escalate_uncertain is not None:
+        updates["auto_escalate_uncertain"] = "true" if payload.auto_escalate_uncertain else "false"
+
+    for k, v in updates.items():
+        row = db.query(SystemSetting).filter(SystemSetting.key == k).first()
+        if row:
+            row.value = v
+            row.updated_by = admin_user.id
+        else:
+            db.add(SystemSetting(key=k, value=v, updated_by=admin_user.id))
+
+    db.commit()
+    return get_admin_settings(admin_user=admin_user, db=db)

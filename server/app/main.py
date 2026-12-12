@@ -17,6 +17,7 @@ from server.app.models import (  # noqa: F401 - register models before init_db
     MandiPriceCache,
     MandiPriceHistory,
     OfficialAdvisory,
+    SystemSetting,
 )
 from server.app.api.v1 import api_v1_router
 
@@ -36,6 +37,19 @@ async def lifespan(app: FastAPI):
         raise RuntimeError("SECURITY ERROR: Change default JWT_SECRET_KEY before running with ENV=production.")
     init_db()
     seed_root_admin()
+    try:
+        from server.app.core.database import SessionLocal
+        db = SessionLocal()
+        try:
+            row = db.query(SystemSetting).filter(SystemSetting.key == "disease_confidence_threshold").first()
+            if row and row.value:
+                val = float(row.value)
+                if 0.5 <= val <= 0.99:
+                    settings.DISEASE_CONFIDENCE_THRESHOLD = val
+        finally:
+            db.close()
+    except Exception:
+        pass
     yield
 
 
