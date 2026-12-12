@@ -1369,6 +1369,63 @@ def test_chatbot_39_crop_domain_history_new_and_image_upload():
     assert r_hist2.json()["messages"] == []
 
 
+def test_mandi_partial_primary_merges_other_district_markets(monkeypatch):
+    from server.app.api.v1 import weather_mandi as wm
+    from server.app.core.config import settings
+
+    wm._MANDI_CACHE.clear()
+    monkeypatch.setattr(settings, "DATA_GOV_API_KEY", "test-key")
+
+    def fake_partial_query(resource_id, aliases, api_key, limit=250, timeout=8.0, title_case_filters=False):
+        if resource_id == "9ef84268-d588-465a-a308-a864a43d0070":
+            return True, [
+                {
+                    "market": "APMC Achalpur",
+                    "commodity": "Soyabean",
+                    "variety": "Other",
+                    "arrival_date": "12/12/2026",
+                    "min_price": "7000",
+                    "max_price": "7100",
+                    "modal_price": "7050",
+                }
+            ]
+        if resource_id == "35985678-0d79-46b4-9ed6-6f13308a1d24" and title_case_filters:
+            return True, [
+                {
+                    "Market": "Amrawati(Frui & Veg. Market)",
+                    "Commodity": "Orange",
+                    "Variety": "Other",
+                    "Arrival_Date": "11/12/2026",
+                    "Min_Price": "1600",
+                    "Max_Price": "2600",
+                    "Modal_Price": "2100",
+                },
+                {
+                    "Market": "APMC Achalpur",
+                    "Commodity": "Soyabean",
+                    "Variety": "Other",
+                    "Arrival_Date": "11/12/2026",
+                    "Min_Price": "6800",
+                    "Max_Price": "7000",
+                    "Modal_Price": "6900",
+                },
+            ]
+        return True, []
+
+    monkeypatch.setattr(wm, "_query_agmarknet_resource", fake_partial_query)
+    resp = client.get("/api/v1/weather-mandi/mandi?district=Wardha&lang=en&force_refresh=true")
+    assert resp.status_code == 200
+    data = resp.json()
+    markets = data["available_markets"]
+    assert "APMC Achalpur" in markets
+    assert "Amrawati(Frui & Veg. Market)" in markets
+    # Fresh 12/12/2026 Achalpur Soyabean remains first without stale 11/12/2026 duplicate
+    achalpur_soya = [c for c in data["commodities"] if c["market"] == "APMC Achalpur" and c["raw_crop"] == "Soyabean"]
+    assert len(achalpur_soya) == 1
+    assert achalpur_soya[0]["modal_price"] == 7050
+
+
+
 
 
 

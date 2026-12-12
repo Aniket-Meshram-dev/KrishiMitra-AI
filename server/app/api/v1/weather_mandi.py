@@ -922,10 +922,12 @@ def _fetch_agmarknet_mandi(
                 db.query(MandiPriceHistory)
                 .filter(MandiPriceHistory.district == canonical_district)
                 .order_by(MandiPriceHistory.id.desc())
-                .limit(400)
+                .limit(1200)
                 .all()
             )
-            return [r for r in rows if _is_recent_mandi_date(r.arrival_date or "")]
+            recent = [r for r in rows if _is_recent_mandi_date(r.arrival_date or "")]
+            recent.sort(key=lambda r: _parse_date_sortable(r.arrival_date or ""), reverse=True)
+            return recent
         except Exception:
             return []
 
@@ -1074,8 +1076,8 @@ def _fetch_agmarknet_mandi(
             aliases,
             api_key,
             350,
-            5.5,
-            False,
+            6.5,
+            True,
         )
         try:
             connection_succeeded, records = fut_primary.result()
@@ -1086,7 +1088,7 @@ def _fetch_agmarknet_mandi(
         except Exception:
             archive_connected, archive_records = False, []
 
-    if not records and not archive_records:
+    if not archive_records:
         ok_tc, recs_tc = _query_agmarknet_resource(
             archive_id, aliases, api_key, limit=350, timeout=5.0, title_case_filters=True
         )
@@ -1303,6 +1305,110 @@ def _fetch_agmarknet_mandi(
                 "change_pct": change_pct,
             }
         )
+
+    # Supplement missing district APMCs/commodities when today's primary feed only has partial market uploads
+    # (e.g., when only 1 taluka APMC has uploaded today's morning/afternoon rates while 10+ district APMCs
+    # have verified recent arrivals in Agmarknet's variety-wise archive or Postgres MandiPriceHistory).
+    def _append_supplemental_lot(
+        raw_crop: str,
+        m_name: str,
+        variety: str,
+        arr_date: str,
+        modal: int,
+        min_p: Optional[int],
+        max_p: Optional[int],
+    ) -> None:
+        if not raw_crop or modal <= 0 or (arr_date and not _is_recent_mandi_date(arr_date)):
+            return
+        dedupe_key = (m_name.lower(), raw_crop.lower(), variety.lower())
+        if dedupe_key in seen_entries:
+            return
+        seen_entries.add(dedupe_key)
+        localized_crop = _localize_crop(raw_crop, lang)
+        prev_modal, trend, change_pct = _compute_trend_from_rows(
+            hist_by_key, hist_by_crop, m_name, raw_crop, variety, arr_date, modal
+        )
+        commodities_list.append(
+            MandiCommodity(
+                crop=localized_crop,
+                raw_crop=raw_crop,
+                variety=variety,
+                market=m_name,
+                arrival_date=arr_date,
+                min_price=min_p,
+                max_price=max_p,
+                modal_price=modal,
+                prev_modal_price=prev_modal,
+                unit="₹ / Quintal",
+                trend=trend,
+                change_pct=change_pct,
+            )
+        )
+        raw_to_cache.append(
+            {
+                "raw_crop": raw_crop,
+                "crop": raw_crop,
+                "variety": variety,
+                "market": m_name,
+                "arrival_date": arr_date,
+                "min_price": min_p,
+                "max_price": max_p,
+                "modal_price": modal,
+                "prev_modal_price": prev_modal,
+                "unit": "₹ / Quintal",
+                "trend": trend,
+                "change_pct": change_pct,
+            }
+        )
+
+    if archive_records and not used_archive_as_live:
+        sorted_arch = sorted(
+            archive_records,
+            key=lambda rec: _parse_date_sortable(_rec_val(rec, "arrival_date", "Arrival_Date")),
+            reverse=True,
+        )
+        for ar in sorted_arch:
+            try:
+                modal_v = int(float(_rec_val(ar, "modal_price", "Modal_Price") or 0))
+                min_r = _rec_val(ar, "min_price", "Min_Price")
+                max_r = _rec_val(ar, "max_price", "Max_Price")
+                min_v = int(float(min_r)) if min_r else None
+                max_v = int(float(max_r)) if max_r else None
+            except (ValueError, TypeError):
+                continue
+            _append_supplemental_lot(
+                _rec_val(ar, "commodity", "Commodity") or "Unknown",
+                _rec_val(ar, "market", "Market") or canonical_district,
+                _rec_val(ar, "variety", "Variety") or "Standard",
+                _rec_val(ar, "arrival_date", "Arrival_Date"),
+                modal_v,
+                min_v,
+                max_v,
+            )
+
+    if hist_rows:
+        # Restrict Postgres supplement to recent arrival window (within 14 days of newest lot)
+        newest_iso = _parse_date_sortable(latest_date or (hist_rows[0].arrival_date or ""))
+        cutoff_iso = ""
+        if newest_iso:
+            try:
+                cutoff_iso = (datetime.strptime(newest_iso, "%Y-%m-%d") - timedelta(days=14)).strftime("%Y-%m-%d")
+            except ValueError:
+                cutoff_iso = ""
+        for hr in hist_rows:
+            arr_d = hr.arrival_date or ""
+            iso_d = _parse_date_sortable(arr_d)
+            if cutoff_iso and iso_d and iso_d < cutoff_iso:
+                continue
+            _append_supplemental_lot(
+                hr.commodity or "Unknown",
+                hr.market or canonical_district,
+                hr.variety or "Standard",
+                arr_d,
+                int(hr.modal_price or 0),
+                hr.min_price,
+                hr.max_price,
+            )
 
     def _persist_mandi_background(target_db: Session, close_db: bool = False) -> None:
         try:
