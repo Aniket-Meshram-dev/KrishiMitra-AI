@@ -215,7 +215,8 @@ def _build_user_query_history(
                     except Exception:
                         pass
                 qid = f"CHAT-{m.id}"
-                ans_text = reply_msg.content if reply_msg else ""
+                ans_raw = reply_msg.content if reply_msg else ""
+                ans_text = re.sub(r"^(?:grounded response|response)\s*:\s*", "", ans_raw.strip(), flags=re.IGNORECASE)
                 ans_clean = re.sub(r"[*_`#>]+", "", ans_text)
                 ans_clean = re.sub(r"\s+", " ", ans_clean).strip()
                 ans_low = ans_clean.lower()
@@ -478,12 +479,25 @@ def get_farmer_all_queries(
     if q and q.strip():
         needle = q.strip().lower()
         def _matches(item: Dict[str, Any]) -> bool:
+            detail = item.get("detail") or {}
+            detail_parts = [
+                str(detail.get("question") or ""),
+                str(detail.get("answer") or ""),
+                str(detail.get("agronomic_advice") or ""),
+                str(detail.get("officer_response") or ""),
+                str(detail.get("description") or ""),
+                " ".join(str(x) for x in (detail.get("symptoms") or [])),
+                " ".join(str(x) for x in (detail.get("organic_treatment") or [])),
+                " ".join(str(x) for x in (detail.get("chemical_treatment") or [])),
+                " ".join(str(x) for x in (detail.get("recommended_amendments") or [])),
+            ]
             hay = " ".join([
                 str(item.get("id") or ""),
                 str(item.get("title") or ""),
                 str(item.get("subtitle") or ""),
                 str(item.get("crop") or ""),
                 str(item.get("type_label") or ""),
+                *detail_parts,
             ]).lower()
             return needle in hay
         filtered = [item for item in filtered if _matches(item)]

@@ -1,8 +1,8 @@
 "use client"
 
-import { Suspense, useEffect, useMemo, useRef, useState } from "react"
+import { Fragment, Suspense, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
-import { useSearchParams, useRouter } from "next/navigation"
+import { useSearchParams } from "next/navigation"
 import { DashboardLayout } from "@/components/dashboard/dashboard-layout"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -100,9 +100,78 @@ function statusBadgeVariant(status: string): "success" | "warning" | "destructiv
   return "secondary"
 }
 
+function stripMarkdown(raw?: string | null): string {
+  return (raw || "")
+    .replace(/^grounded response:\s*/i, "")
+    .replace(/^#{1,6}\s*/gm, "")
+    .replace(/[*_`~>]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+}
+
+function renderInlineMd(text: string) {
+  const cleaned = text.replace(/^grounded response:\s*/i, "")
+  const tokens = cleaned.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g)
+  return tokens.map((token, i) => {
+    if (token.startsWith("**") && token.endsWith("**") && token.length > 4) {
+      return (
+        <strong key={i} className="font-semibold text-foreground">
+          {token.slice(2, -2)}
+        </strong>
+      )
+    }
+    if (token.startsWith("*") && token.endsWith("*") && token.length > 2) {
+      return (
+        <em key={i} className="italic">
+          {token.slice(1, -1)}
+        </em>
+      )
+    }
+    return <Fragment key={i}>{token}</Fragment>
+  })
+}
+
+function FormattedMarkdownAnswer({ content }: { content: string }) {
+  const cleanText = content.replace(/^grounded response:\s*/i, "").trim()
+  const blocks = cleanText.split(/\n{2,}/)
+  return (
+    <div className="space-y-2.5 text-sm text-foreground leading-relaxed">
+      {blocks.map((block, bIdx) => {
+        const lines = block.split("\n").filter((l) => l.trim().length > 0)
+        return (
+          <div key={bIdx} className="space-y-1">
+            {lines.map((line, lIdx) => {
+              const trimmed = line.trim()
+              if (/^-{3,}$/.test(trimmed)) {
+                return <hr key={lIdx} className="border-border/60 my-1.5" />
+              }
+              const headingMatch = trimmed.match(/^#{1,6}\s+(.+)$/)
+              if (headingMatch) {
+                return (
+                  <p key={lIdx} className="font-semibold text-foreground pt-1">
+                    {renderInlineMd(headingMatch[1].trim())}
+                  </p>
+                )
+              }
+              if (trimmed.startsWith("• ") || trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
+                return (
+                  <div key={lIdx} className="flex items-start gap-2 pl-1">
+                    <span className="text-primary font-bold mt-0.5">•</span>
+                    <span className="flex-1">{renderInlineMd(trimmed.slice(2).trim())}</span>
+                  </div>
+                )
+              }
+              return <p key={lIdx}>{renderInlineMd(trimmed)}</p>
+            })}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 function QueriesContent() {
   const { lang, t } = useLanguage()
-  const router = useRouter()
   const searchParams = useSearchParams()
   const initialId = searchParams.get("id")
   const initialType = (searchParams.get("type") as QueryCategory) || "all"
@@ -112,6 +181,7 @@ function QueriesContent() {
   )
   const [searchTerm, setSearchTerm] = useState("")
   const [queries, setQueries] = useState<QueryRecord[]>([])
+  const [visibleCount, setVisibleCount] = useState(15)
   const [counts, setCounts] = useState<Record<string, number>>({
     all: 0,
     scan: 0,
@@ -131,12 +201,13 @@ function QueriesContent() {
     stop()
   }, [selectedId, lang, stop])
 
+  // Fetch full history once per language change — clicking cards or switching filters stays 0ms instant
   useEffect(() => {
     let mounted = true
-    const timer = setTimeout(async () => {
+    const loadAll = async () => {
       setIsLoading(true)
       try {
-        const res = await apiClient.getAllQueries(lang, activeType, searchTerm)
+        const res = await apiClient.getAllQueries(lang, "all", "")
         if (!mounted) return
         const rows: QueryRecord[] = Array.isArray(res?.queries) ? res.queries : []
         setQueries(rows)
@@ -152,24 +223,79 @@ function QueriesContent() {
       } finally {
         if (mounted) setIsLoading(false)
       }
-    }, 150)
-
+    }
+    loadAll()
     return () => {
       mounted = false
-      clearTimeout(timer)
     }
-  }, [lang, activeType, searchTerm, initialId])
+  }, [lang])
+
+  // Sync deep-linked ?id= if navigated externally without refetching backend
+  useEffect(() => {
+    if (initialId && queries.some((r) => r.id === initialId)) {
+      setSelectedId(initialId)
+    }
+  }, [initialId, queries])
+
+  const filteredQueries = useMemo(() => {
+    const needle = searchTerm.trim().toLowerCase()
+    return queries.filter((item) => {
+      if (activeType !== "all" && item.type !== activeType) return false
+      if (!needle) return true
+      const d = item.detail || {}
+      const haystack = [
+        item.id,
+        item.title,
+        item.subtitle,
+        item.crop,
+        item.type_label,
+        d.question,
+        d.answer,
+        d.agronomic_advice,
+        d.officer_response,
+        d.description,
+        ...(Array.isArray(d.symptoms) ? d.symptoms : []),
+        ...(Array.isArray(d.organic_treatment) ? d.organic_treatment : []),
+        ...(Array.isArray(d.chemical_treatment) ? d.chemical_treatment : []),
+        ...(Array.isArray(d.recommended_amendments) ? d.recommended_amendments : []),
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+      return haystack.includes(needle)
+    })
+  }, [queries, activeType, searchTerm])
+
+  useEffect(() => {
+    setVisibleCount(15)
+  }, [activeType, searchTerm])
+
+  useEffect(() => {
+    if (filteredQueries.length === 0) return
+    setSelectedId((prev) => {
+      if (prev && filteredQueries.some((q) => q.id === prev)) return prev
+      return filteredQueries[0].id
+    })
+  }, [filteredQueries])
+
+  const visibleQueries = useMemo(
+    () => filteredQueries.slice(0, visibleCount),
+    [filteredQueries, visibleCount]
+  )
 
   const selectedItem = useMemo(
-    () => queries.find((q) => q.id === selectedId) || null,
-    [queries, selectedId]
+    () => filteredQueries.find((q) => q.id === selectedId) || queries.find((q) => q.id === selectedId) || null,
+    [filteredQueries, queries, selectedId]
   )
 
   const handleSelectQuery = (item: QueryRecord) => {
     setSelectedId(item.id)
-    router.replace(`/dashboard/queries?id=${encodeURIComponent(item.id)}`, { scroll: false })
-    if (typeof window !== "undefined" && window.innerWidth < 1024) {
-      setTimeout(() => detailRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
+    if (typeof window !== "undefined") {
+      const nextUrl = `/dashboard/queries?id=${encodeURIComponent(item.id)}${activeType !== "all" ? `&type=${encodeURIComponent(activeType)}` : ""}`
+      window.history.replaceState(null, "", nextUrl)
+      if (window.innerWidth < 1024) {
+        setTimeout(() => detailRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
+      }
     }
   }
 
@@ -225,7 +351,7 @@ function QueriesContent() {
       if (d.recommended_amendments?.length) lines.push(`${t("queries.amendmentsTitle")}: ${d.recommended_amendments.join("; ")}`)
     } else if (item.type === "chat") {
       lines.push(`${t("queries.questionAsked")}: ${d.question || ""}`)
-      lines.push(`${t("queries.aiAnswer")}: ${d.answer || ""}`)
+      lines.push(`${t("queries.aiAnswer")}: ${stripMarkdown(d.answer || "")}`)
     } else if (item.type === "crop") {
       if (d.fertilizer_plan?.length) {
         lines.push(
@@ -344,7 +470,7 @@ function QueriesContent() {
             <Skeleton className="h-96 rounded-2xl" />
           </div>
         </div>
-      ) : queries.length === 0 ? (
+      ) : filteredQueries.length === 0 ? (
         <Card className="border-border/60">
           <CardContent className="p-8">
             <EmptyState
@@ -359,9 +485,9 @@ function QueriesContent() {
         </Card>
       ) : (
         <div className="grid lg:grid-cols-12 gap-6 items-start">
-          {/* Left Column: Clickable Queries List */}
-          <div className="lg:col-span-5 space-y-2.5 print:hidden">
-            {queries.map((item) => {
+          {/* Left Column: Clickable Scrollable Queries List */}
+          <div className="lg:col-span-5 lg:max-h-[calc(100vh-14.5rem)] lg:overflow-y-auto lg:pr-1.5 space-y-2.5 print:hidden">
+            {visibleQueries.map((item) => {
               const isSelected = selectedItem?.id === item.id
               return (
                 <button
@@ -386,14 +512,14 @@ function QueriesContent() {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2 mb-1">
                       <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                        {item.type_label} · #{item.id}
+                        {item.type_label} · {item.id}
                       </span>
                       <Badge variant={statusBadgeVariant(item.status)} className="text-[10px]">
                         {item.status_label}
                       </Badge>
                     </div>
                     <p className="text-sm font-semibold text-foreground line-clamp-1">{item.title}</p>
-                    <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">{item.subtitle}</p>
+                    <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">{stripMarkdown(item.subtitle)}</p>
                     <p className="text-[11px] text-muted-foreground mt-1.5">
                       {formatDateTime(item.timestamp, lang)}
                     </p>
@@ -401,6 +527,21 @@ function QueriesContent() {
                 </button>
               )
             })}
+            {filteredQueries.length > visibleCount && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="w-full rounded-xl text-xs"
+                onClick={() => setVisibleCount((c) => c + 15)}
+              >
+                {lang === "mr"
+                  ? `आणखी दाखवा (${filteredQueries.length - visibleCount} बाकी)`
+                  : lang === "hi"
+                    ? `और देखें (${filteredQueries.length - visibleCount} शेष)`
+                    : `Show More (${filteredQueries.length - visibleCount} remaining)`}
+              </Button>
+            )}
           </div>
 
           {/* Right Column: Full Saved Information for Clicked Query */}
@@ -690,9 +831,7 @@ function QueriesContent() {
                           <Bot className="w-4 h-4" />
                           {t("queries.aiAnswer")}
                         </span>
-                        <p className="text-sm text-foreground leading-relaxed whitespace-pre-wrap">
-                          {selectedItem.detail.answer || selectedItem.subtitle}
-                        </p>
+                        <FormattedMarkdownAnswer content={selectedItem.detail.answer || selectedItem.subtitle} />
                       </div>
 
                       {Array.isArray(selectedItem.detail.sources) && selectedItem.detail.sources.length > 0 && (
