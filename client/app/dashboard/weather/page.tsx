@@ -108,6 +108,7 @@ export default function WeatherPage() {
 
   const [locationMode, setLocationMode] = useState<"detecting" | "gps" | "manual">("detecting")
   const [gpsCoords, setGpsCoords] = useState<{ lat: number; lon: number } | null>(null)
+  const [gpsAccuracyMeters, setGpsAccuracyMeters] = useState<number | null>(null)
   const [liveWeather, setLiveWeather] = useState<any>(null)
   const [loading, setLoading] = useState(true)
   const [fetchError, setFetchError] = useState(false)
@@ -309,6 +310,24 @@ export default function WeatherPage() {
         return
       }
 
+      if (typeof window !== "undefined" && !window.isSecureContext) {
+        if (explicitClick) {
+          setGpsNotice(
+            language === "mr"
+              ? "ब्राउझर GPS साठी HTTPS (Vercel / Pinggy) आवश्यक आहे. सध्या जतन केलेले ठिकाण वापरत आहे."
+              : language === "hi"
+              ? "ब्राउज़र GPS के लिए HTTPS (Vercel / Pinggy) ज़रूरी है। अभी सहेजे गए स्थान का उपयोग कर रहे हैं।"
+              : "Browser hardware GPS requires an HTTPS connection (Vercel / Pinggy). Using your selected village/district."
+          )
+          loadSavedHierarchy()
+        }
+        return
+      }
+
+      const isMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "")
+      const gpsWatchMs = isMobileDevice ? (explicitClick ? 7500 : 4500) : (explicitClick ? 3600 : 2000)
+      const instantLockMeters = isMobileDevice ? 500 : 250
+
       if (explicitClick) {
         setGpsNotice(null)
         setLocationMode("detecting")
@@ -349,8 +368,10 @@ export default function WeatherPage() {
         clearGeoWatch()
         if (bestPos && (bestPos.coords.accuracy ?? 99999) <= maxAcceptedAccuracyMeters) {
           const coords = { lat: bestPos.coords.latitude, lon: bestPos.coords.longitude }
+          const acc = typeof bestPos.coords.accuracy === "number" ? Math.round(bestPos.coords.accuracy) : null
           setGpsNotice(null)
           setGpsCoords(coords)
+          setGpsAccuracyMeters(acc)
           setLocationMode("gps")
           fetchWeather(saved.district, {
             lat: coords.lat,
@@ -359,6 +380,7 @@ export default function WeatherPage() {
             syncFromGps: true,
           })
         } else if (explicitClick) {
+          setGpsAccuracyMeters(null)
           setGpsNotice(buildGpsUnavailableMessage())
           loadSavedHierarchy()
         }
@@ -396,7 +418,7 @@ export default function WeatherPage() {
             if (!bestPos || (pos.coords.accuracy ?? 99999) < (bestPos.coords.accuracy ?? 99999)) {
               bestPos = pos
             }
-            if ((pos.coords.accuracy ?? 99999) <= 250) {
+            if ((pos.coords.accuracy ?? 99999) <= instantLockMeters) {
               finishGeo()
             }
           },
@@ -407,10 +429,10 @@ export default function WeatherPage() {
           {
             enableHighAccuracy: true,
             maximumAge: explicitClick ? 15000 : 0,
-            timeout: explicitClick ? 4500 : 4000,
+            timeout: isMobileDevice ? 8500 : (explicitClick ? 4500 : 4000),
           }
         )
-        watchTimerRef.current = setTimeout(tryCoarseFallbackOrFinish, explicitClick ? 3600 : 1800)
+        watchTimerRef.current = setTimeout(tryCoarseFallbackOrFinish, gpsWatchMs)
       } catch {
         finishGeo()
       }
@@ -620,6 +642,11 @@ export default function WeatherPage() {
                   <Badge variant="secondary" className="text-[11px] bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20">
                     <span>
                       GPS ({gpsCoords.lat.toFixed(3)}°, {gpsCoords.lon.toFixed(3)}°)
+                      {gpsAccuracyMeters !== null
+                        ? gpsAccuracyMeters < 1000
+                          ? ` · ±${gpsAccuracyMeters}m`
+                          : ` · ±${(gpsAccuracyMeters / 1000).toFixed(1)}km`
+                        : ""}
                     </span>
                   </Badge>
                 )}
