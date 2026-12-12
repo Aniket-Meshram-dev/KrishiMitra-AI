@@ -422,7 +422,7 @@ function QueriesContent() {
 
       {/* Filter Pills + Search */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 print:hidden">
-        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+        <div className="flex flex-wrap items-center gap-2 pb-1">
           {filterTabs.map((tab) => {
             const countVal = counts[tab.key] ?? 0
             const active = activeType === tab.key
@@ -1045,11 +1045,18 @@ function QueriesContent() {
 }
 
 export default function AllQueriesPage() {
+  const { isInitialized } = useLanguage()
   return (
     <DashboardLayout>
-      <Suspense fallback={<div className="p-8 max-w-7xl mx-auto"><Skeleton className="h-96 rounded-2xl" /></div>}>
-        <QueriesContent />
-      </Suspense>
+      {!isInitialized ? (
+        <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto">
+          <Skeleton className="h-96 rounded-2xl" />
+        </div>
+      ) : (
+        <Suspense fallback={<div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto"><Skeleton className="h-96 rounded-2xl" /></div>}>
+          <QueriesContent />
+        </Suspense>
+      )}
     </DashboardLayout>
   )
 }

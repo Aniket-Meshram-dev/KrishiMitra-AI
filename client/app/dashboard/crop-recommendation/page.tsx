@@ -719,7 +719,7 @@ export default function CropRecommendationPage() {
                 <Link
                   key={item.id || idx}
                   href={`/dashboard/queries?id=${encodeURIComponent(item.id)}`}
-                  className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border/60 bg-muted/30 hover:bg-muted/60 hover:border-primary/40 transition-colors text-xs group"
+                  className="min-w-0 flex items-center justify-between gap-3 p-3 rounded-xl border border-border/60 bg-muted/30 hover:bg-muted/60 hover:border-primary/40 transition-colors text-xs group"
                 >
                   <div className="min-w-0">
                     <p className="font-semibold text-foreground group-hover:text-primary transition-colors truncate">

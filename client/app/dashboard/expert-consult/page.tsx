@@ -254,9 +254,9 @@ function ConsultationContent() {
               {t("consult.deskBadge")}
             </Badge>
             {deskInfo?.agro_zone && (
-              <Badge variant="secondary" className="text-xs gap-1">
-                <MapPin className="w-3 h-3 text-primary" />
-                {deskInfo.agro_zone}
+              <Badge variant="secondary" className="text-xs gap-1 whitespace-normal text-left h-auto py-1 max-w-full">
+                <MapPin className="w-3 h-3 text-primary shrink-0" />
+                <span>{deskInfo.agro_zone}</span>
               </Badge>
             )}
           </div>

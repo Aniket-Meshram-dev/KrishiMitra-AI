@@ -761,14 +761,14 @@ export function FarmerDashboardContent() {
 
       {/* Live District Weather & Real User Activity */}
       <div className="grid lg:grid-cols-3 gap-6">
-        <Card className="border-border/60 bg-card/80 backdrop-blur-md lg:col-span-1">
+        <Card className="border-border/60 bg-card/80 backdrop-blur-md lg:col-span-1 min-w-0">
           <CardHeader className="pb-3">
-            <div className="flex items-center justify-between gap-2">
-              <CardTitle className="text-base flex items-center gap-2">
-                <Cloud className="w-5 h-5 text-blue-500" />
-                {t("dashboard.weatherTitle")}
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <CardTitle className="text-base flex items-center gap-2 min-w-0">
+                <Cloud className="w-5 h-5 text-blue-500 shrink-0" />
+                <span className="truncate">{t("dashboard.weatherTitle")}</span>
               </CardTitle>
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 shrink-0">
                 {liveWeather?.is_live && weatherSourceTag && (
                   <Badge variant="success" className="text-[11px]">
                     {weatherSourceTag}
@@ -785,7 +785,7 @@ export function FarmerDashboardContent() {
                 </Button>
               </div>
             </div>
-            <CardDescription>{welcomeLocation}, Maharashtra</CardDescription>
+            <CardDescription className="break-words">{welcomeLocation}, Maharashtra</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             {isLoading && !liveWeather ? (
@@ -886,7 +886,7 @@ export function FarmerDashboardContent() {
           </CardContent>
         </Card>
 
-        <Card className="border-border/60 bg-card/80 backdrop-blur-md lg:col-span-2">
+        <Card className="border-border/60 bg-card/80 backdrop-blur-md lg:col-span-2 min-w-0">
           <CardHeader className="pb-3">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <CardTitle className="text-base flex items-center gap-2">
@@ -934,7 +934,7 @@ export function FarmerDashboardContent() {
                     <Link
                       key={act.id || idx}
                       href={targetHref}
-                      className="flex items-start gap-4 p-3.5 rounded-2xl border border-border/50 bg-background/50 hover:bg-muted/40 hover:border-primary/40 transition-colors group"
+                      className="min-w-0 flex items-start gap-3 sm:gap-4 p-3.5 rounded-2xl border border-border/50 bg-background/50 hover:bg-muted/40 hover:border-primary/40 transition-colors group"
                     >
                       <div className="w-10 h-10 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center flex-shrink-0 text-primary">
                         {act.type === "soil" ? (
@@ -1034,7 +1034,7 @@ export function FarmerDashboardContent() {
                       <Link
                         key={idx}
                         href="/dashboard/mandi"
-                        className={`p-2.5 rounded-xl border transition-colors ${
+                        className={`min-w-0 block p-2.5 rounded-xl border transition-colors ${
                           isFav
                             ? "border-primary/50 bg-primary/5 hover:border-primary"
                             : "border-border/60 bg-background/60 hover:border-primary/40"

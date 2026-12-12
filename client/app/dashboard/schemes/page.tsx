@@ -215,7 +215,7 @@ export default function SchemesPage() {
         </div>
 
         {/* Category Filter Pills */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+        <div className="flex flex-wrap items-center gap-2 pb-1">
           {categoryTabs.map((tab) => {
             const active = activeCategory === tab.key
             const count =
@@ -261,21 +261,21 @@ export default function SchemesPage() {
               const isSpeaking = speakingId === scheme.id
 
               return (
-                <Card key={scheme.id} className="border-border hover:border-primary/40 transition-colors flex flex-col justify-between">
+                <Card key={scheme.id} className="border-border hover:border-primary/40 transition-colors flex flex-col justify-between min-w-0">
                   <CardHeader>
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="space-y-1.5 min-w-0 flex-1">
                         {matched && (
-                          <Badge variant="outline" className="text-[10px] bg-emerald-500/10 text-emerald-700 border-emerald-500/30 gap-1">
-                            <Sparkles className="w-2.5 h-2.5" />
-                            {language === "mr" ? "तुमच्या शेतासाठी उपयुक्त" : language === "hi" ? "आपकी खेती के लिए उपयुक्त" : "Matched for Your Farm"}
+                          <Badge variant="outline" className="text-[10px] bg-emerald-500/10 text-emerald-700 border-emerald-500/30 gap-1 whitespace-normal text-left h-auto py-0.5 max-w-full">
+                            <Sparkles className="w-2.5 h-2.5 shrink-0" />
+                            <span>{language === "mr" ? "तुमच्या शेतासाठी उपयुक्त" : language === "hi" ? "आपकी खेती के लिए उपयुक्त" : "Matched for Your Farm"}</span>
                           </Badge>
                         )}
-                        <CardTitle className="text-lg text-foreground font-bold leading-snug">
+                        <CardTitle className="text-lg text-foreground font-bold leading-snug break-words">
                           {title}
                         </CardTitle>
                       </div>
-                      <Badge variant="outline" className="text-xs bg-primary/5 text-primary border-primary/20 flex-shrink-0">
+                      <Badge variant="outline" className="text-xs bg-primary/5 text-primary border-primary/20 whitespace-normal text-left h-auto py-0.5 max-w-full">
                         {scheme.subsidy_amount}
                       </Badge>
                     </div>
