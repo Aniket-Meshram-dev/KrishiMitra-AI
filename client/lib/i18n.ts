@@ -89,6 +89,8 @@ export const dictionaries = {
       "expertConsultDesc": "कृषी अधिकाऱ्यांशी संपर्क",
       "queries": "सर्व प्रश्न व इतिहास",
       "queriesDesc": "स्कॅन, माती व सल्ला नोंदी",
+      "profile": "माझे शेत व प्रोफाइल",
+      "profileDesc": "शेत जमीन, पिके व ठिकाण",
       "admin": "प्रशासक पॅनेल",
       "adminDesc": "प्रणाली व्यवस्थापन"
     },
@@ -791,6 +793,8 @@ export const dictionaries = {
       "expertConsultDesc": "कृषि अधिकारी से संपर्क",
       "queries": "सभी प्रश्न व इतिहास",
       "queriesDesc": "स्कैन, मृदा और सलाह रिकॉर्ड",
+      "profile": "मेरा खेत व प्रोफ़ाइल",
+      "profileDesc": "ज़मीन, फसलें व स्थान",
       "admin": "प्रशासक पैनल",
       "adminDesc": "सिस्टम प्रबंधन"
     },
@@ -1493,6 +1497,8 @@ export const dictionaries = {
       "expertConsultDesc": "Consult Extension Officers",
       "queries": "All Queries & History",
       "queriesDesc": "Scans, Soil & Advisory Logs",
+      "profile": "My Farm Profile",
+      "profileDesc": "Land, Crops & Preferences",
       "admin": "Admin Console",
       "adminDesc": "System Administration"
     },

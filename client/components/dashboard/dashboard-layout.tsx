@@ -31,6 +31,7 @@ import {
   Bot,
   Award,
   Stethoscope,
+  User as UserIcon,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useLanguage } from "@/lib/language-context"
@@ -91,6 +92,11 @@ const sidebarItems = [
     href: "/dashboard/schemes",
     id: "schemes",
     icon: Award,
+  },
+  {
+    href: "/dashboard/profile",
+    id: "profile",
+    icon: UserIcon,
   },
 ]
 
@@ -265,6 +271,12 @@ function SidebarContent({
               </div>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
+            <DropdownMenuItem asChild className="cursor-pointer font-medium">
+              <Link href="/dashboard/profile" onClick={onNavigate}>
+                <UserIcon className="mr-2 h-4 w-4 text-primary" />
+                <span>{t("nav.profile")}</span>
+              </Link>
+            </DropdownMenuItem>
             <DropdownMenuItem className="text-destructive font-medium cursor-pointer" onClick={onLogout}>
               <LogOut className="mr-2 h-4 w-4" />
               <span>{t("nav.signOut")}</span>
@@ -284,16 +296,21 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
   const [currentUser, setCurrentUser] = useState<any>(null)
 
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      const stored = localStorage.getItem("krishimitra_user")
-      if (stored) {
-        try {
-          setCurrentUser(JSON.parse(stored))
-        } catch {
-          // ignore
+    const syncUser = () => {
+      if (typeof window !== "undefined") {
+        const stored = localStorage.getItem("krishimitra_user")
+        if (stored) {
+          try {
+            setCurrentUser(JSON.parse(stored))
+          } catch {
+            // ignore
+          }
         }
       }
     }
+    syncUser()
+    window.addEventListener("profileUpdated", syncUser)
+    return () => window.removeEventListener("profileUpdated", syncUser)
   }, [])
 
   const handleLogout = () => {

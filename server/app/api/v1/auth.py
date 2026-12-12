@@ -1,16 +1,26 @@
+import ast
 import json
 from collections import defaultdict, deque
 import os
 import threading
 import time
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from sqlalchemy.orm import Session
 from server.app.core.database import get_db
 from server.app.core.security import verify_password, get_password_hash, create_access_token, decode_access_token
+from server.app.core.maharashtra_districts import get_district_meta, resolve_district_key
+from server.app.core.maharashtra_agro_zones import get_district_agronomy
 from server.app.models.user import User, Farm
-from server.app.schemas.auth import UserRegister, UserLogin, TokenResponse, UserResponse, UserProfileUpdate
+from server.app.schemas.auth import (
+    UserRegister,
+    UserLogin,
+    TokenResponse,
+    UserResponse,
+    UserProfileUpdate,
+    PasswordChangeRequest,
+)
 from fastapi.security import OAuth2PasswordBearer
-from typing import Deque, Dict, Optional
+from typing import Deque, Dict, List, Optional
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login", auto_error=False)
@@ -61,6 +71,111 @@ def require_current_user(user: Optional[User] = Depends(get_current_user)) -> Us
         )
     return user
 
+def _parse_crops_list(raw: Optional[str]) -> List[str]:
+    if not raw:
+        return []
+    s = str(raw).strip()
+    if s.startswith("["):
+        parsed = None
+        try:
+            parsed = json.loads(s)
+        except Exception:
+            try:
+                parsed = ast.literal_eval(s)
+            except Exception:
+                parsed = None
+        if isinstance(parsed, list):
+            return [str(c).strip() for c in parsed if str(c).strip()]
+    return [c.strip().strip("'\"[]") for c in s.split(",") if c.strip().strip("'\"[]")]
+
+
+def _serialize_user_response(user: User, db: Session) -> UserResponse:
+    farm = db.query(Farm).filter(Farm.user_id == user.id).first()
+    crops = _parse_crops_list(farm.active_crops_json if farm else None)
+    return UserResponse(
+        id=user.id,
+        phone=user.phone,
+        name=user.name,
+        role=user.role,
+        district=user.district,
+        taluka=user.taluka,
+        village=getattr(user, "village", None),
+        preferred_language=user.preferred_language,
+        crops=crops,
+        created_at=user.created_at,
+    )
+
+
+def _build_full_profile_payload(user: User, db: Session, lang: str = "en") -> Dict:
+    resolved_lang = lang if lang in ("mr", "hi", "en") else "en"
+    farm = db.query(Farm).filter(Farm.user_id == user.id).first()
+    if not farm:
+        farm = Farm(
+            user_id=user.id,
+            farm_name=f"{user.name}'s Farm",
+            land_area_acres=2.0,
+            soil_type="Black Soil",
+            irrigation_source="Drip Irrigation",
+            active_crops_json=json.dumps(["Orange"], ensure_ascii=False),
+        )
+        db.add(farm)
+        db.commit()
+        db.refresh(farm)
+
+    crops = _parse_crops_list(farm.active_crops_json)
+    d_key = resolve_district_key(user.district or "") or "amravati"
+    _, d_meta = get_district_meta(user.district or "Amravati")
+    agro = get_district_agronomy(d_key)
+
+    from server.ml_engine.crop_recommender.dataset import CROP_METADATA, SUPPORTED_CROPS
+    supported_crops = []
+    for ck in SUPPORTED_CROPS:
+        cmeta = CROP_METADATA.get(ck, {})
+        val = cmeta.get("displayName") or ck.replace("_", " ").title()
+        lbl = (cmeta.get("names") or {}).get(resolved_lang) or val
+        supported_crops.append({"key": ck, "value": val, "label": lbl})
+
+    recommended_crops = []
+    for ck in agro.get("primary_crops", [])[:6]:
+        cmeta = CROP_METADATA.get(ck, {})
+        recommended_crops.append({
+            "key": ck,
+            "value": cmeta.get("displayName") or ck.replace("_", " ").title(),
+            "label": (cmeta.get("names") or {}).get(resolved_lang) or ck.title(),
+        })
+
+    return {
+        "id": user.id,
+        "phone": user.phone,
+        "name": user.name,
+        "role": user.role,
+        "district": user.district or d_meta.get("name", "Amravati"),
+        "taluka": user.taluka or "",
+        "village": getattr(user, "village", None) or "",
+        "preferred_language": user.preferred_language or "mr",
+        "created_at": user.created_at.isoformat() if user.created_at else None,
+        "crops": crops,
+        "farm": {
+            "id": farm.id,
+            "farm_name": farm.farm_name or f"{user.name}'s Farm",
+            "land_area_acres": float(farm.land_area_acres or 2.0),
+            "land_area_hectares": round(float(farm.land_area_acres or 2.0) * 0.404686, 2),
+            "soil_type": farm.soil_type or "Black Soil",
+            "irrigation_source": farm.irrigation_source or "Drip Irrigation",
+            "cropping_season": getattr(farm, "cropping_season", None) or "Perennial / Bahar",
+            "preferred_apmc": getattr(farm, "preferred_apmc", None) or "",
+        },
+        "regional_desk": {
+            "district_label": d_meta.get(f"name_{resolved_lang}") or d_meta.get("name", ""),
+            "agro_zone": (agro.get("agro_zone") or {}).get(resolved_lang) or (agro.get("agro_zone") or {}).get("en", ""),
+            "recommended_soil": (agro.get("dominant_soil") or {}).get(resolved_lang) or (agro.get("dominant_soil") or {}).get("en", ""),
+            "recommended_crops": recommended_crops,
+            "kvk_helpline": "1800-180-1551",
+        },
+        "supported_crops": supported_crops,
+    }
+
+
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
 def register(user_in: UserRegister, request: Request, db: Session = Depends(get_db)):
     _enforce_rate_limit(request, "register")
@@ -78,6 +193,7 @@ def register(user_in: UserRegister, request: Request, db: Session = Depends(get_
         role="farmer",  # Enforce non-privileged role on public self-registration
         district=user_in.district or "Pune",
         taluka=user_in.taluka or "Haveli",
+        village=(user_in.village or "").strip() or None,
         preferred_language=user_in.preferred_language or "mr"
     )
     db.add(new_user)
@@ -88,7 +204,7 @@ def register(user_in: UserRegister, request: Request, db: Session = Depends(get_
     farm = Farm(
         user_id=new_user.id,
         farm_name=f"{new_user.name}'s Farm",
-        active_crops_json=str(user_in.crops or ["Grape", "Tomato"])
+        active_crops_json=json.dumps(user_in.crops or ["Grape", "Tomato"], ensure_ascii=False)
     )
     db.add(farm)
     db.commit()
@@ -97,7 +213,7 @@ def register(user_in: UserRegister, request: Request, db: Session = Depends(get_
     return {
         "access_token": token,
         "token_type": "bearer",
-        "user": new_user
+        "user": _serialize_user_response(new_user, db)
     }
 
 @router.post("/login", response_model=TokenResponse)
@@ -114,54 +230,86 @@ def login(user_in: UserLogin, request: Request, db: Session = Depends(get_db)):
     return {
         "access_token": token,
         "token_type": "bearer",
-        "user": user
+        "user": _serialize_user_response(user, db)
     }
 
 @router.get("/me", response_model=UserResponse)
-def get_me(current_user: User = Depends(require_current_user)):
-    return current_user
+def get_me(current_user: User = Depends(require_current_user), db: Session = Depends(get_db)):
+    return _serialize_user_response(current_user, db)
+
+
+@router.get("/profile")
+def get_full_profile(
+    lang: Optional[str] = Query(None),
+    accept_language: Optional[str] = Header(None),
+    current_user: User = Depends(require_current_user),
+    db: Session = Depends(get_db),
+):
+    resolved_lang = lang if lang in ("mr", "hi", "en") else (
+        "mr" if (accept_language or "").lower().startswith("mr")
+        else ("hi" if (accept_language or "").lower().startswith("hi") else "en")
+    )
+    return _build_full_profile_payload(current_user, db, resolved_lang)
 
 
 @router.put("/profile")
 def update_profile(
     profile_in: UserProfileUpdate,
+    lang: Optional[str] = Query(None),
     current_user: User = Depends(require_current_user),
     db: Session = Depends(get_db),
 ):
-    """Updates logged-in farmer's display name, location, preferred language, and active farm crops."""
+    """Updates logged-in farmer's personal details, location (district/taluka/village), and farm profile."""
     if profile_in.name and profile_in.name.strip():
         current_user.name = profile_in.name.strip()
     if profile_in.district is not None and profile_in.district.strip():
         current_user.district = profile_in.district.strip()
     if profile_in.taluka is not None:
         current_user.taluka = profile_in.taluka.strip()
+    if profile_in.village is not None:
+        current_user.village = profile_in.village.strip() or None
     if profile_in.preferred_language in ("mr", "hi", "en"):
         current_user.preferred_language = profile_in.preferred_language
 
-    clean_crops = None
+    farm = db.query(Farm).filter(Farm.user_id == current_user.id).first()
+    if not farm:
+        farm = Farm(
+            user_id=current_user.id,
+            farm_name=f"{current_user.name}'s Farm",
+        )
+        db.add(farm)
+
     if profile_in.crops is not None:
         clean_crops = [c.strip() for c in profile_in.crops if isinstance(c, str) and c.strip()]
-        farm = db.query(Farm).filter(Farm.user_id == current_user.id).first()
-        if not farm:
-            farm = Farm(
-                user_id=current_user.id,
-                farm_name=f"{current_user.name}'s Farm",
-                active_crops_json=json.dumps(clean_crops, ensure_ascii=False),
-            )
-            db.add(farm)
-        else:
-            farm.active_crops_json = json.dumps(clean_crops, ensure_ascii=False)
+        farm.active_crops_json = json.dumps(clean_crops, ensure_ascii=False)
+    if profile_in.farm_name is not None and profile_in.farm_name.strip():
+        farm.farm_name = profile_in.farm_name.strip()
+    if profile_in.land_area_acres is not None:
+        farm.land_area_acres = float(profile_in.land_area_acres)
+    if profile_in.soil_type is not None and profile_in.soil_type.strip():
+        farm.soil_type = profile_in.soil_type.strip()
+    if profile_in.irrigation_source is not None and profile_in.irrigation_source.strip():
+        farm.irrigation_source = profile_in.irrigation_source.strip()
+    if profile_in.cropping_season is not None:
+        farm.cropping_season = profile_in.cropping_season.strip() or None
+    if profile_in.preferred_apmc is not None:
+        farm.preferred_apmc = profile_in.preferred_apmc.strip() or None
 
     db.commit()
     db.refresh(current_user)
 
-    return {
-        "id": current_user.id,
-        "phone": current_user.phone,
-        "name": current_user.name,
-        "role": current_user.role,
-        "district": current_user.district,
-        "taluka": current_user.taluka,
-        "preferred_language": current_user.preferred_language,
-        "crops": clean_crops if clean_crops is not None else [],
-    }
+    resolved_lang = lang if lang in ("mr", "hi", "en") else (current_user.preferred_language or "en")
+    return _build_full_profile_payload(current_user, db, resolved_lang)
+
+
+@router.post("/change-password")
+def change_password(
+    req: PasswordChangeRequest,
+    current_user: User = Depends(require_current_user),
+    db: Session = Depends(get_db),
+):
+    if not verify_password(req.current_password, current_user.hashed_password):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Current password is incorrect")
+    current_user.hashed_password = get_password_hash(req.new_password)
+    db.commit()
+    return {"status": "ok", "message": "Password updated successfully"}

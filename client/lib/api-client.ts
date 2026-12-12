@@ -452,12 +452,24 @@ class ApiClient {
     return this.get(`/dashboard/queries?${params.toString()}`);
   }
 
+  async getFullProfile(lang?: string) {
+    const activeLang = this.getActiveLang(lang);
+    return this.get(`/auth/profile?lang=${activeLang}`);
+  }
+
   async updateProfile(data: {
     name?: string;
     district?: string;
     taluka?: string;
+    village?: string;
     preferred_language?: string;
     crops?: string[];
+    farm_name?: string;
+    land_area_acres?: number;
+    soil_type?: string;
+    irrigation_source?: string;
+    cropping_season?: string;
+    preferred_apmc?: string;
   }) {
     const res = await fetch(`${getApiBaseUrl()}/auth/profile`, {
       method: "PUT",
@@ -469,6 +481,13 @@ class ApiClient {
       throw new Error(err.detail || "Profile update failed");
     }
     return res.json();
+  }
+
+  async changePassword(currentPassword: string, newPassword: string) {
+    return this.post("/auth/change-password", {
+      current_password: currentPassword,
+      new_password: newPassword,
+    });
   }
 
   async getAdminFarmers() {

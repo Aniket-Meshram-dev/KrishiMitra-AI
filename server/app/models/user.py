@@ -13,6 +13,7 @@ class User(Base):
     role = Column(String(20), default="farmer", index=True)  # farmer, officer, admin
     district = Column(String(50), default="Pune")
     taluka = Column(String(50), default="Haveli")
+    village = Column(String(80), nullable=True)
     preferred_language = Column(String(10), default="mr")  # mr, hi, en
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
@@ -30,6 +31,8 @@ class Farm(Base):
     land_area_acres = Column(Float, default=2.0)
     soil_type = Column(String(50), default="Black Soil")
     irrigation_source = Column(String(50), default="Drip Irrigation")
+    cropping_season = Column(String(40), nullable=True)
+    preferred_apmc = Column(String(120), nullable=True)
     active_crops_json = Column(Text, default='["Grape", "Tomato"]')
 
     owner = relationship("User", back_populates="farms")

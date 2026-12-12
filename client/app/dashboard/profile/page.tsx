@@ -1,0 +1,972 @@
+"use client"
+
+import { useEffect, useMemo, useState } from "react"
+import Link from "next/link"
+import { DashboardLayout } from "@/components/dashboard/dashboard-layout"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Badge } from "@/components/ui/badge"
+import { Skeleton } from "@/components/ui/skeleton"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import {
+  User,
+  Phone,
+  MapPin,
+  Sprout,
+  Droplets,
+  Layers,
+  Save,
+  CheckCircle2,
+  AlertTriangle,
+  Crosshair,
+  Building2,
+  PhoneCall,
+  KeyRound,
+  Camera,
+  FileSpreadsheet,
+  TrendingUp,
+  Bot,
+  Stethoscope,
+  Sparkles,
+  Loader2,
+  Calendar,
+} from "lucide-react"
+import { apiClient } from "@/lib/api-client"
+import { useLanguage } from "@/lib/language-context"
+import { formatDate, Language } from "@/lib/i18n"
+
+interface CropItem {
+  key: string
+  value: string
+  label: string
+}
+
+interface DistrictItem {
+  key: string
+  name: string
+  mr: string
+  hi: string
+  en: string
+}
+
+const SOIL_OPTIONS = [
+  { value: "Black Soil", mr: "काळी कसदार जमीन (रेगूर)", hi: "काली मिट्टी (रेगुर)", en: "Black Soil (Regur)" },
+  { value: "Medium Black Soil", mr: "मध्यम काळी जमीन", hi: "मध्यम काली मिट्टी", en: "Medium Black Soil" },
+  { value: "Well-Drained Citrus Loam", mr: "निचऱ्याची दोमट (संत्रा बाग) जमीन", hi: "अच्छी जल निकासी दोमट (संतरा बाग)", en: "Well-Drained Citrus / Loamy Soil" },
+  { value: "Red Laterite Soil", mr: "तांबडी जांभा जमीन", hi: "लाल लेटराइट मिट्टी", en: "Red Laterite Soil" },
+  { value: "Alluvial Soil", mr: "गाळाची जमीन", hi: "जलोढ़ मिट्टी", en: "Alluvial Soil" },
+  { value: "Sandy Loam", mr: "वालुकामय दोमट जमीन", hi: "बलुई दोमट मिट्टी", en: "Sandy Loam" },
+]
+
+const IRRIGATION_OPTIONS = [
+  { value: "Drip Irrigation", mr: "ठिबक सिंचन (Drip)", hi: "ड्रिप सिंचाई (टपक)", en: "Drip Irrigation" },
+  { value: "Sprinkler Irrigation", mr: "तुषार सिंचन (Sprinkler)", hi: "स्प्रिंकलर सिंचाई", en: "Sprinkler Irrigation" },
+  { value: "Well / Borewell", mr: "विहीर / बोअरवेल", hi: "कुआं / बोरवेल", en: "Well / Borewell" },
+  { value: "Canal Irrigation", mr: "कालवा सिंचन", hi: "नहर सिंचाई", en: "Canal Irrigation" },
+  { value: "Rainfed / Monsoon", mr: "कोरडवाहू (पावसावर आधारित)", hi: "वर्षा आधारित (असिंचित)", en: "Rainfed / Monsoon" },
+]
+
+const SEASON_OPTIONS = [
+  { value: "Perennial / Bahar", mr: "फळबाग बहार (आंबिया / मृग)", hi: "बागवानी बहार (अंबिया / मृग)", en: "Perennial / Orchard Bahar" },
+  { value: "Kharif", mr: "खरीप हंगाम", hi: "खरीफ सीजन", en: "Kharif Season" },
+  { value: "Rabi", mr: "रब्बी हंगाम", hi: "रबी सीजन", en: "Rabi Season" },
+  { value: "Summer / Zaid", mr: "उन्हाळी हंगाम", hi: "जायद / ग्रीष्म सीजन", en: "Summer / Zaid" },
+]
+
+export default function FarmerProfilePage() {
+  const { lang, setLanguage } = useLanguage()
+
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [saveSuccess, setSaveSuccess] = useState(false)
+  const [saveErr, setSaveErr] = useState<string | null>(null)
+  const [gpsDetecting, setGpsDetecting] = useState(false)
+
+  // Account & Identity
+  const [phone, setPhone] = useState("")
+  const [role, setRole] = useState("farmer")
+  const [createdAt, setCreatedAt] = useState<string | null>(null)
+  const [name, setName] = useState("")
+  const [preferredLang, setPreferredLang] = useState<Language>(lang)
+
+  // Location
+  const [district, setDistrict] = useState("Amravati")
+  const [taluka, setTaluka] = useState("")
+  const [village, setVillage] = useState("")
+  const [customVillage, setCustomVillage] = useState("")
+  const [districtsList, setDistrictsList] = useState<DistrictItem[]>([])
+  const [talukasList, setTalukasList] = useState<Array<{ name: string; mr?: string; hi?: string }>>([])
+  const [villagesList, setVillagesList] = useState<Array<{ name: string; mr?: string; hi?: string }>>([])
+
+  // Farm Details
+  const [farmName, setFarmName] = useState("")
+  const [landAreaAcres, setLandAreaAcres] = useState("2.0")
+  const [soilType, setSoilType] = useState("Black Soil")
+  const [irrigationSource, setIrrigationSource] = useState("Drip Irrigation")
+  const [croppingSeason, setCroppingSeason] = useState("Perennial / Bahar")
+  const [preferredApmc, setPreferredApmc] = useState("")
+  const [districtMarkets, setDistrictMarkets] = useState<string[]>([])
+
+  // Crops & Reference Info
+  const [selectedCrops, setSelectedCrops] = useState<string[]>([])
+  const [supportedCrops, setSupportedCrops] = useState<CropItem[]>([])
+  const [cropFilter, setCropFilter] = useState("")
+  const [regionalDesk, setRegionalDesk] = useState<{
+    district_label?: string
+    agro_zone?: string
+    recommended_soil?: string
+    recommended_crops?: CropItem[]
+    kvk_helpline?: string
+  } | null>(null)
+  const [stats, setStats] = useState<any>(null)
+
+  // Password Change
+  const [currentPassword, setCurrentPassword] = useState("")
+  const [newPassword, setNewPassword] = useState("")
+  const [pwdLoading, setPwdLoading] = useState(false)
+  const [pwdMsg, setPwdMsg] = useState<{ ok: boolean; text: string } | null>(null)
+
+  useEffect(() => {
+    let active = true
+    const init = async () => {
+      setLoading(true)
+      try {
+        const [prof, distRes, stRes] = await Promise.all([
+          apiClient.getFullProfile(lang).catch(() => null),
+          apiClient.getDistricts().catch(() => ({ districts: [] })),
+          apiClient.getFarmerDashboardStats(lang).catch(() => null),
+        ])
+        if (!active) return
+        if (Array.isArray(distRes?.districts)) setDistrictsList(distRes.districts)
+        if (stRes) setStats(stRes)
+
+        if (prof) {
+          setPhone(prof.phone || "")
+          setRole(prof.role || "farmer")
+          setCreatedAt(prof.created_at || null)
+          setName(prof.name || "")
+          setDistrict(prof.district || "Amravati")
+          setTaluka(prof.taluka || "")
+          setVillage(prof.village || "")
+          setPreferredLang((prof.preferred_language as Language) || lang)
+          setSelectedCrops(Array.isArray(prof.crops) ? prof.crops : [])
+          if (Array.isArray(prof.supported_crops)) setSupportedCrops(prof.supported_crops)
+          if (prof.regional_desk) setRegionalDesk(prof.regional_desk)
+          if (prof.farm) {
+            setFarmName(prof.farm.farm_name || "")
+            setLandAreaAcres(String(prof.farm.land_area_acres ?? 2.0))
+            setSoilType(prof.farm.soil_type || "Black Soil")
+            setIrrigationSource(prof.farm.irrigation_source || "Drip Irrigation")
+            setCroppingSeason(prof.farm.cropping_season || "Perennial / Bahar")
+            setPreferredApmc(prof.farm.preferred_apmc || "")
+          }
+        }
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    init()
+    return () => {
+      active = false
+    }
+  }, [lang])
+
+  // Load talukas + available APMC markets when district changes
+  useEffect(() => {
+    if (!district) return
+    let active = true
+    apiClient.getTalukas(district).then((res) => {
+      if (!active) return
+      const tList = Array.isArray(res?.talukas) ? res.talukas : []
+      setTalukasList(tList)
+    }).catch(() => {})
+
+    apiClient.getMandiPrices(district, lang).then((res) => {
+      if (!active) return
+      if (Array.isArray(res?.available_markets)) {
+        setDistrictMarkets(res.available_markets)
+      }
+    }).catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [district, lang])
+
+  // Load villages when district + taluka change
+  useEffect(() => {
+    if (!district || !taluka) {
+      setVillagesList([])
+      return
+    }
+    let active = true
+    apiClient.getVillages(district, taluka).then((res) => {
+      if (!active) return
+      const vList = Array.isArray(res?.villages) ? res.villages : []
+      setVillagesList(vList)
+    }).catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [district, taluka])
+
+  const handleDistrictChange = (nextDist: string) => {
+    setDistrict(nextDist)
+    setTaluka("")
+    setVillage("")
+    setCustomVillage("")
+    setPreferredApmc("")
+  }
+
+  const handleAutoDetectGps = () => {
+    if (typeof window === "undefined" || !("geolocation" in navigator)) return
+    setGpsDetecting(true)
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const w = await apiClient.getWeather(
+            district,
+            pos.coords.latitude,
+            pos.coords.longitude,
+            lang,
+            false
+          )
+          if (w?.canonical_district) setDistrict(w.canonical_district)
+          if (w?.taluka) setTaluka(w.taluka)
+          if (w?.village) setVillage(w.village)
+        } catch {
+          // ignore GPS fallback
+        } finally {
+          setGpsDetecting(false)
+        }
+      },
+      () => setGpsDetecting(false),
+      { enableHighAccuracy: true, timeout: 6000, maximumAge: 60000 }
+    )
+  }
+
+  const toggleCrop = (cropValue: string) => {
+    setSelectedCrops((prev) => {
+      const exists = prev.some((c) => c.toLowerCase() === cropValue.toLowerCase())
+      if (exists) {
+        return prev.filter((c) => c.toLowerCase() !== cropValue.toLowerCase())
+      }
+      if (prev.length >= 6) return prev
+      return [...prev, cropValue]
+    })
+  }
+
+  const makePrimaryCrop = (cropValue: string) => {
+    setSelectedCrops((prev) => [cropValue, ...prev.filter((c) => c.toLowerCase() !== cropValue.toLowerCase())])
+  }
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setSaving(true)
+    setSaveErr(null)
+    setSaveSuccess(false)
+
+    const effectiveVillage = village === "__other__" ? customVillage.trim() : village.trim()
+    const numericAcres = Math.max(0.25, Math.min(500, parseFloat(landAreaAcres) || 2.0))
+
+    try {
+      const updated = await apiClient.updateProfile({
+        name: name.trim() || undefined,
+        district: district || undefined,
+        taluka: taluka || "",
+        village: effectiveVillage || "",
+        preferred_language: preferredLang,
+        crops: selectedCrops.length > 0 ? selectedCrops : ["Orange (Nagpur Santra)"],
+        farm_name: farmName.trim() || undefined,
+        land_area_acres: numericAcres,
+        soil_type: soilType,
+        irrigation_source: irrigationSource,
+        cropping_season: croppingSeason,
+        preferred_apmc: preferredApmc,
+      })
+
+      if (typeof window !== "undefined") {
+        const oldRaw = localStorage.getItem("krishimitra_user")
+        let oldObj: any = {}
+        try {
+          if (oldRaw) oldObj = JSON.parse(oldRaw)
+        } catch {}
+
+        const nextUser = {
+          ...oldObj,
+          id: updated.id,
+          phone: updated.phone,
+          name: updated.name,
+          role: updated.role,
+          district: updated.district,
+          taluka: updated.taluka,
+          village: updated.village || effectiveVillage,
+          preferred_language: updated.preferred_language,
+          crops: updated.crops || selectedCrops,
+          primary_crop: (updated.crops && updated.crops[0]) || selectedCrops[0] || "",
+          farm: updated.farm,
+        }
+        localStorage.setItem("krishimitra_user", JSON.stringify(nextUser))
+        localStorage.setItem(
+          "krishimitra_weather_place",
+          JSON.stringify({
+            district: updated.district || district,
+            taluka: updated.taluka || taluka || "",
+            village: updated.village || effectiveVillage || "",
+          })
+        )
+        window.dispatchEvent(new Event("profileUpdated"))
+      }
+
+      if (preferredLang !== lang) {
+        setLanguage(preferredLang)
+      }
+      if (updated?.regional_desk) setRegionalDesk(updated.regional_desk)
+      setSaveSuccess(true)
+    } catch (err: any) {
+      setSaveErr(err?.message || "Failed to update farmer profile")
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handlePasswordChange = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!currentPassword || newPassword.length < 6) return
+    setPwdLoading(true)
+    setPwdMsg(null)
+    try {
+      await apiClient.changePassword(currentPassword, newPassword)
+      setCurrentPassword("")
+      setNewPassword("")
+      setPwdMsg({
+        ok: true,
+        text:
+          lang === "mr"
+            ? "पासवर्ड यशस्वीरित्या बदलला गेला!"
+            : lang === "hi"
+              ? "पासवर्ड सफलतापूर्वक बदल दिया गया!"
+              : "Password updated successfully!",
+      })
+    } catch (err: any) {
+      setPwdMsg({
+        ok: false,
+        text: err?.message || "Could not update password",
+      })
+    } finally {
+      setPwdLoading(false)
+    }
+  }
+
+  const filteredSupportedCrops = useMemo(() => {
+    const q = cropFilter.trim().toLowerCase()
+    if (!q) return supportedCrops
+    return supportedCrops.filter(
+      (c) =>
+        c.label.toLowerCase().includes(q) ||
+        c.value.toLowerCase().includes(q) ||
+        c.key.toLowerCase().includes(q)
+    )
+  }, [supportedCrops, cropFilter])
+
+  const completenessPct = useMemo(() => {
+    const checks = [
+      Boolean(name.trim()),
+      Boolean(district),
+      Boolean(taluka),
+      Boolean(village || customVillage),
+      Boolean(farmName.trim()),
+      Number(landAreaAcres) > 0,
+      Boolean(soilType),
+      Boolean(irrigationSource),
+      selectedCrops.length > 0,
+      Boolean(preferredApmc),
+    ]
+    return Math.round((checks.filter(Boolean).length / checks.length) * 100)
+  }, [name, district, taluka, village, customVillage, farmName, landAreaAcres, soilType, irrigationSource, selectedCrops, preferredApmc])
+
+  const initials = (name || "Farmer")
+    .split(" ")
+    .map((p) => p[0])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase()
+
+  const hectares = ((parseFloat(landAreaAcres) || 0) * 0.404686).toFixed(2)
+
+  return (
+    <DashboardLayout>
+      <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-6xl mx-auto">
+        {loading ? (
+          <div className="space-y-4">
+            <Skeleton className="h-36 rounded-2xl" />
+            <div className="grid lg:grid-cols-2 gap-6">
+              <Skeleton className="h-80 rounded-2xl" />
+              <Skeleton className="h-80 rounded-2xl" />
+            </div>
+          </div>
+        ) : (
+          <>
+            {/* Top Profile Summary Hero */}
+            <Card className="border-primary/20 bg-gradient-to-br from-primary/5 via-background to-background">
+              <CardContent className="p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-5">
+                <div className="flex items-start sm:items-center gap-4">
+                  <div className="w-16 h-16 rounded-2xl bg-primary text-primary-foreground flex items-center justify-center text-xl font-bold shadow-sm shrink-0">
+                    {initials || "KM"}
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h1 className="text-xl sm:text-2xl font-bold text-foreground">{name || "KrishiMitra Farmer"}</h1>
+                      <Badge variant="outline" className="capitalize border-primary/40 text-primary text-xs">
+                        {role}
+                      </Badge>
+                      <Badge variant="secondary" className="text-xs gap-1">
+                        <Phone className="w-3 h-3" />
+                        {phone || "Verified"}
+                      </Badge>
+                    </div>
+                    <p className="text-xs sm:text-sm text-muted-foreground flex items-center gap-1.5 flex-wrap">
+                      <MapPin className="w-3.5 h-3.5 text-primary" />
+                      <span>
+                        {[village || customVillage, taluka, district, "Maharashtra"].filter(Boolean).join(", ")}
+                      </span>
+                      {createdAt && (
+                        <span className="inline-flex items-center gap-1 ml-2 text-xs text-muted-foreground">
+                          <Calendar className="w-3 h-3" />
+                          {lang === "mr" ? "सदस्य:" : lang === "hi" ? "सदस्य:" : "Joined:"} {formatDate(createdAt, lang)}
+                        </span>
+                      )}
+                    </p>
+                    {regionalDesk?.agro_zone && (
+                      <p className="text-xs text-emerald-700 dark:text-emerald-300 font-medium">
+                        {regionalDesk.agro_zone}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Profile Completeness Meter */}
+                <div className="min-w-[210px] space-y-1.5 bg-background/80 p-3.5 rounded-xl border border-border/60">
+                  <div className="flex items-center justify-between text-xs font-semibold">
+                    <span>
+                      {lang === "mr" ? "प्रोफाइल पूर्णता" : lang === "hi" ? "प्रोफ़ाइल पूर्णता" : "Profile Completeness"}
+                    </span>
+                    <span className="text-primary">{completenessPct}%</span>
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-muted overflow-hidden">
+                    <div
+                      className="h-full bg-primary transition-all duration-300"
+                      style={{ width: `${completenessPct}%` }}
+                    />
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    {lang === "mr"
+                      ? "सर्व सल्ले, मंडी व योजना यावरून सानुकूल होतात."
+                      : lang === "hi"
+                        ? "सभी सलाह, मंडी और योजनाएं इसी से व्यक्तिगत होती हैं।"
+                        : "Personalizes Crop Advisory, Mandi, Weather & Schemes."}
+                  </p>
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* Activity Snapshot Strip */}
+            {stats && (
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                {[
+                  { icon: Camera, label: lang === "mr" ? "पीक स्कॅन" : lang === "hi" ? "फसल स्कैन" : "Disease Scans", val: stats.total_scans ?? 0, href: "/dashboard/queries?type=scan" },
+                  { icon: FileSpreadsheet, label: lang === "mr" ? "माती कार्डे" : lang === "hi" ? "मृदा कार्ड" : "Soil Cards", val: stats.total_soil_records ?? 0, href: "/dashboard/queries?type=soil" },
+                  { icon: Sprout, label: lang === "mr" ? "पीक सल्ले" : lang === "hi" ? "फसल सलाह" : "Crop Advisories", val: stats.total_crop_recommendations ?? 0, href: "/dashboard/queries?type=crop" },
+                  { icon: Bot, label: lang === "mr" ? "AI प्रश्न" : lang === "hi" ? "AI प्रश्न" : "AI Questions", val: stats.total_chat_queries ?? 0, href: "/dashboard/queries?type=chat" },
+                  { icon: Stethoscope, label: lang === "mr" ? "तज्ज्ञ सल्ला" : lang === "hi" ? "विशेषज्ञ सलाह" : "Consultations", val: stats.total_tickets ?? 0, href: "/dashboard/queries?type=consultation" },
+                ].map((item) => (
+                  <Link key={item.label} href={item.href}>
+                    <Card className="hover:border-primary/40 transition-colors cursor-pointer">
+                      <CardContent className="p-3.5 flex items-center gap-3">
+                        <div className="w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                          <item.icon className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-lg font-bold text-foreground leading-none">{item.val}</p>
+                          <p className="text-[11px] text-muted-foreground truncate mt-1">{item.label}</p>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  </Link>
+                ))}
+              </div>
+            )}
+
+            {saveSuccess && (
+              <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-sm flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>
+                  {lang === "mr"
+                    ? "शेतकरी आणि शेताची माहिती यशस्वीरित्या सेव्ह झाली!"
+                    : lang === "hi"
+                      ? "किसान और खेत की जानकारी सफलतापूर्वक सेव हो गई!"
+                      : "Farmer & Farm profile saved and synced across the portal!"}
+                </span>
+              </div>
+            )}
+
+            {saveErr && (
+              <div className="p-3.5 rounded-xl bg-destructive/10 border border-destructive/30 text-destructive text-sm flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>{saveErr}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSave} className="space-y-6">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+                {/* 1. Identity & Location */}
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-base flex items-center gap-2">
+                      <User className="w-4 h-4 text-primary" />
+                      {lang === "mr" ? "शेतकरी माहिती व नेमके ठिकाण" : lang === "hi" ? "किसान विवरण व सटीक स्थान" : "Identity & Pinpoint Farm Location"}
+                    </CardTitle>
+                    <CardDescription>
+                      {lang === "mr"
+                        ? "हवामान, APMC दर आणि KVK मार्गदर्शनासाठी अचूक गाव व तालुका निवडा."
+                        : lang === "hi"
+                          ? "मौसम, मंडी भाव और KVK सलाह के लिए सटीक गाँव और तालुका चुनें।"
+                          : "Used automatically across Live Weather, Mandi APMC, Advisory & Consultation."}
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    <div className="grid sm:grid-cols-2 gap-3">
+                      <div className="space-y-1">
+                        <label className="text-xs font-semibold">
+                          {lang === "mr" ? "पूर्ण नाव" : lang === "hi" ? "पूरा नाम" : "Full Name"}
+                        </label>
+                        <Input value={name} onChange={(e) => setName(e.target.value)} required />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-xs font-semibold">
+                          {lang === "mr" ? "मोबाईल नंबर (सत्यापित)" : lang === "hi" ? "मोबाइल नंबर (सत्यापित)" : "Mobile Number (Verified)"}
+                        </label>
+                        <Input value={phone} disabled className="bg-muted/60 cursor-not-allowed" />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-xs font-semibold">
+                        {lang === "mr" ? "पसंतीची भाषा" : lang === "hi" ? "पसंदीदा भाषा" : "Preferred App Language"}
+                      </label>
+                      <Select value={preferredLang} onValueChange={(v) => setPreferredLang(v as Language)}>
+                        <SelectTrigger className="w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="mr">मराठी (Marathi)</SelectItem>
+                          <SelectItem value="hi">हिंदी (Hindi)</SelectItem>
+                          <SelectItem value="en">English</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-1">
+                      <span className="text-xs font-semibold text-muted-foreground">
+                        {lang === "mr" ? "जिल्हा / तालुका / गाव" : lang === "hi" ? "जिला / तालुका / गाँव" : "District / Taluka / Village"}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 text-xs gap-1"
+                        onClick={handleAutoDetectGps}
+                        disabled={gpsDetecting}
+                      >
+                        {gpsDetecting ? <Loader2 className="w-3 h-3 animate-spin" /> : <Crosshair className="w-3 h-3 text-primary" />}
+                        {lang === "mr" ? "GPS ने निवडा" : lang === "hi" ? "GPS से पहचानें" : "Auto-Detect GPS"}
+                      </Button>
+                    </div>
+
+                    <div className="grid sm:grid-cols-3 gap-3">
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-medium text-muted-foreground">
+                          {lang === "mr" ? "जिल्हा" : lang === "hi" ? "जिला" : "District"}
+                        </label>
+                        <Select value={district} onValueChange={handleDistrictChange}>
+                          <SelectTrigger className="w-full">
+                            <SelectValue placeholder="District" />
+                          </SelectTrigger>
+                          <SelectContent className="max-h-72">
+                            {districtsList.map((d) => (
+                              <SelectItem key={d.key} value={d.name}>
+                                {(d as any)[lang] || d.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-medium text-muted-foreground">
+                          {lang === "mr" ? "तालुका" : lang === "hi" ? "तालुका" : "Taluka"}
+                        </label>
+                        <Select value={taluka} onValueChange={(v) => { setTaluka(v); setVillage("") }}>
+                          <SelectTrigger className="w-full">
+                            <SelectValue placeholder="Select Taluka" />
+                          </SelectTrigger>
+                          <SelectContent className="max-h-72">
+                            {taluka && !talukasList.some((t) => t.name === taluka) && (
+                              <SelectItem value={taluka}>{taluka}</SelectItem>
+                            )}
+                            {talukasList.map((tk) => (
+                              <SelectItem key={tk.name} value={tk.name}>
+                                {(tk as any)[lang] || tk.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-medium text-muted-foreground">
+                          {lang === "mr" ? "गाव" : lang === "hi" ? "गाँव" : "Village"}
+                        </label>
+                        <Select value={village} onValueChange={setVillage}>
+                          <SelectTrigger className="w-full">
+                            <SelectValue placeholder="Select Village" />
+                          </SelectTrigger>
+                          <SelectContent className="max-h-72">
+                            {village && village !== "__other__" && !villagesList.some((v) => v.name === village) && (
+                              <SelectItem value={village}>{village}</SelectItem>
+                            )}
+                            {villagesList.map((vg) => (
+                              <SelectItem key={vg.name} value={vg.name}>
+                                {(vg as any)[lang] || vg.name}
+                              </SelectItem>
+                            ))}
+                            <SelectItem value="__other__">
+                              {lang === "mr" ? "इतर गाव लिहा..." : lang === "hi" ? "अन्य गाँव लिखें..." : "Other village..."}
+                            </SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+
+                    {village === "__other__" && (
+                      <Input
+                        value={customVillage}
+                        onChange={(e) => setCustomVillage(e.target.value)}
+                        placeholder={lang === "mr" ? "तुमच्या गावाचे नाव लिहा" : lang === "hi" ? "अपने गाँव का नाम लिखें" : "Enter your village name"}
+                      />
+                    )}
+                  </CardContent>
+                </Card>
+
+                {/* 2. Farm Land, Soil, Irrigation & Preferred APMC */}
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-base flex items-center gap-2">
+                      <Layers className="w-4 h-4 text-primary" />
+                      {lang === "mr" ? "शेत जमीन, माती, सिंचन व मंडी" : lang === "hi" ? "खेत, मिट्टी, सिंचाई और मंडी" : "Farm Specs, Soil, Irrigation & APMC"}
+                    </CardTitle>
+                    <CardDescription>
+                      {lang === "mr"
+                        ? "एकरी खत मात्रा, सिंचन सल्ला व मंडी प्राधान्य यासाठी वापरले जाते."
+                        : lang === "hi"
+                          ? "खाद की मात्रा, सिंचाई सलाह और मंडी प्राथमिकता के लिए उपयोगी।"
+                          : "Powers acreage fertilizer totals, irrigation advice & preferred Mandi."}
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    <div className="grid sm:grid-cols-2 gap-3">
+                      <div className="space-y-1">
+                        <label className="text-xs font-semibold">
+                          {lang === "mr" ? "शेताचे / बागेचे नाव" : lang === "hi" ? "खेत / बगीचे का नाम" : "Farm / Orchard Name"}
+                        </label>
+                        <Input
+                          value={farmName}
+                          onChange={(e) => setFarmName(e.target.value)}
+                          placeholder="e.g. Meshram Santra Farm"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-xs font-semibold flex items-center justify-between">
+                          <span>{lang === "mr" ? "एकूण क्षेत्र (एकर)" : lang === "hi" ? "कुल क्षेत्रफल (एकड़)" : "Land Area (Acres)"}</span>
+                          <span className="text-[11px] font-normal text-primary">≈ {hectares} ha</span>
+                        </label>
+                        <Input
+                          type="number"
+                          step="0.25"
+                          min="0.25"
+                          max="500"
+                          value={landAreaAcres}
+                          onChange={(e) => setLandAreaAcres(e.target.value)}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid sm:grid-cols-2 gap-3">
+                      <div className="space-y-1">
+                        <label className="text-xs font-semibold">
+                          {lang === "mr" ? "जमिनीचा प्रकार" : lang === "hi" ? "मिट्टी का प्रकार" : "Dominant Soil Type"}
+                        </label>
+                        <Select value={soilType} onValueChange={setSoilType}>
+                          <SelectTrigger className="w-full">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {SOIL_OPTIONS.map((opt) => (
+                              <SelectItem key={opt.value} value={opt.value}>
+                                {(opt as any)[lang] || opt.en}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-xs font-semibold flex items-center gap-1">
+                          <Droplets className="w-3.5 h-3.5 text-sky-500" />
+                          {lang === "mr" ? "सिंचन स्रोत" : lang === "hi" ? "सिंचाई का स्रोत" : "Irrigation Source"}
+                        </label>
+                        <Select value={irrigationSource} onValueChange={setIrrigationSource}>
+                          <SelectTrigger className="w-full">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {IRRIGATION_OPTIONS.map((opt) => (
+                              <SelectItem key={opt.value} value={opt.value}>
+                                {(opt as any)[lang] || opt.en}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+
+                    <div className="grid sm:grid-cols-2 gap-3">
+                      <div className="space-y-1">
+                        <label className="text-xs font-semibold">
+                          {lang === "mr" ? "मुख्य हंगाम / बहार" : lang === "hi" ? "मुख्य सीजन / बहार" : "Season / Bahar Focus"}
+                        </label>
+                        <Select value={croppingSeason} onValueChange={setCroppingSeason}>
+                          <SelectTrigger className="w-full">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {SEASON_OPTIONS.map((opt) => (
+                              <SelectItem key={opt.value} value={opt.value}>
+                                {(opt as any)[lang] || opt.en}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-xs font-semibold flex items-center gap-1">
+                          <TrendingUp className="w-3.5 h-3.5 text-emerald-600" />
+                          {lang === "mr" ? "आवडती APMC मंडी" : lang === "hi" ? "पसंदीदा APMC मंडी" : "Preferred APMC Market"}
+                        </label>
+                        <Select value={preferredApmc || "__all__"} onValueChange={(v) => setPreferredApmc(v === "__all__" ? "" : v)}>
+                          <SelectTrigger className="w-full">
+                            <SelectValue placeholder="All district markets" />
+                          </SelectTrigger>
+                          <SelectContent className="max-h-72">
+                            <SelectItem value="__all__">
+                              {lang === "mr" ? "जिल्ह्यातील सर्व मंड्या" : lang === "hi" ? "जिले की सभी मंडियाँ" : "All District APMCs"}
+                            </SelectItem>
+                            {preferredApmc && !districtMarkets.includes(preferredApmc) && (
+                              <SelectItem value={preferredApmc}>{preferredApmc}</SelectItem>
+                            )}
+                            {districtMarkets.map((mkt) => (
+                              <SelectItem key={mkt} value={mkt}>
+                                {mkt}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+
+                    {regionalDesk?.recommended_soil && (
+                      <div className="p-2.5 rounded-lg bg-primary/5 border border-primary/15 text-[11px] text-muted-foreground">
+                        <strong className="text-foreground">
+                          {lang === "mr" ? "प्रादेशिक माहिती:" : lang === "hi" ? "क्षेत्रीय नोट:" : "Zone Soil Profile:"}
+                        </strong>{" "}
+                        {regionalDesk.recommended_soil}
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              </div>
+
+              {/* 3. Multi-Select Cultivated Crops (39 Supported Maharashtra Crops) */}
+              <Card>
+                <CardHeader>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <CardTitle className="text-base flex items-center gap-2">
+                        <Sprout className="w-4 h-4 text-primary" />
+                        {lang === "mr" ? "तुमची पिके व फळबागा निवडा (६ पर्यंत)" : lang === "hi" ? "अपनी फसलें व बागवानी चुनें (अधिकतम 6)" : "Cultivated Crops & Orchards (Up to 6)"}
+                      </CardTitle>
+                      <CardDescription>
+                        {lang === "mr"
+                          ? "पहिले निवडलेले पीक तुमचे मुख्य पीक म्हणून मंडी, स्कॅनर आणि AI चॅटमध्ये दिसेल."
+                          : lang === "hi"
+                            ? "पहली चुनी गई फसल मंडी, स्कैनर और AI चैट में मुख्य फसल के रूप में दिखेगी।"
+                            : "First crop is treated as your #1 primary crop across Mandi, Scanner & AI Chat."}
+                      </CardDescription>
+                    </div>
+                    <Input
+                      value={cropFilter}
+                      onChange={(e) => setCropFilter(e.target.value)}
+                      placeholder={lang === "mr" ? "पीक शोधा..." : lang === "hi" ? "फसल खोजें..." : "Filter 39 crops..."}
+                      className="sm:w-56 h-9 text-xs"
+                    />
+                  </div>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  {/* Selected Crops Bar */}
+                  <div className="flex flex-wrap items-center gap-2 p-3 rounded-xl bg-muted/40 border border-border/60">
+                    <span className="text-xs font-semibold text-muted-foreground mr-1">
+                      {lang === "mr" ? "निवडलेली पिके:" : lang === "hi" ? "चुनी गई फसलें:" : "Selected:"}
+                    </span>
+                    {selectedCrops.length === 0 ? (
+                      <span className="text-xs text-muted-foreground italic">
+                        {lang === "mr" ? "खालील यादीतून पिके निवडा" : lang === "hi" ? "नीचे दी गई सूची से चुनें" : "Click crops below to add"}
+                      </span>
+                    ) : (
+                      selectedCrops.map((c, idx) => {
+                        const meta = supportedCrops.find(
+                          (sc) => sc.value.toLowerCase() === c.toLowerCase() || sc.key === c.toLowerCase()
+                        )
+                        return (
+                          <Badge
+                            key={c}
+                            variant={idx === 0 ? "default" : "secondary"}
+                            className="text-xs py-1 px-2.5 gap-1.5 cursor-pointer"
+                            onClick={() => (idx > 0 ? makePrimaryCrop(c) : toggleCrop(c))}
+                            title={idx === 0 ? "Click to remove" : "Click to set as #1 primary crop"}
+                          >
+                            {idx === 0 && <Sparkles className="w-3 h-3" />}
+                            {idx === 0 ? `#1 ${meta?.label || c}` : meta?.label || c}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                toggleCrop(c)
+                              }}
+                              className="ml-1 opacity-75 hover:opacity-100"
+                            >
+                              ×
+                            </button>
+                          </Badge>
+                        )
+                      })
+                    )}
+                  </div>
+
+                  {/* All 39 Crops Selector */}
+                  <div className="flex flex-wrap gap-2 max-h-56 overflow-y-auto p-1">
+                    {filteredSupportedCrops.map((c) => {
+                      const active = selectedCrops.some((sc) => sc.toLowerCase() === c.value.toLowerCase())
+                      return (
+                        <Button
+                          key={c.key}
+                          type="button"
+                          size="sm"
+                          variant={active ? "default" : "outline"}
+                          onClick={() => toggleCrop(c.value)}
+                          className="h-8 text-xs rounded-full"
+                        >
+                          {c.label}
+                        </Button>
+                      )
+                    })}
+                  </div>
+
+                  <div className="flex justify-end pt-2">
+                    <Button type="submit" disabled={saving} className="gap-2 px-6">
+                      {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                      {lang === "mr" ? "प्रोफाइल जतन करा" : lang === "hi" ? "प्रोफ़ाइल सहेजें" : "Save Full Farmer Profile"}
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            </form>
+
+            {/* 4. Regional KVK Desk + Account Security */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <Building2 className="w-4 h-4 text-primary" />
+                    {lang === "mr" ? "प्रादेशिक KVK आणि कृषी विद्यापीठ मदत" : lang === "hi" ? "क्षेत्रीय KVK व कृषि विश्वविद्यालय सहायता" : "Regional KVK & University Support"}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3 text-xs">
+                  <div className="p-3 rounded-xl bg-primary/5 border border-primary/20 space-y-1">
+                    <p className="font-semibold text-foreground">{regionalDesk?.district_label || district}</p>
+                    <p className="text-muted-foreground">{regionalDesk?.agro_zone || "Maharashtra SAU Zone"}</p>
+                  </div>
+                  <div className="flex items-center justify-between p-3 rounded-xl bg-muted/40 border border-border/50">
+                    <span className="flex items-center gap-2 font-medium">
+                      <PhoneCall className="w-4 h-4 text-primary" />
+                      {lang === "mr" ? "किसान कॉल सेंटर (टोल-फ्री)" : lang === "hi" ? "किसान कॉल सेंटर (टोल-फ्री)" : "Kisan Call Centre (Toll-Free)"}
+                    </span>
+                    <Badge variant="outline" className="font-mono">
+                      {regionalDesk?.kvk_helpline || "1800-180-1551"}
+                    </Badge>
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <KeyRound className="w-4 h-4 text-primary" />
+                    {lang === "mr" ? "पासवर्ड बदला (खाते सुरक्षा)" : lang === "hi" ? "पासवर्ड बदलें (खाता सुरक्षा)" : "Account Security (Change Password)"}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <form onSubmit={handlePasswordChange} className="space-y-3">
+                    <div className="grid sm:grid-cols-2 gap-3">
+                      <Input
+                        type="password"
+                        value={currentPassword}
+                        onChange={(e) => setCurrentPassword(e.target.value)}
+                        placeholder={lang === "mr" ? "सध्याचा पासवर्ड" : lang === "hi" ? "वर्तमान पासवर्ड" : "Current password"}
+                        required
+                      />
+                      <Input
+                        type="password"
+                        minLength={6}
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        placeholder={lang === "mr" ? "नवीन पासवर्ड (किमान ६ अक्षरे)" : lang === "hi" ? "नया पासवर्ड (न्यूनतम 6 अक्षर)" : "New password (min 6 chars)"}
+                        required
+                      />
+                    </div>
+                    {pwdMsg && (
+                      <p className={`text-xs font-medium ${pwdMsg.ok ? "text-emerald-600" : "text-destructive"}`}>
+                        {pwdMsg.text}
+                      </p>
+                    )}
+                    <Button type="submit" variant="outline" size="sm" disabled={pwdLoading} className="gap-1.5">
+                      {pwdLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      {lang === "mr" ? "पासवर्ड अपडेट करा" : lang === "hi" ? "पासवर्ड अपडेट करें" : "Update Password"}
+                    </Button>
+                  </form>
+                </CardContent>
+              </Card>
+            </div>
+          </>
+        )}
+      </div>
+    </DashboardLayout>
+  )
+}

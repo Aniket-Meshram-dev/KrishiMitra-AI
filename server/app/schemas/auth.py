@@ -1,20 +1,24 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 from typing import Optional, List
 from datetime import datetime
 
+
 class UserRegister(BaseModel):
-    phone: str = Field(..., example="7000000000")
-    name: str = Field(..., example="Farmer Name")
-    password: str = Field(..., min_length=6, example="SecurePass123!")
-    role: Optional[str] = Field("farmer", example="farmer")  # farmer, officer, admin
-    district: Optional[str] = Field("Nashik", example="Nashik")
-    taluka: Optional[str] = Field("Niphad", example="Niphad")
-    preferred_language: Optional[str] = Field("mr", example="mr")
-    crops: Optional[List[str]] = Field(["Grape", "Tomato"], example=["Grape", "Tomato"])
+    phone: str = Field(..., json_schema_extra={"example": "7000000000"})
+    name: str = Field(..., json_schema_extra={"example": "Farmer Name"})
+    password: str = Field(..., min_length=6, json_schema_extra={"example": "SecurePass123!"})
+    role: Optional[str] = Field("farmer", json_schema_extra={"example": "farmer"})
+    district: Optional[str] = Field("Nashik", json_schema_extra={"example": "Nashik"})
+    taluka: Optional[str] = Field("Niphad", json_schema_extra={"example": "Niphad"})
+    village: Optional[str] = Field(None, max_length=80)
+    preferred_language: Optional[str] = Field("mr", json_schema_extra={"example": "mr"})
+    crops: Optional[List[str]] = Field(["Grape", "Tomato"], json_schema_extra={"example": ["Grape", "Tomato"]})
+
 
 class UserLogin(BaseModel):
-    phone: str = Field(..., example="7000000000")
-    password: str = Field(..., example="SecurePass123!")
+    phone: str = Field(..., json_schema_extra={"example": "7000000000"})
+    password: str = Field(..., json_schema_extra={"example": "SecurePass123!"})
+
 
 class UserResponse(BaseModel):
     id: int
@@ -23,11 +27,13 @@ class UserResponse(BaseModel):
     role: str
     district: Optional[str]
     taluka: Optional[str]
+    village: Optional[str] = None
     preferred_language: Optional[str]
+    crops: List[str] = []
     created_at: Optional[datetime]
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
+
 
 class TokenResponse(BaseModel):
     access_token: str
@@ -39,5 +45,18 @@ class UserProfileUpdate(BaseModel):
     name: Optional[str] = Field(None, min_length=2, max_length=120)
     district: Optional[str] = Field(None, max_length=100)
     taluka: Optional[str] = Field(None, max_length=100)
+    village: Optional[str] = Field(None, max_length=100)
     preferred_language: Optional[str] = Field(None, pattern="^(mr|hi|en)$")
     crops: Optional[List[str]] = None
+    farm_name: Optional[str] = Field(None, max_length=120)
+    land_area_acres: Optional[float] = Field(None, gt=0, le=500)
+    soil_type: Optional[str] = Field(None, max_length=80)
+    irrigation_source: Optional[str] = Field(None, max_length=80)
+    cropping_season: Optional[str] = Field(None, max_length=60)
+    preferred_apmc: Optional[str] = Field(None, max_length=120)
+
+
+class PasswordChangeRequest(BaseModel):
+    current_password: str = Field(..., min_length=6)
+    new_password: str = Field(..., min_length=6, max_length=128)
+

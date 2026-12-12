@@ -1475,6 +1475,74 @@ def test_consultation_desk_and_escalate_with_image():
     assert ticket["district"] == "Amravati"
 
 
+def test_full_farmer_profile_and_password_change():
+    import uuid
+
+    uniq_phone = f"94{str(uuid.uuid4().int)[:8]}"
+    r_reg = client.post(
+        "/api/v1/auth/register",
+        json={
+            "phone": uniq_phone,
+            "name": "Profile Test Farmer",
+            "password": "Password123!",
+            "district": "Amravati",
+            "taluka": "Morshi",
+            "village": "Hiwarkhed",
+            "crops": ["Orange (Nagpur Santra)", "Soybean"],
+        },
+    )
+    assert r_reg.status_code == 201
+    reg_data = r_reg.json()
+    assert reg_data["user"]["village"] == "Hiwarkhed"
+    assert "Soybean" in reg_data["user"]["crops"]
+
+    tok = reg_data["access_token"]
+    headers = {"Authorization": f"Bearer {tok}"}
+
+    r_prof = client.get("/api/v1/auth/profile?lang=en", headers=headers)
+    assert r_prof.status_code == 200
+    pdata = r_prof.json()
+    assert pdata["village"] == "Hiwarkhed"
+    assert len(pdata["supported_crops"]) == 39
+    assert "PDKV" in pdata["regional_desk"]["agro_zone"]
+
+    r_upd = client.put(
+        "/api/v1/auth/profile?lang=en",
+        headers=headers,
+        json={
+            "farm_name": "Hiwarkhed Santra Estate",
+            "land_area_acres": 5.5,
+            "soil_type": "Well-Drained Citrus Loam",
+            "irrigation_source": "Drip Irrigation",
+            "cropping_season": "Perennial / Bahar",
+            "preferred_apmc": "APMC Morshi",
+            "crops": ["Orange (Nagpur Santra)", "Cotton", "Pigeonpea (Tur)"],
+        },
+    )
+    assert r_upd.status_code == 200
+    u_data = r_upd.json()
+    assert u_data["farm"]["farm_name"] == "Hiwarkhed Santra Estate"
+    assert u_data["farm"]["land_area_acres"] == 5.5
+    assert u_data["farm"]["preferred_apmc"] == "APMC Morshi"
+    assert len(u_data["crops"]) == 3
+
+    # Wrong current password rejected; valid update works
+    r_bad_pw = client.post(
+        "/api/v1/auth/change-password",
+        headers=headers,
+        json={"current_password": "WrongPassword", "new_password": "NewPassword123!"},
+    )
+    assert r_bad_pw.status_code == 400
+
+    r_ok_pw = client.post(
+        "/api/v1/auth/change-password",
+        headers=headers,
+        json={"current_password": "Password123!", "new_password": "NewPassword123!"},
+    )
+    assert r_ok_pw.status_code == 200
+
+
+
 
 
 
