@@ -3,6 +3,8 @@
  * Connects Next.js Frontend (/client) to FastAPI Backend (/server)
  */
 
+import { clearAuthSession, markSessionVerified } from "@/lib/auth-utils";
+
 export function getApiBaseUrl(): string {
   const configured = process.env.NEXT_PUBLIC_API_URL;
   if (typeof window !== "undefined") {
@@ -60,6 +62,7 @@ class ApiClient {
     if (typeof window !== "undefined" && payload?.access_token) {
       localStorage.setItem("krishimitra_token", payload.access_token);
       localStorage.setItem("krishimitra_user", JSON.stringify(payload.user));
+      markSessionVerified(payload.access_token);
       window.dispatchEvent(new Event("profileUpdated"));
     }
     return payload;
@@ -85,6 +88,7 @@ class ApiClient {
     if (typeof window !== "undefined" && data.access_token) {
       localStorage.setItem("krishimitra_token", data.access_token);
       localStorage.setItem("krishimitra_user", JSON.stringify(data.user));
+      markSessionVerified(data.access_token);
       window.dispatchEvent(new Event("profileUpdated"));
     }
     return data;
@@ -96,9 +100,8 @@ class ApiClient {
       signal,
     });
     if (res.status === 401) {
+      clearAuthSession();
       if (typeof window !== "undefined") {
-        localStorage.removeItem("krishimitra_token");
-        localStorage.removeItem("krishimitra_user");
         window.dispatchEvent(new Event("authExpired"));
       }
       return null;
@@ -110,6 +113,7 @@ class ApiClient {
     if (typeof window !== "undefined" && me) {
       try {
         localStorage.setItem("krishimitra_user", JSON.stringify(me));
+        markSessionVerified(localStorage.getItem("krishimitra_token"));
       } catch {}
     }
     return me;
@@ -446,6 +450,10 @@ class ApiClient {
       headers: this.getHeaders(),
     });
     if (!res.ok) {
+      if (res.status === 401 && typeof window !== "undefined" && localStorage.getItem("krishimitra_token")) {
+        clearAuthSession();
+        window.dispatchEvent(new Event("authExpired"));
+      }
       const err = await res.json().catch(() => ({ detail: "Request failed" }));
       throw new Error(err.detail || `Request failed with status ${res.status}`);
     }
@@ -459,6 +467,10 @@ class ApiClient {
       body: data ? JSON.stringify(data) : undefined,
     });
     if (!res.ok) {
+      if (res.status === 401 && typeof window !== "undefined" && localStorage.getItem("krishimitra_token")) {
+        clearAuthSession();
+        window.dispatchEvent(new Event("authExpired"));
+      }
       const err = await res.json().catch(() => ({ detail: "Request failed" }));
       throw new Error(err.detail || `Request failed with status ${res.status}`);
     }

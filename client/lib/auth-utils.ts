@@ -31,8 +31,39 @@ export function getSafeRedirectTarget(rawNext?: string | null, role?: string | n
   return trimmed
 }
 
+const VERIFIED_SESSION_KEY = "krishimitra_verified_token"
+let verifiedTokenInMemory: string | null = null
+
+export function markSessionVerified(token?: string | null): void {
+  if (!token) return
+  verifiedTokenInMemory = token
+  if (typeof window !== "undefined") {
+    try {
+      sessionStorage.setItem(VERIFIED_SESSION_KEY, token)
+    } catch {}
+  }
+}
+
+export function isSessionVerified(token?: string | null): boolean {
+  if (!token) return false
+  if (verifiedTokenInMemory === token) return true
+  if (typeof window !== "undefined") {
+    try {
+      if (sessionStorage.getItem(VERIFIED_SESSION_KEY) === token) {
+        verifiedTokenInMemory = token
+        return true
+      }
+    } catch {}
+  }
+  return false
+}
+
 export function clearAuthSession(): void {
+  verifiedTokenInMemory = null
   if (typeof window === "undefined") return
+  try {
+    sessionStorage.removeItem(VERIFIED_SESSION_KEY)
+  } catch {}
   const savedLang = localStorage.getItem("krishimitra_lang")
   localStorage.removeItem("krishimitra_token")
   localStorage.removeItem("krishimitra_user")

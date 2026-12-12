@@ -33,16 +33,14 @@ import {
   Stethoscope,
   User as UserIcon,
   HelpCircle,
-  Loader2,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { BrandLogo } from "@/components/brand-logo"
 import { useLanguage } from "@/lib/language-context"
 import { LOCALES, Language } from "@/lib/i18n"
-import { apiClient } from "@/lib/api-client"
 import { clearAuthSession } from "@/lib/auth-utils"
 
-// Core Agricultural Pillars + Query History & AI Assistant
+// Reordered for daily farmer workflow: Overview -> Core AI & Daily Markets -> Planning -> Support -> Account
 const sidebarItems = [
   {
     href: "/dashboard",
@@ -54,6 +52,22 @@ const sidebarItems = [
     id: "diseaseDetection",
     icon: Camera,
     badge: "AI",
+  },
+  {
+    href: "/dashboard/chatbot",
+    id: "chatbot",
+    icon: Bot,
+  },
+  {
+    href: "/dashboard/weather",
+    id: "weather",
+    icon: Cloud,
+  },
+  {
+    href: "/dashboard/mandi",
+    id: "mandi",
+    icon: TrendingUp,
+    badge: "APMC",
   },
   {
     href: "/dashboard/crop-recommendation",
@@ -68,27 +82,6 @@ const sidebarItems = [
     badge: "OCR",
   },
   {
-    href: "/dashboard/weather",
-    id: "weather",
-    icon: Cloud,
-  },
-  {
-    href: "/dashboard/mandi",
-    id: "mandi",
-    icon: TrendingUp,
-    badge: "APMC",
-  },
-  {
-    href: "/dashboard/chatbot",
-    id: "chatbot",
-    icon: Bot,
-  },
-  {
-    href: "/dashboard/queries",
-    id: "queries",
-    icon: History,
-  },
-  {
     href: "/dashboard/expert-consult",
     id: "expertConsult",
     icon: Stethoscope,
@@ -97,6 +90,11 @@ const sidebarItems = [
     href: "/dashboard/schemes",
     id: "schemes",
     icon: Award,
+  },
+  {
+    href: "/dashboard/queries",
+    id: "queries",
+    icon: History,
   },
   {
     href: "/dashboard/profile",
@@ -298,55 +296,14 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
   const { lang, setLang, t } = useLanguage()
   const [isMobileOpen, setIsMobileOpen] = useState(false)
   const [currentUser, setCurrentUser] = useState<any>(null)
-  const [authStatus, setAuthStatus] = useState<"checking" | "authorized" | "unauthorized">("checking")
 
   useEffect(() => {
     let active = true
-    const controller = new AbortController()
     const redirectToLogin = () => {
       if (!active) return
       clearAuthSession()
-      setAuthStatus("unauthorized")
       const nextTarget = pathname && pathname.startsWith("/dashboard") ? pathname : "/dashboard"
       router.replace(`/login?next=${encodeURIComponent(nextTarget)}`)
-    }
-
-    const verifyAuth = async () => {
-      if (typeof window === "undefined") return
-      const token = localStorage.getItem("krishimitra_token")
-      const storedRaw = localStorage.getItem("krishimitra_user")
-      if (!token || !storedRaw) {
-        redirectToLogin()
-        return
-      }
-
-      try {
-        const parsed = JSON.parse(storedRaw)
-        setCurrentUser(parsed)
-      } catch {
-        redirectToLogin()
-        return
-      }
-
-      try {
-        const me = await apiClient.getMe(controller.signal)
-        if (!active || controller.signal.aborted) return
-        if (!me) {
-          redirectToLogin()
-          return
-        }
-        setCurrentUser((prev: any) => {
-          const merged = { ...(prev || {}), ...me }
-          try {
-            localStorage.setItem("krishimitra_user", JSON.stringify(merged))
-          } catch {}
-          return merged
-        })
-        setAuthStatus("authorized")
-      } catch (err: any) {
-        if (!active || controller.signal.aborted || err?.name === "AbortError") return
-        setAuthStatus("authorized")
-      }
     }
 
     const syncUser = () => {
@@ -359,16 +316,17 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
       }
       try {
         setCurrentUser(JSON.parse(stored))
-      } catch {}
+      } catch {
+        redirectToLogin()
+      }
     }
 
-    verifyAuth()
+    syncUser()
     window.addEventListener("profileUpdated", syncUser)
     window.addEventListener("authExpired", redirectToLogin)
     window.addEventListener("storage", syncUser)
     return () => {
       active = false
-      controller.abort()
       window.removeEventListener("profileUpdated", syncUser)
       window.removeEventListener("authExpired", redirectToLogin)
       window.removeEventListener("storage", syncUser)
@@ -404,24 +362,6 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
       return lang === "mr" ? "थेट बाजारभाव व दर चार्ट" : lang === "hi" ? "लाइव मंडी दरें और रुझान" : "Live APMC rates & price trends"
     }
     return t(`sidebar.${id}Desc`)
-  }
-
-  if (authStatus !== "authorized") {
-    return (
-      <div className="min-h-screen bg-background flex flex-col items-center justify-center p-6 gap-4">
-        <BrandLogo size="lg" badge="AI" />
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="w-4 h-4 animate-spin text-primary" />
-          <span>
-            {lang === "mr"
-              ? "खाते सुरक्षितपणे तपासत आहे..."
-              : lang === "hi"
-                ? "खाता सुरक्षित रूप से सत्यापित किया जा रहा है..."
-                : "Verifying authenticated session..."}
-          </span>
-        </div>
-      </div>
-    )
   }
 
   return (

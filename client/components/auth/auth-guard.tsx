@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation"
 import { Loader2, ShieldCheck } from "lucide-react"
 import { BrandLogo } from "@/components/brand-logo"
 import { apiClient } from "@/lib/api-client"
-import { clearAuthSession, getRoleHomePath } from "@/lib/auth-utils"
+import { clearAuthSession, getRoleHomePath, isSessionVerified, markSessionVerified } from "@/lib/auth-utils"
 import { useLanguage } from "@/lib/language-context"
 
 interface AuthGuardProps {
@@ -15,9 +15,8 @@ interface AuthGuardProps {
 }
 
 /**
- * Route-level authentication & RBAC guard that blocks child page mounting
- * (and therefore prevents unauthenticated data-fetching effects) until the
- * active session token is verified with `/api/v1/auth/me`.
+ * Route-level authentication & RBAC guard mounted at the layout root.
+ * Verifies the session token once per session so switching tabs within the portal is instant.
  */
 export function AuthGuard({
   children,
@@ -50,6 +49,22 @@ export function AuthGuard({
         return
       }
 
+      // Fast path: once verified during this login/session, authorize immediately with zero spinner
+      if (isSessionVerified(token)) {
+        try {
+          const parsed = JSON.parse(stored)
+          if (parsed?.role) {
+            if (!allowedRoles.includes(parsed.role)) {
+              setStatus("unauthorized")
+              router.replace(getRoleHomePath(parsed.role))
+              return
+            }
+            setStatus("authorized")
+            return
+          }
+        } catch {}
+      }
+
       try {
         const me = await apiClient.getMe(controller.signal)
         if (!active || controller.signal.aborted) return
@@ -64,6 +79,7 @@ export function AuthGuard({
           router.replace(getRoleHomePath(me.role))
           return
         }
+        markSessionVerified(token)
         setStatus("authorized")
       } catch (err: any) {
         if (!active || controller.signal.aborted || err?.name === "AbortError") {

@@ -43,7 +43,6 @@ import { cn } from "@/lib/utils"
 import { BrandLogo } from "@/components/brand-logo"
 import { useLanguage } from "@/lib/language-context"
 import { Language } from "@/lib/i18n"
-import { apiClient } from "@/lib/api-client"
 import { clearAuthSession } from "@/lib/auth-utils"
 
 interface AdminLayoutProps {
@@ -107,8 +106,7 @@ export function AdminLayout({ children }: AdminLayoutProps) {
 
   useEffect(() => {
     let active = true
-    const controller = new AbortController()
-    const verifyAdmin = async () => {
+    const syncAdmin = () => {
       if (typeof window === "undefined") return
       const token = localStorage.getItem("krishimitra_token")
       const stored = localStorage.getItem("krishimitra_user")
@@ -119,50 +117,32 @@ export function AdminLayout({ children }: AdminLayoutProps) {
         router.replace("/login?next=%2Fadmin")
         return
       }
-
       try {
         const parsed = JSON.parse(stored)
-        if (active && parsed?.role === "admin") {
-          setCurrentUser(parsed)
-        }
-      } catch {}
-
-      try {
-        const me = await apiClient.getMe(controller.signal)
-        if (!active || controller.signal.aborted) return
-        if (!me) {
-          clearAuthSession()
-          setIsAuthorized(false)
-          router.replace("/login?next=%2Fadmin")
-          return
-        }
-        setCurrentUser(me)
-        if (me.role !== "admin") {
+        if (!active) return
+        if (parsed?.role !== "admin") {
           setIsAuthorized(false)
           router.replace("/dashboard")
           return
         }
+        setCurrentUser(parsed)
         setIsAuthorized(true)
-      } catch (err: any) {
-        if (!active || controller.signal.aborted || err?.name === "AbortError") return
-        const fallbackStored = localStorage.getItem("krishimitra_user")
-        try {
-          const parsed = fallbackStored ? JSON.parse(fallbackStored) : null
-          if (parsed?.role === "admin" && localStorage.getItem("krishimitra_token")) {
-            setCurrentUser(parsed)
-            setIsAuthorized(true)
-            return
-          }
-        } catch {}
+      } catch {
         clearAuthSession()
         setIsAuthorized(false)
         router.replace("/login?next=%2Fadmin")
       }
     }
-    verifyAdmin()
+
+    syncAdmin()
+    window.addEventListener("profileUpdated", syncAdmin)
+    window.addEventListener("authExpired", syncAdmin)
+    window.addEventListener("storage", syncAdmin)
     return () => {
       active = false
-      controller.abort()
+      window.removeEventListener("profileUpdated", syncAdmin)
+      window.removeEventListener("authExpired", syncAdmin)
+      window.removeEventListener("storage", syncAdmin)
     }
   }, [router])
 

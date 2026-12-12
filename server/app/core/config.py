@@ -30,14 +30,7 @@ class Settings(BaseSettings):
     OPENWEATHER_API_KEY: str = ""
     DATA_GOV_API_KEY: str = ""
 
-    # Cloud Object Storage (Neon Object Storage / S3-compatible)
-    S3_BUCKET: str = ""
-    AWS_ACCESS_KEY_ID: str = ""
-    AWS_SECRET_ACCESS_KEY: str = ""
-    AWS_ENDPOINT_URL_S3: str = ""
-    AWS_REGION: str = "ap-southeast-1"
-
-    # Optional Cloudinary Cloud Storage fallback (Free Tier)
+    # Free Cloud Image Storage (Cloudinary Free Tier — 25 GB storage/bandwidth)
     CLOUDINARY_CLOUD_NAME: str = ""
     CLOUDINARY_API_KEY: str = ""
     CLOUDINARY_API_SECRET: str = ""
