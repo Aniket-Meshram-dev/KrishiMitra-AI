@@ -271,7 +271,7 @@ export default function AdminReportsPage() {
 
   return (
     <AdminLayout>
-      <div className="max-w-7xl mx-auto space-y-6 min-w-0">
+      <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
         {/* Soft Emerald Header Card matching Farmer Portal */}
         <motion.div
           initial={shouldReduceMotion ? false : { opacity: 0, y: 12 }}
@@ -581,9 +581,9 @@ export default function AdminReportsPage() {
                     }}
                   />
                   <Legend wrapperStyle={{ fontSize: "12px", paddingTop: "8px" }} />
-                  <Bar dataKey="scans" name={scansLegendLabel} fill="#16a34a" radius={[6, 6, 0, 0]} />
-                  <Bar dataKey="infected" name={infectedLegendLabel} fill="#e11d48" radius={[6, 6, 0, 0]} />
-                  <Bar dataKey="farmers" name={farmersLegendLabel} fill="#2563eb" radius={[6, 6, 0, 0]} />
+                  <Bar dataKey="scans" name={scansLegendLabel} fill="#16a34a" radius={[6, 6, 0, 0]} isAnimationActive={false} />
+                  <Bar dataKey="infected" name={infectedLegendLabel} fill="#e11d48" radius={[6, 6, 0, 0]} isAnimationActive={false} />
+                  <Bar dataKey="farmers" name={farmersLegendLabel} fill="#2563eb" radius={[6, 6, 0, 0]} isAnimationActive={false} />
                 </BarChart>
               </ResponsiveContainer>
             ) : (

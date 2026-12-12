@@ -1,6 +1,8 @@
 "use client"
 
 import { useState, useEffect, useCallback } from "react"
+import Link from "next/link"
+import { motion, useReducedMotion } from "framer-motion"
 import { AdminLayout } from "@/components/admin/admin-layout"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -8,12 +10,13 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
-import { Shield, Cpu, Database, RefreshCw, Save, CheckCircle2, Cloud, AlertCircle, Loader2 } from "lucide-react"
+import { Shield, Cpu, Database, RefreshCw, Save, CheckCircle2, Cloud, AlertCircle, Loader2, Sparkles, BarChart3 } from "lucide-react"
 import { useLanguage } from "@/lib/language-context"
 import { apiClient } from "@/lib/api-client"
 
 export default function AdminSettingsPage() {
-  const { language } = useLanguage()
+  const { language, t } = useLanguage()
+  const shouldReduceMotion = useReducedMotion()
   const [settingsData, setSettingsData] = useState<any>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -38,11 +41,18 @@ export default function AdminSettingsPage() {
       setAnnouncement(s?.portal_announcement || "")
       setAutoEscalate(Boolean(s?.auto_escalate_uncertain ?? true))
     } catch (e: any) {
-      setErrorMsg(e?.message || "Failed to load settings")
+      setErrorMsg(
+        e?.message ||
+          (language === "mr"
+            ? "सेटिंग्ज लोड करता आल्या नाहीत."
+            : language === "hi"
+              ? "सेटिंग्स लोड नहीं हो सकीं।"
+              : "Failed to load settings")
+      )
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [language])
 
   useEffect(() => {
     loadSettings()
@@ -66,7 +76,14 @@ export default function AdminSettingsPage() {
       setSavedBanner(true)
       setTimeout(() => setSavedBanner(false), 4000)
     } catch (err: any) {
-      setErrorMsg(err?.message || "Failed to save configuration")
+      setErrorMsg(
+        err?.message ||
+          (language === "mr"
+            ? "सेटिंग्ज जतन करता आल्या नाहीत."
+            : language === "hi"
+              ? "सेटिंग्स सहेजी नहीं जा सकीं।"
+              : "Failed to save configuration")
+      )
     } finally {
       setSaving(false)
     }
@@ -76,38 +93,71 @@ export default function AdminSettingsPage() {
 
   return (
     <AdminLayout>
-      <div className="p-4 lg:p-8 space-y-6 max-w-5xl mx-auto">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2 mb-1">
-              <Badge variant="outline" className="border-primary text-primary font-medium">
-                {language === "mr" ? "ॲप सेटिंग्ज" : language === "hi" ? "ऐप सेटिंग्स" : "App Preferences"}
-              </Badge>
-              <Badge variant="secondary">
-                {language === "mr" ? "शेतकरी मदत" : language === "hi" ? "किसान मदद" : "Farmer Safety"}
-              </Badge>
+      <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
+        {/* Soft Emerald Header Card matching Farmer Portal & sibling Admin pages */}
+        <motion.div
+          initial={shouldReduceMotion ? false : { opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.3 }}
+          className="relative overflow-hidden rounded-2xl border border-primary/20 bg-gradient-to-br from-primary/10 via-primary/5 to-background shadow-sm"
+        >
+          <div className="relative z-10 p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
+            <div className="space-y-2 max-w-2xl">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="outline" className="border-primary/40 bg-background/80 text-primary font-medium">
+                  <Sparkles className="w-3 h-3 mr-1" />
+                  {language === "mr" ? "ॲप सेटिंग्ज" : language === "hi" ? "ऐप सेटिंग्स" : "App Preferences"}
+                </Badge>
+                <Badge variant="secondary" className="text-xs">
+                  {language === "mr" ? "शेतकरी मदत" : language === "hi" ? "किसान मदद" : "Farmer Safety"}
+                </Badge>
+              </div>
+              <h1 className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight">
+                {language === "mr" ? "प्रणाली सेटिंग्ज" : language === "hi" ? "प्लेटफॉर्म सेटिंग्स" : "Platform Settings"}
+              </h1>
+              <p className="text-muted-foreground text-sm sm:text-base">
+                {language === "mr"
+                  ? "रोग तपासणी नियम, किसान हेल्पलाइन, शेतकऱ्यांसाठी मुख्य सूचना आणि प्रणाली स्थिती व्यवस्थापित करा."
+                  : language === "hi"
+                    ? "फसल जांच नियम, किसान हेल्पलाइन, किसानों के लिए मुख्य सूचना और सिस्टम स्थिति संभालें।"
+                    : "Manage scan accuracy limits, helpline number, farmer announcement banner, and service status."}
+              </p>
             </div>
-            <h1 className="text-2xl lg:text-3xl font-bold text-foreground">
-              {language === "mr" ? "प्रणाली सेटिंग्ज" : language === "hi" ? "प्लेटफॉर्म सेटिंग्स" : "Platform Settings"}
-            </h1>
-            <p className="text-sm text-muted-foreground mt-1">
-              {language === "mr"
-                ? "रोग तपासणी नियम, किसान हेल्पलाइन, शेतकऱ्यांसाठी मुख्य सूचना आणि प्रणाली स्थिती व्यवस्थापित करा."
-                : language === "hi"
-                  ? "फसल जांच नियम, किसान हेल्पलाइन, किसानों के लिए मुख्य सूचना और सिस्टम स्थिति संभालें।"
-                  : "Manage scan accuracy limits, helpline number, farmer announcement banner, and service status."}
-            </p>
+
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={loadSettings}
+                disabled={loading}
+                className="min-h-[40px] bg-background/80 hover:bg-background"
+              >
+                <RefreshCw className={`w-4 h-4 mr-2 ${loading ? "animate-spin" : ""}`} />
+                {t("admin.refreshBtn", "Refresh")}
+              </Button>
+              <Link href="/admin/reports">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="min-h-[40px] gap-1.5 bg-background/80 hover:bg-background"
+                >
+                  <BarChart3 className="w-4 h-4" />
+                  {language === "mr" ? "अहवाल पहा" : language === "hi" ? "रिपोर्ट देखें" : "View Reports"}
+                </Button>
+              </Link>
+            </div>
           </div>
-          <Button variant="outline" size="sm" onClick={loadSettings} disabled={loading}>
-            <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${loading ? "animate-spin" : ""}`} />
-            {language === "mr" ? "रीफ्रेश" : language === "hi" ? "रीफ्रेश" : "Refresh"}
-          </Button>
-        </div>
+        </motion.div>
 
         {errorMsg && (
-          <div className="p-3 bg-destructive/10 text-destructive text-xs font-medium rounded-xl flex items-center gap-2 border border-destructive/20">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{errorMsg}</span>
+          <div className="p-3.5 bg-destructive/10 text-destructive text-sm font-medium rounded-2xl flex items-center justify-between gap-3 border border-destructive/30">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{errorMsg}</span>
+            </div>
+            <Button size="sm" variant="outline" onClick={loadSettings} className="shrink-0">
+              {t("common.retry", "Retry")}
+            </Button>
           </div>
         )}
 
@@ -186,7 +236,11 @@ export default function AdminSettingsPage() {
                     placeholder="1800-180-1551"
                   />
                   <p className="text-[11px] text-muted-foreground">
-                    Shown across Farmer Help Guide, Consultations, and Login support footer.
+                    {language === "mr"
+                      ? "शेतकरी मदत मार्गदर्शक, तज्ज्ञ सल्ला आणि लॉगिन मदतीमध्ये दिसते."
+                      : language === "hi"
+                        ? "किसान सहायता गाइड, परामर्श और लॉगिन सहायता में दिखाई देता है।"
+                        : "Shown across Farmer Help Guide, Consultations, and Login support footer."}
                   </p>
                 </div>
               </div>
@@ -222,8 +276,12 @@ export default function AdminSettingsPage() {
                         ? "अनिश्चित रोग स्कैन पर अधिकारी परामर्श सुझाएं"
                         : "Prompt Extension Officer Escalation on Uncertain Scans"}
                   </Label>
-                  <p className="text-xs text-muted-foreground">
-                    Automatically display one-click officer escalation when leaf scan confidence falls below threshold.
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    {language === "mr"
+                      ? "तपासणीची खात्री किमान मर्यादेपेक्षा कमी असल्यास एका क्लिकवर अधिकाऱ्यांना विचारण्याचा पर्याय दाखवा."
+                      : language === "hi"
+                        ? "स्कैन सटीकता तय सीमा से कम होने पर एक क्लिक में अधिकारी से सलाह लेने का विकल्प दिखाएं।"
+                        : "Automatically display one-click officer escalation when leaf scan confidence falls below threshold."}
                   </p>
                 </div>
                 <Switch checked={autoEscalate} onCheckedChange={setAutoEscalate} />
@@ -268,7 +326,9 @@ export default function AdminSettingsPage() {
                 >
                   {runtime.disease_model_status?.includes("loaded")
                     ? (language === "mr" ? "सक्रिय व तयार" : language === "hi" ? "सक्रिय व तैयार" : "Ready")
-                    : (loading ? "Checking..." : "Offline")}
+                    : loading
+                      ? (language === "mr" ? "तपासत आहे..." : language === "hi" ? "जांच हो रही है..." : "Checking...")
+                      : (language === "mr" ? "बंद" : language === "hi" ? "बंद" : "Offline")}
                 </Badge>
               </div>
 
@@ -283,7 +343,11 @@ export default function AdminSettingsPage() {
                   </p>
                 </div>
                 <Badge variant="outline" className="text-xs border-emerald-500/40 text-emerald-700 dark:text-emerald-300">
-                  {runtime.database_status || (loading ? "Checking..." : "Connected")}
+                  {runtime.database_status
+                    ? (language === "mr" ? "जोडलेले" : language === "hi" ? "जुड़ा हुआ" : runtime.database_status)
+                    : loading
+                      ? (language === "mr" ? "तपासत आहे..." : language === "hi" ? "जांच हो रही है..." : "Checking...")
+                      : (language === "mr" ? "जोडलेले" : language === "hi" ? "जुड़ा हुआ" : "Connected")}
                 </Badge>
               </div>
 
