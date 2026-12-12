@@ -77,7 +77,7 @@ export default function AdminSettingsPage() {
                 <div>
                   <label className="text-xs font-semibold text-foreground mb-1 block">Disease Confidence Threshold (Escalation Cutoff)</label>
                   <Input
-                    value={String(runtimeStats?.confidence_threshold ?? "0.90")}
+                    value={runtimeStats?.confidence_threshold !== undefined ? String(runtimeStats.confidence_threshold) : "—"}
                     readOnly
                   />
                   <p className="text-[11px] text-muted-foreground mt-1">Predictions below this score trigger Gemini Vision second-opinion / officer escalation.</p>
@@ -107,15 +107,17 @@ export default function AdminSettingsPage() {
                   <h4 className="font-semibold text-sm text-foreground">
                     Disease Classifier ({runtimeStats?.disease_model_arch || "ConvNeXt-Tiny"})
                   </h4>
-                  <p className="text-xs text-muted-foreground">
-                    best_disease_model.pth + Orange Specialist • {runtimeStats?.disease_classes ?? 67} Unique Disease Classes
+                    <p className="text-xs text-muted-foreground">
+                    best_disease_model.pth + Orange Specialist • {runtimeStats?.disease_classes ?? "—"} Unique Disease Classes
                   </p>
                 </div>
                 <Badge
-                  variant={runtimeStats?.disease_model_status === "loaded" ? "default" : "secondary"}
-                  className={runtimeStats?.disease_model_status === "loaded" ? "bg-emerald-600 text-white text-xs" : "text-xs"}
+                  variant={runtimeStats?.disease_model_status?.includes("loaded") ? "default" : "secondary"}
+                  className={runtimeStats?.disease_model_status?.includes("loaded") ? "bg-emerald-600 text-white text-xs" : "text-xs"}
                 >
-                  {runtimeStats?.disease_model_status || (loading ? "Checking..." : "Offline")}
+                  {runtimeStats?.disease_model_status?.includes("loaded")
+                    ? "Loaded & Active"
+                    : runtimeStats?.disease_model_status || (loading ? "Checking..." : "Offline")}
                 </Badge>
               </div>
 

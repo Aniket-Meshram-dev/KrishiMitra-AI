@@ -307,8 +307,11 @@ class ApiClient {
     return res.json();
   }
 
-  async getSchemes() {
-    const res = await fetch(`${getApiBaseUrl()}/schemes`);
+  async getSchemes(lang?: string) {
+    const activeLang = this.getActiveLang(lang);
+    const res = await fetch(`${getApiBaseUrl()}/schemes?lang=${activeLang}`, {
+      headers: this.getHeaders(false, activeLang),
+    });
     if (!res.ok) throw new Error("Failed to fetch schemes");
     return res.json();
   }

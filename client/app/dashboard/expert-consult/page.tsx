@@ -46,7 +46,10 @@ function ConsultationContent() {
       const stored = localStorage.getItem("krishimitra_user")
       if (stored) {
         try {
-          setCurrentUser(JSON.parse(stored))
+          const u = JSON.parse(stored)
+          setCurrentUser(u)
+          if (u?.district) setDistrict(u.district)
+          if (!searchParams.get("crop") && u?.primary_crop) setCrop(u.primary_crop)
         } catch {
           // ignore
         }

@@ -30,7 +30,7 @@ export default function SchemesPage() {
 
   const loadSchemes = async () => {
     try {
-      const res = await apiClient.getSchemes()
+      const res = await apiClient.getSchemes(language)
       setSchemes(res.schemes || [])
     } catch (e) {
       console.error(e)

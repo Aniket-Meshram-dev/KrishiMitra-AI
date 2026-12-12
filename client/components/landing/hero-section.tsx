@@ -101,14 +101,14 @@ export function HeroSection() {
     farmers: number | null
     scans: number | null
     soilRecords: number | null
-    diseaseClasses: number
+    diseaseClasses: number | null
   }>({
     districts: 36,
     crops: 39,
     farmers: null,
     scans: null,
     soilRecords: null,
-    diseaseClasses: 67,
+    diseaseClasses: null,
   })
   const [heroWeather, setHeroWeather] = useState<any>(null)
   const [heroMandi, setHeroMandi] = useState<any>(null)
@@ -132,7 +132,7 @@ export function HeroSection() {
             farmers: data.farmers_count ?? null,
             scans: data.scans_count ?? null,
             soilRecords: data.soil_records_count ?? null,
-            diseaseClasses: data.disease_classes ?? 67,
+            diseaseClasses: data.disease_classes ?? null,
           })
         }
       })
@@ -435,7 +435,9 @@ export function HeroSection() {
                     </div>
                   </div>
                   <div className="bg-emerald-500/10 rounded-lg p-2 text-center">
-                    <div className="text-base font-bold text-emerald-600">{liveStats.diseaseClasses}</div>
+                    <div className="text-base font-bold text-emerald-600">
+                      {liveStats.diseaseClasses !== null ? liveStats.diseaseClasses : "—"}
+                    </div>
                     <div className="text-[11px] text-muted-foreground">Disease Classes</div>
                   </div>
                 </div>
