@@ -4,34 +4,31 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react"
 
 export type AppLang = "mr" | "hi" | "en"
 
-function scoreVoiceForLang(voice: SpeechSynthesisVoice, lang: AppLang): number {
-  const vLang = (voice.lang || "").toLowerCase()
+function isGoogleHindiIndiaVoice(voice: SpeechSynthesisVoice): boolean {
+  const vLang = (voice.lang || "").toLowerCase().replace("_", "-")
   const vName = (voice.name || "").toLowerCase()
   const isGoogle = vName.includes("google")
-  const isGoogleHindi =
+  return (
     isGoogle &&
     (vLang === "hi-in" || vLang.startsWith("hi") || vName.includes("हिन्दी") || vName.includes("hindi"))
+  )
+}
+
+function scoreVoiceForLang(voice: SpeechSynthesisVoice, _lang: AppLang): number {
+  const vLang = (voice.lang || "").toLowerCase().replace("_", "-")
+  const vName = (voice.name || "").toLowerCase()
+
+  // Strictly pin Google हिन्दी (hi-IN) across every page and language in the project
+  if (isGoogleHindiIndiaVoice(voice)) return 1000
+
   let score = 0
+  if (vLang === "hi-in") score += 300
+  else if (vLang.startsWith("hi")) score += 260
+  else if (vLang === "mr-in" || vLang.startsWith("mr")) score += 200
+  else if (vLang === "en-in") score += 160
+  else if (vLang.endsWith("-in")) score += 100
 
-  if (lang === "mr") {
-    if (isGoogle && (vLang === "mr-in" || vLang.startsWith("mr"))) score += 220
-    else if (isGoogleHindi) score += 200
-    else if (vLang === "mr-in" || vLang.startsWith("mr")) score += 140
-    else if (vLang === "hi-in" || vLang.startsWith("hi")) score += 110
-    else if (vLang.endsWith("-in")) score += 40
-  } else if (lang === "hi") {
-    if (isGoogleHindi) score += 220
-    else if (vLang === "hi-in" || vLang.startsWith("hi")) score += 150
-    else if (vLang === "mr-in" || vLang.startsWith("mr")) score += 80
-    else if (vLang.endsWith("-in")) score += 40
-  } else {
-    if (isGoogle && vLang === "en-in") score += 210
-    else if (isGoogle && vLang.startsWith("en")) score += 180
-    else if (vLang === "en-in") score += 140
-    else if (vLang.startsWith("en")) score += 100
-  }
-
-  if (vName.includes("natural") || vName.includes("neural") || isGoogle) {
+  if (vName.includes("natural") || vName.includes("neural") || vName.includes("google")) {
     score += 20
   }
   return score
@@ -56,8 +53,8 @@ function splitSpeechChunks(rawText: string, lang: AppLang): string[] {
   const clean = normalizeTextForSpeech(rawText, lang)
   if (!clean) return []
 
-  // Keep Devanagari chunks <= 95 chars (~850 URL bytes) so remote Google हिन्दी never drops long items
-  const maxLen = lang === "en" ? 160 : 95
+  // Keep chunks compact so remote Google हिन्दी (hi-IN) never truncates long items
+  const maxLen = lang === "en" ? 130 : 95
   const sentences = clean.split(/(?<=[.।?!,])\s+/)
   const chunks: string[] = []
   let buffer = ""
@@ -175,7 +172,9 @@ export function useSpeechTts(lang: AppLang) {
       const sortedLive = [...liveList].sort(
         (a, b) => scoreVoiceForLang(b, lang) - scoreVoiceForLang(a, lang)
       )
+      const pinnedGoogleHindi = sortedLive.find(isGoogleHindiIndiaVoice) || null
       const primaryVoice =
+        pinnedGoogleHindi ||
         sortedLive.find((v) => v.voiceURI === selectedVoiceURI) ||
         sortedLive[0] ||
         orderedVoices[0] ||
@@ -184,10 +183,11 @@ export function useSpeechTts(lang: AppLang) {
         sortedLive.find(
           (v) =>
             v.localService &&
-            (v.lang.toLowerCase().startsWith(lang) ||
-              (lang === "mr" && v.lang.toLowerCase().startsWith("hi")))
+            (v.lang.toLowerCase().startsWith("hi") ||
+              v.lang.toLowerCase().startsWith("mr") ||
+              v.lang.toLowerCase().startsWith("en-in"))
         ) || null
-      const fallbackLocale = lang === "mr" ? "mr-IN" : lang === "hi" ? "hi-IN" : "en-IN"
+      const fallbackLocale = "hi-IN"
 
       setSpeakingId(id)
       let idx = 0
