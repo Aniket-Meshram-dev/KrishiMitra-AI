@@ -1945,9 +1945,17 @@ def test_admin_connected_overview_reports_assign_and_settings():
         assert r_ov.json()["counts"]["total_officers"] >= 1
         assert len(r_ov.json()["daily_activity"]) == 7
 
-        r_rep = client.get("/api/v1/admin/reports", headers={"Authorization": f"Bearer {admin_tok}"})
+        r_rep = client.get("/api/v1/admin/reports?lang=mr", headers={"Authorization": f"Bearer {admin_tok}"})
         assert r_rep.status_code == 200
-        assert "district_breakdown" in r_rep.json()
+        rep_body = r_rep.json()
+        assert "district_breakdown" in rep_body
+        assert "soil_averages" in rep_body
+        assert "unlinked_scans" in rep_body["summary"]
+        assert "total_crop_advisories" in rep_body["summary"]
+        if rep_body["district_breakdown"]:
+            assert "district_label" in rep_body["district_breakdown"][0]
+        if rep_body["top_crops"]:
+            assert "crop_label" in rep_body["top_crops"][0]
 
         # 3. Admin inspects Farmer Directory & Activity (including localized fields & real counts)
         r_farmers = client.get("/api/v1/admin/farmers?lang=hi", headers={"Authorization": f"Bearer {admin_tok}"})

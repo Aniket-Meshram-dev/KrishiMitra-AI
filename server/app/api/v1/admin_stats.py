@@ -563,6 +563,27 @@ def _localize_season_or_mode(raw_val: Optional[str], lang: str) -> str:
     return val
 
 
+def _canonical_crop_key(raw_crop: Optional[str]) -> str:
+    val = (raw_crop or "").strip()
+    if not val:
+        return ""
+    low = val.lower()
+    for ck, meta in CROP_METADATA.items():
+        disp = (meta.get("displayName") or "").strip()
+        names = meta.get("names") or {}
+        if low in {
+            ck.lower(),
+            ck.replace("_", " ").lower(),
+            disp.lower(),
+            disp.lower().split("(")[0].strip(),
+            (names.get("en") or "").lower(),
+            (names.get("hi") or "").lower(),
+            (names.get("mr") or "").lower(),
+        }:
+            return disp or ck.replace("_", " ").title()
+    return val.title() if val.isascii() else val
+
+
 def _localize_crop_name(raw_crop: Optional[str], lang: str) -> str:
     val = (raw_crop or "").strip()
     if not val:
@@ -575,6 +596,7 @@ def _localize_crop_name(raw_crop: Optional[str], lang: str) -> str:
             ck.lower(),
             ck.replace("_", " ").lower(),
             disp.lower(),
+            disp.lower().split("(")[0].strip(),
             (names.get("en") or "").lower(),
             (names.get("hi") or "").lower(),
             (names.get("mr") or "").lower(),
@@ -1699,10 +1721,13 @@ def delete_official_advisory(
 
 @router.get("/admin/reports")
 def get_admin_reports(
+    lang: Optional[str] = Query(None),
+    accept_language: Optional[str] = Header(None, alias="Accept-Language"),
     admin_user: User = Depends(_require_admin),
     db: Session = Depends(get_db),
 ):
     """Detailed agronomic & platform surveillance analytics aggregated strictly from PostgreSQL."""
+    resolved_lang = _resolve_lang(lang, accept_language)
     farmers = db.query(User).filter(User.role == "farmer").all()
     officers = db.query(User).filter(User.role == "officer").all()
     farms = db.query(Farm).all()
@@ -1713,61 +1738,122 @@ def get_admin_reports(
 
     farmer_by_id = {f.id: f for f in farmers}
     healthy = sum(1 for s in scans if "healthy" in (s.disease_predicted or "").lower())
-    uncertain = sum(1 for s in scans if bool(s.is_uncertain))
+    uncertain = sum(
+        1
+        for s in scans
+        if bool(s.is_uncertain)
+        or (
+            "healthy" not in (s.disease_predicted or "").lower()
+            and any(tok in (s.disease_predicted or "").lower() for tok in ("unknown", "not a clear", "mismatch", "uncertain"))
+        )
+    )
     infected = max(0, len(scans) - healthy - uncertain)
     resolved_tkt = sum(1 for t in tickets if (t.status or "").lower() in ("resolved", "answered", "closed"))
 
     soil_scores = [float(s.soil_health_score) for s in soils if s.soil_health_score is not None]
     avg_soil = round(sum(soil_scores) / len(soil_scores), 1) if soil_scores else 0.0
+    n_vals = [float(s.nitrogen_kg_ha) for s in soils if s.nitrogen_kg_ha is not None]
+    p_vals = [float(s.phosphorus_kg_ha) for s in soils if s.phosphorus_kg_ha is not None]
+    k_vals = [float(s.potassium_kg_ha) for s in soils if s.potassium_kg_ha is not None]
+    ph_vals = [float(s.ph_level) for s in soils if s.ph_level is not None]
+    soil_averages = {
+        "avg_n": round(sum(n_vals) / len(n_vals), 1) if n_vals else None,
+        "avg_p": round(sum(p_vals) / len(p_vals), 1) if p_vals else None,
+        "avg_k": round(sum(k_vals) / len(k_vals), 1) if k_vals else None,
+        "avg_ph": round(sum(ph_vals) / len(ph_vals), 2) if ph_vals else None,
+    }
 
     district_breakdown, unlinked_scans = _aggregate_district_activity(farmers, scans, tickets, farmer_by_id)
+    for drow in district_breakdown:
+        raw_d = drow.get("district") or ""
+        _, dm = get_district_meta(raw_d) if raw_d else (None, {})
+        drow["district_label"] = dm.get(resolved_lang) or dm.get("name") or raw_d
 
-    # Top detected diseases with average confidence (normalized to 0-100%)
-    disease_buckets: Dict[tuple, List[float]] = {}
+    # Top detected diseases with localized labels & average confidence (0-100%)
+    _citrus_crop_labels = {
+        "citrus (lemon/orange)": {"en": "Citrus (Lemon/Orange)", "hi": "नींबू / संतरा", "mr": "लिंबू / संत्रा"},
+        "citrus (lemon/lime)": {"en": "Citrus (Lemon/Lime)", "hi": "नींबू / मौसंबी", "mr": "लिंबू / मोसंबी"},
+    }
+    disease_buckets: Dict[tuple, Dict[str, Any]] = {}
     for s in scans:
         pair = _clean_disease_pair(s.crop, s.disease_predicted)
         if not pair:
             continue
+        c_loc, d_loc = localize_scan_fields(pair[0], pair[1], resolved_lang)
+        if not c_loc or c_loc.strip().lower() == pair[0].strip().lower():
+            fallback_citrus = _citrus_crop_labels.get(pair[0].strip().lower())
+            if fallback_citrus:
+                c_loc = fallback_citrus.get(resolved_lang) or c_loc
+            else:
+                c_loc = _localize_crop_name(pair[0], resolved_lang) or c_loc
+        key_pair = (c_loc or pair[0], d_loc or pair[1])
         raw_c = float(s.confidence or 0.0)
         norm_c = raw_c * 100.0 if 0.0 < raw_c <= 1.0 else raw_c
-        disease_buckets.setdefault(pair, []).append(norm_c)
+        b = disease_buckets.setdefault(
+            key_pair,
+            {
+                "crop": pair[0],
+                "crop_label": key_pair[0],
+                "disease": pair[1],
+                "disease_label": key_pair[1],
+                "confs": [],
+            },
+        )
+        b["confs"].append(norm_c)
 
     top_diseases = sorted(
         [
             {
-                "crop": k[0],
-                "disease": k[1],
-                "count": len(confs),
-                "avg_confidence": round(sum(confs) / len(confs), 1) if confs else 0.0,
+                "crop": b["crop"],
+                "crop_label": b["crop_label"],
+                "disease": b["disease"],
+                "disease_label": b["disease_label"],
+                "count": len(b["confs"]),
+                "avg_confidence": round(sum(b["confs"]) / len(b["confs"]), 1) if b["confs"] else 0.0,
             }
-            for k, confs in disease_buckets.items()
+            for b in disease_buckets.values()
         ],
         key=lambda x: x["count"],
         reverse=True,
     )[:10]
 
-    # Top crops from Farm profiles + Recommendations
+    # Top crops from Farm profiles + Recommendations (deduplicated via canonical crop key)
     crop_counter: Counter = Counter()
     for fm in farms:
         for c in _parse_crops_list(fm.active_crops_json):
-            crop_counter[c] += 1
+            ck = _canonical_crop_key(c)
+            if ck:
+                crop_counter[ck] += 1
     for cr in crop_recs:
         if cr.top_crop:
-            crop_counter[cr.top_crop.strip().title()] += 1
-    top_crops = [{"crop": c, "count": n} for c, n in crop_counter.most_common(8)]
+            ck = _canonical_crop_key(cr.top_crop)
+            if ck:
+                crop_counter[ck] += 1
+    top_crops = [
+        {"crop": c, "crop_label": _localize_crop_name(c, resolved_lang), "count": n}
+        for c, n in crop_counter.most_common(10)
+    ]
 
     officer_perf = []
     for off in officers:
         assigned = sum(1 for t in tickets if t.assigned_officer_id == off.id)
-        resolved = sum(1 for t in tickets if t.assigned_officer_id == off.id and (t.status or "").lower() in ("resolved", "answered"))
+        resolved = sum(
+            1
+            for t in tickets
+            if t.assigned_officer_id == off.id and (t.status or "").lower() in ("resolved", "answered", "closed")
+        )
+        raw_od = (off.district or "Maharashtra").strip()
+        _, odm = get_district_meta(raw_od) if raw_od else (None, {})
         officer_perf.append({
             "id": off.id,
             "name": off.name,
-            "district": off.district or "Maharashtra",
+            "district": raw_od,
+            "district_label": odm.get(resolved_lang) or odm.get("name") or raw_od,
             "department_id": getattr(off, "department_id", None) or "",
             "is_active": getattr(off, "is_active", True) is not False,
             "assigned": assigned,
             "resolved": resolved,
+            "resolution_rate_pct": round((resolved / assigned) * 100, 1) if assigned > 0 else 0.0,
         })
 
     return {
@@ -1776,15 +1862,18 @@ def get_admin_reports(
             "healthy_scans": healthy,
             "infected_scans": infected,
             "uncertain_scans": uncertain,
+            "unlinked_scans": unlinked_scans,
             "health_rate_pct": round((healthy / len(scans)) * 100, 1) if scans else 0.0,
             "total_soil": len(soils),
             "avg_soil_score": avg_soil,
+            "total_crop_advisories": len(crop_recs),
             "total_tickets": len(tickets),
             "resolved_tickets": resolved_tkt,
             "resolution_rate_pct": round((resolved_tkt / len(tickets)) * 100, 1) if tickets else 0.0,
             "farmers_count": len(farmers),
             "officers_count": len(officers),
         },
+        "soil_averages": soil_averages,
         "district_breakdown": district_breakdown,
         "top_diseases": top_diseases,
         "top_crops": top_crops,

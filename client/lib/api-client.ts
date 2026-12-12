@@ -585,8 +585,9 @@ class ApiClient {
     return res.json();
   }
 
-  async getAdminReports() {
-    return this.get("/admin/reports");
+  async getAdminReports(lang?: string) {
+    const activeLang = this.getActiveLang(lang);
+    return this.get(`/admin/reports?lang=${encodeURIComponent(activeLang)}`);
   }
 
   async getAdminSettings() {
