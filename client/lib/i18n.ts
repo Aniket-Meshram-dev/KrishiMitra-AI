@@ -270,6 +270,7 @@ export const dictionaries = {
       "weatherUnavailableTitle": "थेट हवामान तात्पुरते अनुपलब्ध",
       "weatherOfflineDesc": "कृपया हवामान पृष्ठावर तपासा किंवा पुन्हा प्रयत्न करा.",
       "mandiEmpty": "आज या जिल्ह्यातील APMC नोंदी उपलब्ध नाहीत (बाजार सुट्टी असू शकते).",
+      "mandiFetchError": "APMC दर लोड होऊ शकले नाहीत — पुन्हा प्रयत्न करा.",
       "mandiLiveBadge": "थेट APMC",
       "mandiCachedBadge": "शेवटचे दर",
       "myCropBadge": "तुमचे पीक",
@@ -288,7 +289,8 @@ export const dictionaries = {
       "savingProfile": "जतन होत आहे...",
       "notificationsTitle": "सूचना व सल्ला अलर्ट",
       "noNotifications": "कोणत्याही नवीन सूचना नाहीत.",
-      "todayBriefingTitle": "आजचा शेती सल्ला सारांश"
+      "todayBriefingTitle": "आजचा शेती सल्ला सारांश",
+      "selectCropPrompt": "पीक निवडा"
     },
     "chatbot": {
       "title": "कृषी मित्र AI सल्लागार",
@@ -943,6 +945,7 @@ export const dictionaries = {
       "weatherUnavailableTitle": "लाइव मौसम अस्थायी रूप से अनुपलब्ध",
       "weatherOfflineDesc": "कृपया मौसम पृष्ठ देखें या पुनः प्रयास करें।",
       "mandiEmpty": "आज इस जिले के APMC भाव उपलब्ध नहीं हैं (मंडी अवकाश हो सकता है)।",
+      "mandiFetchError": "APMC भाव लोड नहीं हो सके — पुनः प्रयास करें।",
       "mandiLiveBadge": "लाइव APMC",
       "mandiCachedBadge": "अंतिम भाव",
       "myCropBadge": "आपकी फसल",
@@ -961,7 +964,8 @@ export const dictionaries = {
       "savingProfile": "सहेजा जा रहा है...",
       "notificationsTitle": "अलर्ट एवं सूचनाएं",
       "noNotifications": "कोई नई सूचना नहीं है।",
-      "todayBriefingTitle": "आज की कृषि कार्रवाई सारांश"
+      "todayBriefingTitle": "आज की कृषि कार्रवाई सारांश",
+      "selectCropPrompt": "फसल चुनें"
     },
     "chatbot": {
       "title": "कृषि मित्र AI सलाहकार",
@@ -1616,6 +1620,7 @@ export const dictionaries = {
       "weatherUnavailableTitle": "Live weather temporarily unavailable",
       "weatherOfflineDesc": "Check the Weather tab or retry shortly.",
       "mandiEmpty": "No APMC arrivals reported today (market may be closed).",
+      "mandiFetchError": "Could not load APMC rates — please retry.",
       "mandiLiveBadge": "Live APMC",
       "mandiCachedBadge": "Last Traded",
       "myCropBadge": "Your Crop",
@@ -1634,7 +1639,8 @@ export const dictionaries = {
       "savingProfile": "Saving...",
       "notificationsTitle": "Alerts & Replies",
       "noNotifications": "No active alerts right now.",
-      "todayBriefingTitle": "Today's Farm Briefing"
+      "todayBriefingTitle": "Today's Farm Briefing",
+      "selectCropPrompt": "Select Crop"
     },
     "chatbot": {
       "title": "KrishiMitra AI Assistant",

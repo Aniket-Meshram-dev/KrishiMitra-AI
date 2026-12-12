@@ -31,6 +31,7 @@ import {
   History,
   Bot,
   Award,
+  Stethoscope,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useLanguage } from "@/lib/language-context"
@@ -81,6 +82,11 @@ const sidebarItems = [
     href: "/dashboard/queries",
     id: "queries",
     icon: History,
+  },
+  {
+    href: "/dashboard/expert-consult",
+    id: "expertConsult",
+    icon: Stethoscope,
   },
   {
     href: "/dashboard/schemes",

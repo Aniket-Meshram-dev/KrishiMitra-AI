@@ -40,6 +40,7 @@ import {
   Pencil,
   Sparkles,
   Loader2,
+  RefreshCw,
 } from "lucide-react"
 import { useLanguage } from "@/lib/language-context"
 import { apiClient } from "@/lib/api-client"
@@ -91,14 +92,16 @@ function WeatherGlyph({ icon, className }: { icon?: string; className?: string }
 }
 
 export function FarmerDashboardContent() {
-  const { lang, t } = useLanguage()
+  const { lang, isInitialized, t } = useLanguage()
   const [currentUser, setCurrentUser] = useState<any>(null)
   const [dashboardStats, setDashboardStats] = useState<any>(null)
   const [publicStats, setPublicStats] = useState<any>(null)
   const [liveWeather, setLiveWeather] = useState<any>(null)
   const [liveMandi, setLiveMandi] = useState<any>(null)
+  const [savedPlaceLabel, setSavedPlaceLabel] = useState<string>("")
   const [officialAdvisories, setOfficialAdvisories] = useState<any[]>([])
   const [isLoading, setIsLoading] = useState(true)
+  const [isRefreshingLive, setIsRefreshingLive] = useState(false)
   const [refreshTick, setRefreshTick] = useState(0)
 
   // Quick Edit Farm Profile dialog state
@@ -112,6 +115,7 @@ export function FarmerDashboardContent() {
   const [profileErr, setProfileErr] = useState<string | null>(null)
 
   useEffect(() => {
+    if (!isInitialized) return
     let isMounted = true
 
     async function loadData() {
@@ -130,17 +134,6 @@ export function FarmerDashboardContent() {
       }
 
       try {
-        const [stats, pub] = await Promise.all([
-          apiClient.getFarmerDashboardStats(lang).catch(() => null),
-          apiClient.getPublicStats().catch(() => null),
-        ])
-        if (isMounted && stats) {
-          setDashboardStats(stats)
-        }
-        if (isMounted && pub) {
-          setPublicStats(pub)
-        }
-
         let district = userObj?.district || "Nashik"
         let taluka = userObj?.taluka || ""
         let village = ""
@@ -154,6 +147,21 @@ export function FarmerDashboardContent() {
               if (typeof sp?.village === "string") village = sp.village
             } catch {}
           }
+        }
+        const immediateLabel = [village, taluka, district].filter(Boolean).join(", ")
+        if (isMounted && immediateLabel) {
+          setSavedPlaceLabel(immediateLabel)
+        }
+
+        const [stats, pub] = await Promise.all([
+          apiClient.getFarmerDashboardStats(lang).catch(() => null),
+          apiClient.getPublicStats().catch(() => null),
+        ])
+        if (isMounted && stats) {
+          setDashboardStats(stats)
+        }
+        if (isMounted && pub) {
+          setPublicStats(pub)
         }
 
         const isMobileDevice =
@@ -204,7 +212,10 @@ export function FarmerDashboardContent() {
           setOfficialAdvisories(advRes.advisories)
         }
       } finally {
-        if (isMounted) setIsLoading(false)
+        if (isMounted) {
+          setIsLoading(false)
+          setIsRefreshingLive(false)
+        }
       }
     }
 
@@ -212,7 +223,12 @@ export function FarmerDashboardContent() {
     return () => {
       isMounted = false
     }
-  }, [lang, refreshTick])
+  }, [lang, isInitialized, refreshTick])
+
+  const triggerManualRefresh = () => {
+    setIsRefreshingLive(true)
+    setRefreshTick((n) => n + 1)
+  }
 
   const openEditProfile = () => {
     let savedDistrict = currentUser?.district || "Nashik"
@@ -281,7 +297,7 @@ export function FarmerDashboardContent() {
 
   const cleanName = currentUser?.name?.replace(/\s*\([^)]*\)/g, "") || t("roles.farmer")
   const districtName = liveWeather?.canonical_district || currentUser?.district || "Nashik"
-  const welcomeLocation = liveWeather?.location_label || t(`districts.${districtName}`, districtName)
+  const welcomeLocation = liveWeather?.location_label || savedPlaceLabel || t(`districts.${districtName}`, districtName)
   const supportedCropsCount = publicStats?.supported_crops ?? 39
   const diseaseClassesCount = publicStats?.disease_classes
   const primaryCrops: string[] = Array.isArray(dashboardStats?.primary_crops)
@@ -378,7 +394,7 @@ export function FarmerDashboardContent() {
               🌱 {welcomeLocation}, Maharashtra
               <Pencil className="w-2.5 h-2.5 ml-0.5 opacity-75" />
             </Badge>
-            {primaryCrops.length > 0 && (
+            {primaryCrops.length > 0 ? (
               <Badge
                 variant="outline"
                 onClick={openEditProfile}
@@ -387,15 +403,24 @@ export function FarmerDashboardContent() {
               >
                 🌾 {primaryCrops[0]}
               </Badge>
+            ) : (
+              <Badge
+                variant="outline"
+                onClick={openEditProfile}
+                className="text-xs bg-background/60 cursor-pointer hover:border-primary/50 gap-1 text-muted-foreground"
+                title={t("dashboard.editProfile")}
+              >
+                + {t("dashboard.selectCropPrompt")}
+              </Badge>
             )}
-            {totalTickets > 0 && (
-              <Link href="/dashboard/queries?type=consultation">
-                <Badge variant="secondary" className="text-xs cursor-pointer hover:bg-secondary/80 gap-1">
-                  <MessageSquareText className="w-3 h-3" />
-                  {resolvedTickets}/{totalTickets} {t("dashboard.expertResponses")}
-                </Badge>
-              </Link>
-            )}
+            <Link href={totalTickets > 0 ? "/dashboard/queries?type=consultation" : "/dashboard/expert-consult"}>
+              <Badge variant="secondary" className="text-xs cursor-pointer hover:bg-secondary/80 gap-1">
+                <MessageSquareText className="w-3 h-3" />
+                {totalTickets > 0
+                  ? `${resolvedTickets}/${totalTickets} ${t("dashboard.expertResponses")}`
+                  : t("sidebar.expertConsult")}
+              </Badge>
+            </Link>
             <Popover>
               <PopoverTrigger asChild>
                 <Button
@@ -709,18 +734,29 @@ export function FarmerDashboardContent() {
       <div className="grid lg:grid-cols-3 gap-6">
         <Card className="border-border/60 bg-card/80 backdrop-blur-md lg:col-span-1">
           <CardHeader className="pb-3">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <CardTitle className="text-base flex items-center gap-2">
                 <Cloud className="w-5 h-5 text-blue-500" />
                 {t("dashboard.weatherTitle")}
               </CardTitle>
-              {liveWeather?.is_live && weatherSourceTag && (
-                <Badge variant="success" className="text-[11px]">
-                  {weatherSourceTag}
-                </Badge>
-              )}
+              <div className="flex items-center gap-1.5">
+                {liveWeather?.is_live && weatherSourceTag && (
+                  <Badge variant="success" className="text-[11px]">
+                    {weatherSourceTag}
+                  </Badge>
+                )}
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="h-7 w-7 rounded-lg"
+                  onClick={triggerManualRefresh}
+                  title={t("common.retry")}
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingLive ? "animate-spin text-primary" : "text-muted-foreground"}`} />
+                </Button>
+              </div>
             </div>
-            <CardDescription>{liveWeather?.location_label || liveWeather?.district || districtName}, Maharashtra</CardDescription>
+            <CardDescription>{welcomeLocation}, Maharashtra</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             {isLoading && !liveWeather ? (
@@ -730,9 +766,13 @@ export function FarmerDashboardContent() {
                 <Skeleton className="h-12 rounded-xl" />
               </div>
             ) : !liveWeather || (!liveWeather.is_live && !liveWeather.current) ? (
-              <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-900 dark:text-amber-200 space-y-2">
+              <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-900 dark:text-amber-200 space-y-2.5">
                 <p className="font-semibold">{t("dashboard.weatherUnavailableTitle")}</p>
                 <p className="opacity-90">{liveWeather?.spray_advisory || t("dashboard.weatherOfflineDesc")}</p>
+                <Button size="sm" variant="outline" onClick={triggerManualRefresh} className="h-7 text-xs gap-1.5 rounded-lg">
+                  <RefreshCw className={`w-3 h-3 ${isRefreshingLive ? "animate-spin" : ""}`} />
+                  {t("common.retry")}
+                </Button>
               </div>
             ) : (
               <>
@@ -935,6 +975,14 @@ export function FarmerDashboardContent() {
                   <Skeleton className="h-16 rounded-xl" />
                   <Skeleton className="h-16 rounded-xl" />
                   <Skeleton className="h-16 rounded-xl" />
+                </div>
+              ) : !liveMandi ? (
+                <div className="flex items-center justify-between gap-2 p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-900 dark:text-amber-200">
+                  <span>{t("dashboard.mandiFetchError")}</span>
+                  <Button size="sm" variant="outline" onClick={triggerManualRefresh} className="h-7 text-xs gap-1 rounded-lg flex-shrink-0">
+                    <RefreshCw className={`w-3 h-3 ${isRefreshingLive ? "animate-spin" : ""}`} />
+                    {t("common.retry")}
+                  </Button>
                 </div>
               ) : sortedMandiCommodities.length === 0 ? (
                 <p className="text-xs text-muted-foreground p-3 rounded-xl bg-muted/30 border border-border/40">

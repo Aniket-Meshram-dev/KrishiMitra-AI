@@ -6,6 +6,7 @@ import { Language, LOCALES, LocaleConfig, translate, formatNumber as fmtNum, for
 interface LanguageContextType {
   lang: Language
   language: Language
+  isInitialized: boolean
   locale: LocaleConfig
   setLanguage: (l: Language) => void
   setLang: (l: Language) => void
@@ -87,6 +88,7 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
   const value: LanguageContextType = {
     lang,
     language: lang,
+    isInitialized,
     locale: LOCALES[lang] || LOCALES.mr,
     setLanguage,
     setLang: setLanguage,
@@ -111,6 +113,7 @@ export function useLanguage() {
     return {
       lang: fallbackLang,
       language: fallbackLang,
+      isInitialized: true,
       locale: LOCALES.mr,
       setLanguage: () => {},
       setLang: () => {},
