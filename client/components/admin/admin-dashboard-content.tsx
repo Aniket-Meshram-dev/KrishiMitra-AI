@@ -57,6 +57,7 @@ export function AdminDashboardContent() {
   const recentFarmers: any[] = overview?.recent_farmers || []
   const topDiseases: any[] = overview?.top_diseases || []
   const topDistricts: any[] = overview?.top_districts || []
+  const unlinkedScans: number = Number(counts.unlinked_scans || 0)
 
   const statsCards = [
     {
@@ -70,10 +71,10 @@ export function AdminDashboardContent() {
           ? `${counts.active_farmers_count ?? 0} सक्रिय शेतकरी`
           : language === "hi"
             ? `${counts.active_farmers_count ?? 0} सक्रिय किसान`
-            : `${counts.active_farmers_count ?? 0} active farmer profiles`,
+            : `${counts.active_farmers_count ?? 0} active farmer ${counts.active_farmers_count === 1 ? "account" : "accounts"}`,
     },
     {
-      title: t("admin.officersLink", "Extension Officers"),
+      title: t("admin.officersLink", "Agricultural Officers"),
       value: counts.total_officers ?? 0,
       href: "/admin/officers",
       icon: UserCheck,
@@ -83,7 +84,7 @@ export function AdminDashboardContent() {
           ? `${counts.active_officers ?? 0} कार्यरत अधिकारी`
           : language === "hi"
             ? `${counts.active_officers ?? 0} सक्रिय अधिकारी`
-            : `${counts.active_officers ?? 0} active KVK staff`,
+            : `${counts.active_officers ?? 0} active field staff`,
     },
     {
       title: t("admin.queriesCount"),
@@ -93,10 +94,10 @@ export function AdminDashboardContent() {
       color: "bg-amber-500/10 text-amber-600",
       description:
         language === "mr"
-          ? `${counts.pending_tickets ?? 0} प्रलंबित · ${counts.resolved_tickets ?? 0} सोडवलेले`
+          ? `${counts.pending_tickets ?? 0} प्रतीक्षेत · ${counts.resolved_tickets ?? 0} सोडवलेले`
           : language === "hi"
-            ? `${counts.pending_tickets ?? 0} लंबित · ${counts.resolved_tickets ?? 0} सुलझाए`
-            : `${counts.pending_tickets ?? 0} pending · ${counts.resolved_tickets ?? 0} resolved`,
+            ? `${counts.pending_tickets ?? 0} प्रतीक्षारत · ${counts.resolved_tickets ?? 0} सुलझाए`
+            : `${counts.pending_tickets ?? 0} waiting · ${counts.resolved_tickets ?? 0} answered`,
     },
     {
       title: t("sidebar.diseaseDetection"),
@@ -106,10 +107,10 @@ export function AdminDashboardContent() {
       color: "bg-rose-500/10 text-rose-600",
       description:
         language === "mr"
-          ? `${counts.infected_scans ?? 0} रोगबाधित · ${counts.healthy_scans ?? 0} निरोगी`
+          ? `${counts.infected_scans ?? 0} रोग आढळले · ${counts.healthy_scans ?? 0} निरोगी · ${counts.uncertain_scans ?? 0} अस्पष्ट फोटो`
           : language === "hi"
-            ? `${counts.infected_scans ?? 0} संक्रमित · ${counts.healthy_scans ?? 0} स्वस्थ`
-            : `${counts.infected_scans ?? 0} infected · ${counts.healthy_scans ?? 0} healthy`,
+            ? `${counts.infected_scans ?? 0} रोग मिले · ${counts.healthy_scans ?? 0} स्वस्थ · ${counts.uncertain_scans ?? 0} अस्पष्ट फोटो`
+            : `${counts.infected_scans ?? 0} disease · ${counts.healthy_scans ?? 0} healthy · ${counts.uncertain_scans ?? 0} unclear`,
     },
     {
       title: t("sidebar.soilHealth"),
@@ -119,10 +120,10 @@ export function AdminDashboardContent() {
       color: "bg-teal-500/10 text-teal-600",
       description:
         language === "mr"
-          ? `${counts.crop_recommendations_count ?? 0} पीक शिफारसी`
+          ? `${counts.crop_recommendations_count ?? 0} पीक सल्ले दिले`
           : language === "hi"
-            ? `${counts.crop_recommendations_count ?? 0} फसल अनुशंसाएं`
-            : `${counts.crop_recommendations_count ?? 0} crop advisories generated`,
+            ? `${counts.crop_recommendations_count ?? 0} फसल सलाह दी गई`
+            : `${counts.crop_recommendations_count ?? 0} crop suggestions saved`,
     },
     {
       title: t("admin.advisoriesCount"),
@@ -132,10 +133,10 @@ export function AdminDashboardContent() {
       color: "bg-primary/10 text-primary",
       description:
         language === "mr"
-          ? "शेतकरी डॅशबोर्डवर प्रसारित"
+          ? "शेतकरी पोर्टलवर सक्रिय सूचना"
           : language === "hi"
-            ? "किसान डैशबोर्ड पर प्रसारित"
-            : "Live broadcasts on Farmer Portal",
+            ? "किसान पोर्टल पर सक्रिय सूचनाएं"
+            : "Live alerts shown to farmers",
     },
   ]
 
@@ -143,7 +144,7 @@ export function AdminDashboardContent() {
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-8 max-w-7xl mx-auto">
-      {/* Unified SaaS Hero Command Banner with Nano Banana Art */}
+      {/* Unified SaaS Hero Banner with Nano Banana Art */}
       <motion.div
         initial={shouldReduceMotion ? false : { opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
@@ -152,7 +153,7 @@ export function AdminDashboardContent() {
       >
         <img
           src="/images/admin-command-banner.webp"
-          alt="Maharashtra precision agriculture command overview"
+          alt="Maharashtra farms overview"
           className="absolute inset-0 w-full h-full object-cover opacity-35"
         />
         <div className="absolute inset-0 bg-gradient-to-r from-emerald-950/95 via-emerald-900/85 to-emerald-800/75" />
@@ -163,13 +164,13 @@ export function AdminDashboardContent() {
               <Badge className="bg-white/15 hover:bg-white/20 text-emerald-100 border border-white/20 backdrop-blur-md">
                 <Sparkles className="w-3 h-3 mr-1" />
                 {language === "mr"
-                  ? "प्रशासक नियंत्रण कक्ष"
+                  ? "व्यवस्थापन पोर्टल"
                   : language === "hi"
-                    ? "प्रशासक नियंत्रण कक्ष"
-                    : "Admin Command Center"}
+                    ? "प्रबंधन पोर्टल"
+                    : "Management Portal"}
               </Badge>
               <Badge variant="outline" className="border-emerald-300/40 text-emerald-100 bg-emerald-950/40">
-                {language === "mr" ? "थेट डेटाबेस" : language === "hi" ? "लाइव डेटाबेस" : "Live Database"}
+                {language === "mr" ? "थेट माहिती" : language === "hi" ? "ताज़ा आंकड़े" : "Live Summary"}
               </Badge>
             </div>
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">{t("admin.title")}</h1>
@@ -185,12 +186,12 @@ export function AdminDashboardContent() {
               className="min-h-[42px] bg-white/10 hover:bg-white/20 text-white border-white/25"
             >
               <RefreshCw className={`w-4 h-4 mr-2 ${loading ? "animate-spin" : ""}`} />
-              {t("common.retry")}
+              {t("admin.refreshBtn", "Refresh")}
             </Button>
             <Link href="/admin/officers">
               <Button size="sm" className="min-h-[42px] bg-white text-emerald-950 hover:bg-emerald-50 font-semibold gap-1.5">
                 <UserCheck className="w-4 h-4" />
-                {t("admin.officersLink", "Extension Officers")}
+                {t("admin.officersLink", "Agricultural Officers")}
               </Button>
             </Link>
             <Link href="/admin/reports">
@@ -238,7 +239,7 @@ export function AdminDashboardContent() {
         })}
       </div>
 
-      {/* Connected Surveillance Strip: Top Diseases & District Hotspots */}
+      {/* Disease Summary & District Activity */}
       <div className="grid lg:grid-cols-2 gap-6">
         <Card className="border-border/60 bg-card/85 backdrop-blur-sm rounded-2xl shadow-sm">
           <CardHeader className="flex flex-row items-center justify-between pb-3">
@@ -246,17 +247,17 @@ export function AdminDashboardContent() {
               <CardTitle className="text-base flex items-center gap-2">
                 <ShieldAlert className="w-4 h-4 text-rose-500" />
                 {language === "mr"
-                  ? "प्रमुख पिकांचे रोग निरीक्षण"
+                  ? "आढळलेले प्रमुख पीक रोग"
                   : language === "hi"
-                    ? "प्रमुख फसल रोग निगरानी"
-                    : "Top Detected Crop Diseases"}
+                    ? "पाए गए प्रमुख फसल रोग"
+                    : "Common Crop Diseases Found"}
               </CardTitle>
               <CardDescription>
                 {language === "mr"
-                  ? "शेतकरी स्कॅनमधून सर्वाधिक आढळलेले रोग"
+                  ? "शेतकऱ्यांच्या पानांच्या फोटो तपासणीतून दिसलेले रोग"
                   : language === "hi"
-                    ? "किसान स्कैन में सर्वाधिक पाए गए रोग"
-                    : "Most frequent non-healthy diagnoses across farmer leaf scans"}
+                    ? "किसानों की पत्तियों की जांच में सबसे ज्यादा मिले रोग"
+                    : "Top crop problems spotted across leaf scans"}
               </CardDescription>
             </div>
             <Link href="/admin/reports">
@@ -280,25 +281,29 @@ export function AdminDashboardContent() {
                     ? "सध्या कोणताही रोग प्रादुर्भाव नाही"
                     : language === "hi"
                       ? "अभी कोई रोग प्रकोप दर्ज नहीं है"
-                      : "No active disease outbreaks logged"
+                      : "No active crop diseases logged"
                 }
                 description={
                   language === "mr"
-                    ? "शेतकऱ्यांच्या स्कॅनमध्ये रोग आढळल्यास येथे प्राधान्यक्रम दिसेल."
+                    ? "शेतकऱ्यांच्या तपासणीत रोग आढळल्यास येथे माहिती दिसेल."
                     : language === "hi"
-                      ? "किसान स्कैन में रोग पाए जाने पर यहां प्राथमिकता दिखेगी।"
-                      : "Confirmed non-healthy crop scans will rank automatically here."
+                      ? "किसान जांच में रोग मिलने पर यहां विवरण दिखेगा।"
+                      : "Confirmed disease scans will rank automatically here."
                 }
               />
             ) : (
               <div className="space-y-3">
                 {topDiseases.map((item, idx) => {
-                  const pct = Math.round((Number(item.count || 0) / maxDiseaseCount) * 100)
+                  const cnt = Number(item.count || 0)
+                  const pct = Math.round((cnt / maxDiseaseCount) * 100)
+                  const unit = language === "mr" ? "तपासण्या" : language === "hi" ? "जांच" : cnt === 1 ? "scan" : "scans"
                   return (
                     <div key={idx} className="space-y-1.5">
                       <div className="flex items-center justify-between text-xs font-medium">
                         <span className="truncate text-foreground pr-2">{item.label}</span>
-                        <span className="text-rose-600 font-bold shrink-0">{item.count} scans</span>
+                        <span className="text-rose-600 font-bold shrink-0">
+                          {cnt} {unit}
+                        </span>
                       </div>
                       <div className="h-2 rounded-full bg-muted overflow-hidden">
                         <div className="h-full rounded-full bg-rose-500/80 transition-all" style={{ width: `${pct}%` }} />
@@ -317,17 +322,17 @@ export function AdminDashboardContent() {
               <CardTitle className="text-base flex items-center gap-2">
                 <MapPin className="w-4 h-4 text-primary" />
                 {language === "mr"
-                  ? "सक्रिय जिल्हा केंद्रे"
+                  ? "जिल्हानिहाय कामकाज"
                   : language === "hi"
-                    ? "सक्रिय जिला केंद्र"
-                    : "Active District Activity"}
+                    ? "जिलावार गतिविधि"
+                    : "Activity by District"}
               </CardTitle>
               <CardDescription>
                 {language === "mr"
-                  ? "जिल्हानिहाय शेतकरी, तपासण्या व सल्ला विनंत्या"
+                  ? "महाराष्ट्रातील सक्रिय जिल्ह्यांमधील शेतकरी व तपासण्या"
                   : language === "hi"
-                    ? "जिलावार किसान, स्कैन और परामर्श टिकट"
-                    : "Live farmer engagement & diagnostic load by Maharashtra district"}
+                    ? "महाराष्ट्र के जिलों में सक्रिय किसान और जांच संख्या"
+                    : "Farmers, crop scans, and help requests across active districts"}
               </CardDescription>
             </div>
             <Link href="/admin/advisories">
@@ -337,7 +342,7 @@ export function AdminDashboardContent() {
               </Button>
             </Link>
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-3">
             {loading ? (
               <div className="space-y-3">
                 <Skeleton className="h-10 w-full rounded-xl" />
@@ -349,35 +354,52 @@ export function AdminDashboardContent() {
                 title={language === "mr" ? "जिल्हा आकडेवारी उपलब्ध नाही" : language === "hi" ? "जिला डेटा उपलब्ध नहीं" : "No district activity yet"}
               />
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {topDistricts.map((d) => (
-                  <div
-                    key={d.district}
-                    className="p-3 rounded-xl border border-border/70 bg-muted/20 flex items-center justify-between gap-2"
-                  >
-                    <div className="min-w-0">
-                      <p className="font-semibold text-sm text-foreground truncate">{d.district}</p>
-                      <p className="text-[11px] text-muted-foreground">
-                        {d.farmers} {language === "mr" ? "शेतकरी" : language === "hi" ? "किसान" : "farmers"}
-                      </p>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <Badge variant="secondary" className="text-[10px]">
-                        {d.scans} {language === "mr" ? "स्कॅन" : language === "hi" ? "स्कैन" : "scans"}
-                      </Badge>
-                      <p className="text-[10px] text-muted-foreground mt-0.5">{d.tickets} tickets</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {topDistricts.map((d) => {
+                    const fCnt = Number(d.farmers || 0)
+                    const sCnt = Number(d.scans || 0)
+                    const tCnt = Number(d.tickets || 0)
+                    return (
+                      <div
+                        key={d.district}
+                        className="p-3 rounded-xl border border-border/70 bg-muted/20 flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-semibold text-sm text-foreground truncate">{d.district}</p>
+                          <p className="text-[11px] text-muted-foreground">
+                            {fCnt} {language === "mr" ? "शेतकरी" : language === "hi" ? "किसान" : fCnt === 1 ? "farmer" : "farmers"}
+                          </p>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <Badge variant="secondary" className="text-[10px]">
+                            {sCnt} {language === "mr" ? "तपासण्या" : language === "hi" ? "जांच" : sCnt === 1 ? "scan" : "scans"}
+                          </Badge>
+                          <p className="text-[10px] text-muted-foreground mt-0.5">
+                            {tCnt} {language === "mr" ? "प्रश्न" : language === "hi" ? "प्रश्न" : tCnt === 1 ? "question" : "questions"}
+                          </p>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+                {unlinkedScans > 0 && (
+                  <p className="text-[11px] text-muted-foreground pt-1">
+                    {language === "mr"
+                      ? `टीप: ${unlinkedScans} जुने स्कॅन खाते जोडण्यापूर्वीचे (अतिथी तपासण्या) आहेत.`
+                      : language === "hi"
+                        ? `नोट: ${unlinkedScans} पुराने स्कैन बिना लॉगिन (अतिथि जांच) के समय के हैं।`
+                        : `Note: ${unlinkedScans} earlier pre-login guest scans are not linked to a district.`}
+                  </p>
+                )}
+              </>
             )}
           </CardContent>
         </Card>
       </div>
 
-      {/* Main Grid: Recent Tickets & Registered Farmers */}
+      {/* Main Grid: Latest Questions & Recently Joined Farmers */}
       <div className="grid lg:grid-cols-2 gap-6">
-        {/* Recent Consultation Tickets */}
         <Card className="border-border/60 bg-card/85 backdrop-blur-sm rounded-2xl shadow-sm">
           <CardHeader className="flex flex-row items-center justify-between pb-3">
             <div>
@@ -404,15 +426,15 @@ export function AdminDashboardContent() {
                   language === "mr"
                     ? "कोणतेही प्रलंबित प्रश्न नाहीत"
                     : language === "hi"
-                      ? "कोई लंबित प्रश्न नहीं है"
-                      : "No pending consultation tickets"
+                      ? "कोई प्रतीक्षारत प्रश्न नहीं है"
+                      : "No pending farmer questions"
                 }
                 description={
                   language === "mr"
-                    ? "शेतकऱ्यांनी प्रश्न विचारल्यावर ते येथे कृषी अधिकाऱ्यांना नेमण्यासाठी दिसतील."
+                    ? "शेतकऱ्यांनी अधिकाऱ्यांकडे प्रश्न पाठवल्यावर ते येथे दिसतील."
                     : language === "hi"
-                      ? "किसानों द्वारा पूछे गए प्रश्न यहां अधिकारियों को आवंटित करने हेतु दिखेंगे।"
-                      : "When farmers escalate queries to Extension Officers, they appear here for assignment."
+                      ? "किसानों द्वारा अधिकारियों को भेजे गए प्रश्न यहां दिखेंगे।"
+                      : "When farmers ask an Agricultural Officer for help, their questions appear here."
                 }
               />
             ) : (
@@ -475,7 +497,6 @@ export function AdminDashboardContent() {
           </CardContent>
         </Card>
 
-        {/* Registered Farmers Overview */}
         <Card className="border-border/60 bg-card/85 backdrop-blur-sm rounded-2xl shadow-sm">
           <CardHeader className="flex flex-row items-center justify-between pb-3">
             <div>
@@ -503,54 +524,58 @@ export function AdminDashboardContent() {
                     ? "नोंदणीकृत शेतकरी आढळले नाहीत"
                     : language === "hi"
                       ? "कोई पंजीकृत किसान नहीं मिला"
-                      : "No registered farmers in database"
+                      : "No registered farmers yet"
                 }
                 description={
                   language === "mr"
-                    ? "प्लॅटफॉर्मवर नवीन शेतकऱ्यांनी खाते उघडल्यावर त्यांची माहिती येथे दिसेल."
+                    ? "नवीन शेतकऱ्यांनी खाते उघडल्यावर त्यांची माहिती येथे दिसेल."
                     : language === "hi"
-                      ? "नए किसानों द्वारा खाता खोलने के बाद विवरण यहां दिखाई देगा।"
-                      : "When new farmers register an account, their activity overview will display here."
+                      ? "नए किसानों द्वारा खाता खोलने के बाद विवरण यहां दिखेगा।"
+                      : "When farmers register an account, their details appear here."
                 }
               />
             ) : (
               <div className="space-y-3">
-                {recentFarmers.map((f) => (
-                  <Link
-                    key={f.id}
-                    href={`/admin/farmers?id=${f.id}`}
-                    className="flex items-center justify-between p-3.5 rounded-xl border border-border/70 bg-card/50 hover:bg-muted/30 transition-colors gap-3"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <Avatar className="w-9 h-9 shrink-0">
-                        <AvatarFallback className="bg-primary/10 text-primary font-bold text-xs">
-                          {f.name ? f.name.slice(0, 2).toUpperCase() : "MH"}
-                        </AvatarFallback>
-                      </Avatar>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <p className="font-semibold text-sm text-foreground truncate">{f.name}</p>
-                          {f.is_active === false && (
-                            <Badge variant="destructive" className="text-[10px]">
-                              Suspended
-                            </Badge>
-                          )}
+                {recentFarmers.map((f) => {
+                  const sCnt = Number(f.scans_count || 0)
+                  const tCnt = Number(f.tickets_count || 0)
+                  return (
+                    <Link
+                      key={f.id}
+                      href={`/admin/farmers?id=${f.id}`}
+                      className="flex items-center justify-between p-3.5 rounded-xl border border-border/70 bg-card/50 hover:bg-muted/30 transition-colors gap-3"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <Avatar className="w-9 h-9 shrink-0">
+                          <AvatarFallback className="bg-primary/10 text-primary font-bold text-xs">
+                            {f.name ? f.name.slice(0, 2).toUpperCase() : "MH"}
+                          </AvatarFallback>
+                        </Avatar>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <p className="font-semibold text-sm text-foreground truncate">{f.name}</p>
+                            {f.is_active === false && (
+                              <Badge variant="destructive" className="text-[10px]">
+                                Suspended
+                              </Badge>
+                            )}
+                          </div>
+                          <p className="text-xs text-muted-foreground truncate">
+                            {f.district || "Maharashtra"} • {f.phone}
+                          </p>
                         </div>
-                        <p className="text-xs text-muted-foreground truncate">
-                          {f.district || "Maharashtra"} • {f.phone}
+                      </div>
+                      <div className="text-right shrink-0">
+                        <span className="text-xs font-semibold text-primary">
+                          {sCnt} {language === "mr" ? "तपासण्या" : language === "hi" ? "जांच" : sCnt === 1 ? "Scan" : "Scans"}
+                        </span>
+                        <p className="text-[10px] text-muted-foreground">
+                          {tCnt} {language === "mr" ? "प्रश्न" : language === "hi" ? "प्रश्न" : tCnt === 1 ? "Question" : "Questions"}
                         </p>
                       </div>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <span className="text-xs font-semibold text-primary">
-                        {f.scans_count || 0} {language === "mr" ? "तपासण्या" : language === "hi" ? "जांच" : "Scans"}
-                      </span>
-                      <p className="text-[10px] text-muted-foreground">
-                        {f.tickets_count || 0} {language === "mr" ? "प्रश्न" : language === "hi" ? "प्रश्न" : "Tickets"}
-                      </p>
-                    </div>
-                  </Link>
-                ))}
+                    </Link>
+                  )
+                })}
               </div>
             )}
           </CardContent>

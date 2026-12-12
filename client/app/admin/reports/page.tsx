@@ -78,27 +78,27 @@ export default function AdminReportsPage() {
           <div>
             <div className="flex items-center gap-2 mb-1">
               <Badge variant="outline" className="border-primary text-primary font-medium">
-                {language === "mr" ? "कृषी बुद्धिमत्ता" : language === "hi" ? "कृषि बुद्धिमत्ता" : "Agronomic Intelligence"}
+                {language === "mr" ? "पीक व रोग आढावा" : language === "hi" ? "फसल व रोग सारांश" : "Farm & Crop Insights"}
               </Badge>
               <Badge variant="secondary">
-                {language === "mr" ? "जिल्हास्तरीय निरीक्षण" : language === "hi" ? "जिला स्तरीय निगरानी" : "Live PostgreSQL Telemetry"}
+                {language === "mr" ? "थेट माहिती" : language === "hi" ? "ताज़ा आंकड़े" : "Live Summary"}
               </Badge>
             </div>
             <h1 className="text-2xl lg:text-3xl font-bold text-foreground">
-              {language === "mr" ? "रोग प्रादुर्भाव व कामगिरी अहवाल" : language === "hi" ? "रोग निगरानी व प्रदर्शन रिपोर्ट" : "Disease Surveillance & Analytics"}
+              {language === "mr" ? "पीक रोग व कामगिरी अहवाल" : language === "hi" ? "फसल रोग व कामकाज रिपोर्ट" : "Farm & Disease Reports"}
             </h1>
             <p className="text-sm text-muted-foreground mt-1">
               {language === "mr"
-                ? "थेट डेटाबेसमधून पीक रोग तपासण्या, मृदा गुणवत्ता, अधिकारी निवारण आणि जिल्हानिहाय आकडेवारी."
+                ? "जिल्हानिहाय पीक रोग तपासण्या, मातीचे आरोग्य गुण, आणि अधिकाऱ्यांनी सोडवलेले प्रश्न पहा."
                 : language === "hi"
-                  ? "लाइव डेटाबेस से फसल रोग जांच, मृदा स्कोर, अधिकारी समाधान दर और जिलावार विश्लेषण।"
-                  : "Real-time disease prevalence, crop adoption, soil scores, and Extension Officer SLA metrics."}
+                  ? "जिलावार फसल रोग जांच, मिट्टी स्वास्थ्य स्कोर और अधिकारियों द्वारा दिए गए उत्तर देखें।"
+                  : "District-wise crop health trends, soil quality averages, and officer response summary."}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" size="sm" onClick={fetchReports} disabled={loading} className="min-h-[42px]">
               <RefreshCw className={`w-4 h-4 mr-2 ${loading ? "animate-spin" : ""}`} />
-              {t("common.retry")}
+              {t("admin.refreshBtn", "Refresh")}
             </Button>
             <Button
               variant="outline"
@@ -136,7 +136,7 @@ export default function AdminReportsPage() {
               </div>
               {loading ? <Skeleton className="h-8 w-20 mt-2" /> : <div className="text-3xl font-bold mt-2 text-rose-600">{summary.infected_scans ?? 0}</div>}
               <p className="text-[11px] text-muted-foreground mt-1">
-                {summary.uncertain_scans ?? 0} uncertain escalations
+                {summary.uncertain_scans ?? 0} unclear / re-check photos
               </p>
             </CardContent>
           </Card>
@@ -157,7 +157,7 @@ export default function AdminReportsPage() {
           <Card className="border-border/60 bg-card/85 rounded-2xl shadow-sm">
             <CardContent className="p-5">
               <div className="flex items-center justify-between text-xs text-muted-foreground">
-                <span>{language === "mr" ? "तक्रार निवारण दर" : language === "hi" ? "परामर्श समाधान दर" : "Ticket Resolution SLA"}</span>
+                <span>{language === "mr" ? "प्रश्न सोडवण्याचा वेग" : language === "hi" ? "प्रश्न उत्तर दर" : "Questions Answered Rate"}</span>
                 <UserCheck className="w-4 h-4 text-primary" />
               </div>
               {loading ? <Skeleton className="h-8 w-20 mt-2" /> : <div className="text-3xl font-bold mt-2 text-primary">{summary.resolution_rate_pct ?? 0}%</div>}
@@ -179,13 +179,13 @@ export default function AdminReportsPage() {
                   ? "जिलावार स्कैन और परामर्श विश्लेषण"
                   : "District-Wise Scans, Infections & Consultation Volume"}
             </CardTitle>
-            <CardDescription>Live breakdown across active Maharashtra districts</CardDescription>
+            <CardDescription>Real counts across active Maharashtra districts</CardDescription>
           </CardHeader>
           <CardContent>
             {loading ? (
               <Skeleton className="h-64 w-full rounded-xl" />
             ) : districtData.length === 0 ? (
-              <EmptyState icon={BarChart3} title="No district telemetry available yet" />
+              <EmptyState icon={BarChart3} title="No district activity recorded yet" />
             ) : (
               <div className="h-72 w-full">
                 <ResponsiveContainer width="100%" height="100%">
@@ -264,9 +264,9 @@ export default function AdminReportsPage() {
               )}
 
               <div className="border-t border-border pt-3">
-                <h4 className="text-xs font-semibold text-muted-foreground mb-2">Extension Officer Ticket Resolution</h4>
+                <h4 className="text-xs font-semibold text-muted-foreground mb-2">Agricultural Officer Support Summary</h4>
                 {officerPerf.length === 0 ? (
-                  <p className="text-xs text-muted-foreground italic">No Extension Officers provisioned yet.</p>
+                  <p className="text-xs text-muted-foreground italic">No Agricultural Officers added yet.</p>
                 ) : (
                   <div className="space-y-2">
                     {officerPerf.map((o) => (

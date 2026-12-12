@@ -155,9 +155,9 @@ export function AdminLayout({ children }: AdminLayoutProps) {
     },
     {
       href: "/admin/officers",
-      label: t("admin.officersLink", "Extension Officers"),
+      label: t("admin.officersLink", "Agricultural Officers"),
       icon: UserCheck,
-      description: t("admin.officersDesc", "Provision & manage officers"),
+      description: t("admin.officersDesc", "Add & manage field officers"),
       badge: typeof counts?.total_officers === "number" ? String(counts.total_officers) : undefined,
     },
     {
@@ -277,7 +277,7 @@ export function AdminLayout({ children }: AdminLayoutProps) {
         {/* Connected Portals Quick Switch */}
         <div className="px-3 pt-3 mt-2 border-t border-sidebar-border/70 space-y-1">
           <p className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-            {language === "mr" ? "संलग्न पोर्टल" : language === "hi" ? "संलग्न पोर्टल" : "Connected Portals"}
+            {language === "mr" ? "इतर विभाग" : language === "hi" ? "अन्य पोर्टल" : "Quick Switch"}
           </p>
           <Link
             href="/dashboard/expert-consult"

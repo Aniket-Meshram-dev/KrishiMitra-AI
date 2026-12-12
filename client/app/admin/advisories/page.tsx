@@ -126,21 +126,21 @@ export default function AdminAdvisoriesPage() {
         <div>
           <div className="flex items-center gap-2 mb-1">
             <Badge variant="outline" className="border-primary text-primary font-medium">
-              {language === "mr" ? "कृषी प्रसारण" : language === "hi" ? "कृषि प्रसारण" : "Agronomic Broadcast"}
+              {language === "mr" ? "शेतकरी सूचना" : language === "hi" ? "किसान सूचनाएं" : "Farmer Alerts"}
             </Badge>
             <Badge variant="secondary">
-              {language === "mr" ? "प्रशासकीय कक्ष" : language === "hi" ? "प्रशासनिक कक्ष" : "Officer & Admin Sync"}
+              {language === "mr" ? "अधिकारी व प्रशासक" : language === "hi" ? "अधिकारी व एडमिन" : "Officer & Admin Sync"}
             </Badge>
           </div>
           <h1 className="text-2xl lg:text-3xl font-bold text-foreground">
-            {language === "mr" ? "कृषी सल्लागार व इशारे" : language === "hi" ? "कृषि सलाह व चेतावनी" : "Agricultural Advisories & Alerts"}
+            {language === "mr" ? "पीक व हवामान सूचना" : language === "hi" ? "फसल व मौसम सलाह" : "Crop & Weather Alerts"}
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
             {language === "mr"
-              ? "नोंदणीकृत शेतकऱ्यांच्या डॅशबोर्डवर थेट अधिकृत हवामान, फवारणी व रोग इशारे प्रसारित करा."
+              ? "नोंदणीकृत शेतकऱ्यांच्या होम स्क्रीनवर थेट हवामान, फवारणी व रोग इशारे पाठवा."
               : language === "hi"
-                ? "पंजीकृत किसानों के डैशबोर्ड पर मौसम, छिड़काव और रोग चेतावनी सीधे प्रसारित करें।"
-                : "Broadcast live district weather, disease alerts, and spray advisories directly to Farmer Portal notifications."}
+                ? "किसानों की होम स्क्रीन पर सीधे मौसम, छिड़काव और रोग की सूचनाएं भेजें।"
+                : "Send district weather warnings, spray tips, and crop alerts straight to farmer dashboards."}
           </p>
         </div>
 
@@ -287,10 +287,10 @@ export default function AdminAdvisoriesPage() {
                   </CardTitle>
                   <CardDescription>
                     {language === "mr"
-                      ? "डेटाबेसमधून शेतकऱ्यांच्या डॅशबोर्डवर थेट दिसणारे संदेश"
+                      ? "शेतकऱ्यांच्या डॅशबोर्डवर थेट दिसणारे सक्रिय संदेश"
                       : language === "hi"
-                        ? "डेटाबेस से किसान डैशबोर्ड पर दिखाई देने वाले संदेश"
-                        : "Persisted in PostgreSQL & shown live on matching farmer dashboards"}
+                        ? "किसान डैशबोर्ड पर सीधे दिखाई देने वाले सक्रिय संदेश"
+                        : "Saved and shown live on matching farmer dashboards"}
                   </CardDescription>
                 </div>
                 <Button variant="outline" size="sm" onClick={loadAdvisories} disabled={loading}>

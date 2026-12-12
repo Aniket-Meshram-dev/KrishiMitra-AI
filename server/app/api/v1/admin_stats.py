@@ -810,6 +810,63 @@ def reset_officer_password(
     return {"status": "ok", "message": "Temporary password updated for Extension Officer."}
 
 
+_NON_DISEASE_TERMS = ("healthy", "unknown", "not a clear", "mismatch", "uncertain")
+
+
+def _clean_disease_pair(crop: Optional[str], disease: Optional[str]) -> Optional[tuple]:
+    pred = (disease or "").strip()
+    low = pred.lower()
+    if not pred or any(tok in low for tok in _NON_DISEASE_TERMS):
+        return None
+    # Collapse bilingual strings like "सिट्रस कैंकर (Citrus Canker)" into canonical English key
+    m = re.search(r"\(([A-Za-z][^)]+)\)$", pred)
+    if m and not pred[0].isascii():
+        pred = m.group(1).strip()
+    clean_crop = (crop or "Crop").strip()
+    return (clean_crop, pred)
+
+
+def _aggregate_district_activity(
+    farmers: List[User],
+    scans: List[DiseaseScan],
+    tickets: List[ConsultationTicket],
+    user_by_id: Dict[int, User],
+) -> tuple:
+    dist_map: Dict[str, Dict[str, Any]] = {}
+    unlinked_scans = 0
+    for f in farmers:
+        d = (f.district or "").strip()
+        if not d:
+            continue
+        row = dist_map.setdefault(d, {"district": d, "farmers": 0, "scans": 0, "infected": 0, "tickets": 0})
+        row["farmers"] += 1
+    for s in scans:
+        f_obj = user_by_id.get(s.user_id) if s.user_id else None
+        d = (f_obj.district or "").strip() if f_obj else ""
+        if not d:
+            unlinked_scans += 1
+            continue
+        row = dist_map.setdefault(d, {"district": d, "farmers": 0, "scans": 0, "infected": 0, "tickets": 0})
+        row["scans"] += 1
+        pred_low = (s.disease_predicted or "").lower()
+        if pred_low and "healthy" not in pred_low and not s.is_uncertain:
+            row["infected"] += 1
+    for t in tickets:
+        f_obj = user_by_id.get(t.farmer_id) if t.farmer_id else None
+        d = (f_obj.district or "").strip() if f_obj else ""
+        if not d:
+            continue
+        row = dist_map.setdefault(d, {"district": d, "farmers": 0, "scans": 0, "infected": 0, "tickets": 0})
+        row["tickets"] += 1
+
+    ranked = sorted(
+        dist_map.values(),
+        key=lambda r: (r["scans"] + r["tickets"] + r["farmers"]),
+        reverse=True,
+    )
+    return ranked, unlinked_scans
+
+
 @router.get("/admin/overview")
 def get_admin_overview(
     admin_user: User = Depends(_require_admin),
@@ -875,39 +932,12 @@ def get_admin_overview(
 
     disease_counter: Counter = Counter()
     for s in scans:
-        pred = (s.disease_predicted or "").strip()
-        low = pred.lower()
-        if (
-            pred
-            and "healthy" not in low
-            and "unknown" not in low
-            and "not a clear" not in low
-            and "mismatch" not in low
-            and "uncertain" not in low
-        ):
-            disease_counter[f"{s.crop} · {pred}"] += 1
+        pair = _clean_disease_pair(s.crop, s.disease_predicted)
+        if pair:
+            disease_counter[f"{pair[0]} · {pair[1]}"] += 1
 
-    district_counter: Dict[str, Dict[str, Any]] = {}
-    for f in farmers:
-        d = f.district or "Maharashtra"
-        bucket = district_counter.setdefault(d, {"district": d, "farmers": 0, "scans": 0, "tickets": 0})
-        bucket["farmers"] += 1
-    for s in scans:
-        f_obj = user_by_id.get(s.user_id)
-        d = (f_obj.district if f_obj else None) or "Maharashtra"
-        bucket = district_counter.setdefault(d, {"district": d, "farmers": 0, "scans": 0, "tickets": 0})
-        bucket["scans"] += 1
-    for t in tickets:
-        f_obj = user_by_id.get(t.farmer_id)
-        d = (f_obj.district if f_obj else None) or "Maharashtra"
-        bucket = district_counter.setdefault(d, {"district": d, "farmers": 0, "scans": 0, "tickets": 0})
-        bucket["tickets"] += 1
-
-    top_districts = sorted(
-        district_counter.values(),
-        key=lambda x: (x["scans"] + x["tickets"] + x["farmers"]),
-        reverse=True,
-    )[:6]
+    ranked_districts, unlinked_scans = _aggregate_district_activity(farmers, scans, tickets, user_by_id)
+    top_districts = ranked_districts[:6]
 
     return {
         "counts": {
@@ -923,6 +953,7 @@ def get_admin_overview(
             "healthy_scans": healthy_scans,
             "infected_scans": infected_scans,
             "uncertain_scans": uncertain_scans,
+            "unlinked_scans": unlinked_scans,
             "soil_records_count": soil_count,
             "crop_recommendations_count": crop_rec_count,
             "chat_sessions_count": chat_count,
@@ -1079,50 +1110,17 @@ def get_admin_reports(
     soil_scores = [float(s.soil_health_score) for s in soils if s.soil_health_score is not None]
     avg_soil = round(sum(soil_scores) / len(soil_scores), 1) if soil_scores else 0.0
 
-    # District breakdown
-    dist_map: Dict[str, Dict[str, Any]] = {}
-    for f in farmers:
-        d = f.district or "Maharashtra"
-        row = dist_map.setdefault(d, {"district": d, "farmers": 0, "scans": 0, "infected": 0, "tickets": 0})
-        row["farmers"] += 1
-    for s in scans:
-        f_obj = farmer_by_id.get(s.user_id)
-        d = (f_obj.district if f_obj else None) or "Maharashtra"
-        row = dist_map.setdefault(d, {"district": d, "farmers": 0, "scans": 0, "infected": 0, "tickets": 0})
-        row["scans"] += 1
-        pred_low = (s.disease_predicted or "").lower()
-        if pred_low and "healthy" not in pred_low and not s.is_uncertain:
-            row["infected"] += 1
-    for t in tickets:
-        f_obj = farmer_by_id.get(t.farmer_id)
-        d = (f_obj.district if f_obj else None) or "Maharashtra"
-        row = dist_map.setdefault(d, {"district": d, "farmers": 0, "scans": 0, "infected": 0, "tickets": 0})
-        row["tickets"] += 1
-
-    district_breakdown = sorted(
-        dist_map.values(),
-        key=lambda r: (r["scans"] + r["tickets"] + r["farmers"]),
-        reverse=True,
-    )
+    district_breakdown, unlinked_scans = _aggregate_district_activity(farmers, scans, tickets, farmer_by_id)
 
     # Top detected diseases with average confidence (normalized to 0-100%)
     disease_buckets: Dict[tuple, List[float]] = {}
     for s in scans:
-        pred = (s.disease_predicted or "").strip()
-        low = pred.lower()
-        if (
-            not pred
-            or "healthy" in low
-            or "unknown" in low
-            or "not a clear" in low
-            or "mismatch" in low
-            or "uncertain" in low
-        ):
+        pair = _clean_disease_pair(s.crop, s.disease_predicted)
+        if not pair:
             continue
         raw_c = float(s.confidence or 0.0)
         norm_c = raw_c * 100.0 if 0.0 < raw_c <= 1.0 else raw_c
-        key = (s.crop or "Crop", pred)
-        disease_buckets.setdefault(key, []).append(norm_c)
+        disease_buckets.setdefault(pair, []).append(norm_c)
 
     top_diseases = sorted(
         [

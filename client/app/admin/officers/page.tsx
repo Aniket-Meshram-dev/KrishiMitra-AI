@@ -249,28 +249,28 @@ export default function AdminOfficersPage() {
             <div className="flex items-center gap-2 mb-1">
               <Badge variant="outline" className="border-primary text-primary font-medium">
                 {language === "mr"
-                  ? "प्रशासकीय नियंत्रण"
+                  ? "प्रशासक व्यवस्थापन"
                   : language === "hi"
-                    ? "प्रशासनिक नियंत्रण"
-                    : "Admin Provisioned Access"}
+                    ? "एडमिन प्रबंधन"
+                    : "Admin Managed Staff"}
               </Badge>
               <Badge variant="secondary">
-                {language === "mr" ? "KVK व कृषी विभाग" : language === "hi" ? "KVK व कृषि विभाग" : "KVK & Dept Staff"}
+                {language === "mr" ? "KVK व कृषी विभाग" : language === "hi" ? "KVK व कृषि विभाग" : "KVK & Field Staff"}
               </Badge>
             </div>
             <h1 className="text-2xl lg:text-3xl font-bold text-foreground">
               {language === "mr"
-                ? "कृषी विस्तार अधिकारी व्यवस्थापन"
+                ? "कृषी अधिकारी व्यवस्थापन"
                 : language === "hi"
-                  ? "कृषि विस्तार अधिकारी प्रबंधन"
-                  : "Extension Officers Directory"}
+                  ? "कृषि अधिकारी प्रबंधन"
+                  : "Agricultural Officers"}
             </h1>
             <p className="text-sm text-muted-foreground mt-1">
               {language === "mr"
-                ? "अधिकाऱ्यांचे अधिकृत ईमेल व पासवर्ड खाते तयार करा, जिल्हा नेमून द्या आणि प्रवेश नियंत्रित करा."
+                ? "अधिकाऱ्यांचे ईमेल व पासवर्ड खाते तयार करा, जिल्हा नेमून द्या आणि प्रवेश नियंत्रित करा."
                 : language === "hi"
-                  ? "अधिकारियों के आधिकारिक ईमेल व पासवर्ड खाते बनाएं, जिला आवंटित करें और एक्सेस नियंत्रित करें।"
-                  : "Provision verified officer email & mobile credentials, assign districts, and control prescribing access."}
+                  ? "अधिकारियों के ईमेल व पासवर्ड खाते बनाएं, जिला चुनें और एक्सेस संभालें।"
+                  : "Add agricultural officers with email & mobile login, assign districts, and manage access."}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -361,7 +361,7 @@ export default function AdminOfficersPage() {
             <CardContent className="p-5 flex items-center justify-between">
               <div>
                 <p className="text-xs text-muted-foreground font-medium">
-                  {language === "mr" ? "एकूण अधिकारी" : language === "hi" ? "कुल अधिकारी" : "Provisioned Officers"}
+                  {language === "mr" ? "एकूण अधिकारी" : language === "hi" ? "कुल अधिकारी" : "Total Officers"}
                 </p>
                 <p className="text-2xl font-bold mt-1">{stats.total_officers}</p>
               </div>
@@ -387,7 +387,7 @@ export default function AdminOfficersPage() {
             <CardContent className="p-5 flex items-center justify-between">
               <div>
                 <p className="text-xs text-muted-foreground font-medium">
-                  {language === "mr" ? "सोडवलेले सल्ला अर्ज" : language === "hi" ? "सुलझाए गए परामर्श" : "Tickets Resolved"}
+                  {language === "mr" ? "सोडवलेले सल्ला अर्ज" : language === "hi" ? "सुलझाए गए प्रश्न" : "Questions Answered"}
                 </p>
                 <p className="text-2xl font-bold mt-1">{resolvedTotal}</p>
               </div>
@@ -408,10 +408,10 @@ export default function AdminOfficersPage() {
                 </CardTitle>
                 <CardDescription>
                   {language === "mr"
-                    ? "अधिकृत ईमेल किंवा मोबाईल द्वारे प्रवेश असलेली सर्व खाती"
+                    ? "ईमेल किंवा मोबाईल द्वारे लॉगिन असलेली सर्व अधिकारी खाती"
                     : language === "hi"
-                      ? "आधिकारिक ईमेल या मोबाइल से एक्सेस वाले सभी खाते"
-                      : "All verified Officer and Administrator accounts backed by Postgres."}
+                      ? "ईमेल या मोबाइल से लॉगिन वाले सभी अधिकारी खाते"
+                      : "All Agricultural Officer and Admin accounts."}
                 </CardDescription>
               </div>
               <div className="relative w-full sm:w-72">
@@ -587,17 +587,17 @@ export default function AdminOfficersPage() {
             <DialogHeader>
               <DialogTitle>
                 {language === "mr"
-                  ? "नवीन कृषी विस्तार अधिकारी तयार करा"
+                  ? "नवीन कृषी अधिकारी जोडा"
                   : language === "hi"
-                    ? "नया कृषि विस्तार अधिकारी बनाएं"
-                    : "Provision Extension Officer Account"}
+                    ? "नया कृषि अधिकारी जोड़ें"
+                    : "Add Agricultural Officer"}
               </DialogTitle>
               <DialogDescription>
                 {language === "mr"
-                  ? "अधिकाऱ्यासाठी अधिकृत ईमेल, मोबाईल आणि जिल्हा नियुक्त करा."
+                  ? "अधिकाऱ्यासाठी ईमेल, मोबाईल आणि जिल्हा निवडा."
                   : language === "hi"
-                    ? "अधिकारी के लिए आधिकारिक ईमेल, मोबाइल और कार्यक्षेत्र जिला चुनें।"
-                    : "Assign official email, mobile number, and jurisdiction. Officers never self-register publicly."}
+                    ? "अधिकारी के लिए ईमेल, मोबाइल और कार्यक्षेत्र जिला चुनें।"
+                    : "Create login credentials and assign a district. Officers cannot self-register publicly."}
               </DialogDescription>
             </DialogHeader>
 

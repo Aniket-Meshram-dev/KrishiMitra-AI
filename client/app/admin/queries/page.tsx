@@ -173,15 +173,15 @@ export default function AdminQueriesPage() {
             <h1 className="text-2xl lg:text-3xl font-bold text-foreground">{t("consult.title")}</h1>
             <p className="text-sm text-muted-foreground mt-1">
               {language === "mr"
-                ? "शेतकऱ्यांच्या तक्रारी तपासा, जिल्हा कृषी अधिकाऱ्यांकडे सोपवा किंवा थेट सल्ला द्या."
+                ? "शेतकऱ्यांचे प्रश्न पहा, जिल्हा अधिकाऱ्यांकडे सोपवा किंवा थेट सल्ला लिहा."
                 : language === "hi"
-                  ? "किसानों के परामर्श जांचें, जिला कृषि अधिकारियों को आवंटित करें या सीधा समाधान लिखें।"
-                  : "Triage escalated farmer queries, assign Extension Officers by district, or submit prescriptions directly."}
+                  ? "किसानों के प्रश्न देखें, जिला अधिकारी को सौंपें या सीधा समाधान लिखें।"
+                  : "Review farmer help requests, assign an Agricultural Officer, or reply directly."}
             </p>
           </div>
           <Button variant="outline" size="sm" onClick={fetchData} disabled={loading} className="min-h-[42px]">
             <RefreshCw className={`w-4 h-4 mr-2 ${loading ? "animate-spin" : ""}`} />
-            {t("common.retry")}
+            {t("admin.refreshBtn", "Refresh")}
           </Button>
         </div>
 
@@ -281,7 +281,7 @@ export default function AdminQueriesPage() {
                       <th className="pb-3 font-medium">{t("roles.officer")}</th>
                       <th className="pb-3 font-medium">{t("common.status")}</th>
                       <th className="pb-3 font-medium text-right">
-                        {language === "mr" ? "कृती" : language === "hi" ? "कार्रवाई" : "Triage"}
+                        {language === "mr" ? "कृती" : language === "hi" ? "कार्रवाई" : "Action"}
                       </th>
                     </tr>
                   </thead>
@@ -340,7 +340,7 @@ export default function AdminQueriesPage() {
                           <td className="py-3 text-right">
                             <Button size="sm" variant="outline" onClick={() => openTriage(q)} className="h-8 text-xs gap-1">
                               <Eye className="w-3.5 h-3.5" />
-                              {language === "mr" ? "व्यवस्थापन" : language === "hi" ? "प्रबंधन" : "Manage"}
+                              {language === "mr" ? "पहा व उत्तर द्या" : language === "hi" ? "देखें व उत्तर दें" : "View & Reply"}
                             </Button>
                           </td>
                         </tr>

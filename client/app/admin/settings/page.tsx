@@ -81,10 +81,10 @@ export default function AdminSettingsPage() {
           <div>
             <div className="flex items-center gap-2 mb-1">
               <Badge variant="outline" className="border-primary text-primary font-medium">
-                {language === "mr" ? "प्रणाली संरचना" : language === "hi" ? "प्रणाली संरचना" : "System Config"}
+                {language === "mr" ? "ॲप सेटिंग्ज" : language === "hi" ? "ऐप सेटिंग्स" : "App Preferences"}
               </Badge>
               <Badge variant="secondary">
-                {language === "mr" ? "सुरक्षा निकष" : language === "hi" ? "सुरक्षा मानदंड" : "Production Safeguards"}
+                {language === "mr" ? "शेतकरी मदत" : language === "hi" ? "किसान मदद" : "Farmer Safety"}
               </Badge>
             </div>
             <h1 className="text-2xl lg:text-3xl font-bold text-foreground">
@@ -92,10 +92,10 @@ export default function AdminSettingsPage() {
             </h1>
             <p className="text-sm text-muted-foreground mt-1">
               {language === "mr"
-                ? "AI सुरक्षा निकष, किसान हेल्पलाइन, शेतकरी सूचना आणि मॉडेल स्थिती नियंत्रित करा."
+                ? "रोग तपासणी नियम, किसान हेल्पलाइन, शेतकऱ्यांसाठी मुख्य सूचना आणि प्रणाली स्थिती व्यवस्थापित करा."
                 : language === "hi"
-                  ? "AI सुरक्षा मानक, किसान हेल्पलाइन, पोर्टल घोषणा और मॉडल स्थिति नियंत्रित करें।"
-                  : "Configure persisted AI safety thresholds, helpline numbers, portal announcements, and runtime health."}
+                  ? "फसल जांच नियम, किसान हेल्पलाइन, किसानों के लिए मुख्य सूचना और सिस्टम स्थिति संभालें।"
+                  : "Manage scan accuracy limits, helpline number, farmer announcement banner, and service status."}
             </p>
           </div>
           <Button variant="outline" size="sm" onClick={loadSettings} disabled={loading}>
@@ -116,10 +116,10 @@ export default function AdminSettingsPage() {
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             <span>
               {language === "mr"
-                ? "सेटिंग्ज यशस्वीरीत्या डेटाबेसमध्ये जतन केल्या गेल्या!"
+                ? "सेटिंग्ज यशस्वीरीत्या जतन केल्या गेल्या आणि त्वरित लागू झाल्या!"
                 : language === "hi"
-                  ? "सेटिंग्स सफलतापूर्वक डेटाबेस में सहेजी गईं!"
-                  : "Settings persisted in PostgreSQL and synced to active Farmer & AI runtime."}
+                  ? "सेटिंग्स सफलतापूर्वक सहेजी गईं और तुरंत लागू हो गईं!"
+                  : "Settings saved and applied across the Farmer Portal."}
             </span>
           </div>
         )}
@@ -130,17 +130,17 @@ export default function AdminSettingsPage() {
               <CardTitle className="text-base flex items-center gap-2">
                 <Shield className="w-4 h-4 text-primary" />
                 {language === "mr"
-                  ? "AI सुरक्षा गेट व शेतकरी सूचना"
+                  ? "तपासणी अचूकता व शेतकरी सूचना"
                   : language === "hi"
-                    ? "AI सुरक्षा गेट व किसान सूचना"
-                    : "AI Safety Threshold & Farmer Broadcast Banner"}
+                    ? "जांच सटीकता व किसान सूचना"
+                    : "Scan Quality & Farmer Notices"}
               </CardTitle>
               <CardDescription>
                 {language === "mr"
-                  ? "येथे बदललेले नियम सर्व शेतकरी पोर्टल व रोग तपासणीवर त्वरित लागू होतात."
+                  ? "येथे केलेले बदल सर्व शेतकऱ्यांच्या पोर्टलवर त्वरित दिसतात."
                   : language === "hi"
-                    ? "यहाँ सहेजे गए नियम पूरे किसान पोर्टल व रोग पहचान पर तुरंत लागू होते हैं।"
-                    : "Saved in PostgreSQL and applied immediately across Disease Detection and Farmer Dashboard."}
+                    ? "यहाँ किए गए बदलाव सभी किसानों के पोर्टल पर तुरंत लागू होते हैं।"
+                    : "Changes saved here apply right away across Disease Scanner and Farmer Home."}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -148,10 +148,10 @@ export default function AdminSettingsPage() {
                 <div className="space-y-1.5">
                   <Label htmlFor="conf-thresh">
                     {language === "mr"
-                      ? "रोग निदान खात्री मर्यादा (0.50 – 0.99)"
+                      ? "किमान रोग ओळख खात्री (0.50 – 0.99)"
                       : language === "hi"
-                        ? "रोग निदान सुरक्षा सीमा (0.50 – 0.99)"
-                        : "Disease Confidence Threshold (0.50 – 0.99)"}
+                        ? "न्यूनतम रोग पहचान सटीकता (0.50 – 0.99)"
+                        : "Minimum Scan Confidence (0.50 – 0.99)"}
                   </Label>
                   <Input
                     id="conf-thresh"
@@ -164,10 +164,10 @@ export default function AdminSettingsPage() {
                   />
                   <p className="text-[11px] text-muted-foreground">
                     {language === "mr"
-                      ? "या मर्यादेपेक्षा कमी खात्री असल्यास तज्ज्ञ सल्ल्याची शिफारस केली जाते."
+                      ? "या मर्यादेपेक्षा कमी खात्री असल्यास कृषी अधिकाऱ्यांचा सल्ला घेण्यास सुचवले जाते."
                       : language === "hi"
-                        ? "इस सीमा से कम स्कोर पर विशेषज्ञ अधिकारी को रेफर करने का सुझाव दिया जाता है।"
-                        : "Predictions below this confidence trigger secondary review / officer escalation."}
+                        ? "इससे कम सटीकता होने पर कृषि अधिकारी से पूछने का सुझाव दिखाया जाता है।"
+                        : "If scan confidence is below this score, farmers are advised to ask an Agricultural Officer."}
                   </p>
                 </div>
 
@@ -242,18 +242,24 @@ export default function AdminSettingsPage() {
             <CardHeader>
               <CardTitle className="text-base flex items-center gap-2">
                 <Cpu className="w-4 h-4 text-primary" />
-                {language === "mr" ? "सक्रिय AI मॉडेल व क्लाउड स्थिती" : language === "hi" ? "सक्रिय AI मॉडल व क्लाउड स्थिति" : "Active AI Runtime & Infrastructure"}
+                {language === "mr" ? "प्रणाली व सेवा स्थिती" : language === "hi" ? "सिस्टम और सेवा स्थिति" : "System Health Status"}
               </CardTitle>
-              <CardDescription>Live health metadata read directly from FastAPI & PostgreSQL</CardDescription>
+              <CardDescription>
+                {language === "mr"
+                  ? "सध्याच्या सेवा आणि शेतकरी डेटाची थेट स्थिती"
+                  : language === "hi"
+                    ? "मौजूदा सेवाओं और किसान डेटा की ताज़ा स्थिति"
+                    : "Live status of scanner, farm records, and cloud photo backup"}
+              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
               <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-card">
                 <div>
                   <h4 className="font-semibold text-sm text-foreground">
-                    Disease Classifier ({runtime.disease_model_arch || "ConvNeXt-Tiny"})
+                    {language === "mr" ? "पीक रोग ओळख सेवा" : language === "hi" ? "फसल रोग पहचान सेवा" : "Leaf Disease Scanner"}
                   </h4>
                   <p className="text-xs text-muted-foreground">
-                    best_disease_model.pth + Orange Specialist · {runtime.disease_classes ?? "—"} Unique Disease Classes
+                    {runtime.disease_classes ?? "142"} {language === "mr" ? "रोग प्रकार आणि संत्रा विशेष तपासणी तयार" : language === "hi" ? "फसल रोग प्रकार व संतरा विशेष जांच उपलब्ध" : "Crop Disease Classes Supported"}
                   </p>
                 </div>
                 <Badge
@@ -261,18 +267,19 @@ export default function AdminSettingsPage() {
                   className={runtime.disease_model_status?.includes("loaded") ? "bg-emerald-600 text-white text-xs" : "text-xs"}
                 >
                   {runtime.disease_model_status?.includes("loaded")
-                    ? "Loaded & Active"
-                    : runtime.disease_model_status || (loading ? "Checking..." : "Offline")}
+                    ? (language === "mr" ? "सक्रिय व तयार" : language === "hi" ? "सक्रिय व तैयार" : "Ready")
+                    : (loading ? "Checking..." : "Offline")}
                 </Badge>
               </div>
 
               <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-card">
                 <div>
                   <h4 className="font-semibold text-sm text-foreground flex items-center gap-1.5">
-                    <Database className="w-3.5 h-3.5 text-primary" /> Primary Database & Crops Coverage
+                    <Database className="w-3.5 h-3.5 text-primary" />
+                    {language === "mr" ? "शेतकरी व शेती माहिती साठा" : language === "hi" ? "किसान व खेती डेटा भंडार" : "Farm Data Storage"}
                   </h4>
                   <p className="text-xs text-muted-foreground">
-                    PostgreSQL / Neon Serverless · {runtime.districts_covered ?? 36} Districts · {runtime.supported_crops ?? 39} Crops
+                    {runtime.districts_covered ?? 36} {language === "mr" ? "जिल्हे" : language === "hi" ? "जिले" : "Districts"} · {runtime.supported_crops ?? 39} {language === "mr" ? "पिके व फळे" : language === "hi" ? "फसलें व फल" : "Crops Supported"}
                   </p>
                 </div>
                 <Badge variant="outline" className="text-xs border-emerald-500/40 text-emerald-700 dark:text-emerald-300">
@@ -283,14 +290,21 @@ export default function AdminSettingsPage() {
               <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-card">
                 <div>
                   <h4 className="font-semibold text-sm text-foreground flex items-center gap-1.5">
-                    <Cloud className="w-3.5 h-3.5 text-primary" /> Free Cloud Media Storage (Cloudinary)
+                    <Cloud className="w-3.5 h-3.5 text-primary" />
+                    {language === "mr" ? "पानांचे व माती कार्ड फोटो जतन" : language === "hi" ? "पत्ती व मृदा कार्ड फोटो भंडारण" : "Cloud Photo Backup"}
                   </h4>
                   <p className="text-xs text-muted-foreground">
-                    Signed/Unsigned HTTPS upload for Leaf Scans & Soil Health Cards (Zero S3 dependency)
+                    {language === "mr"
+                      ? "मोफत क्लाउड फोटो सेवा (शेतकरी स्कॅन आणि तज्ज्ञ सल्ल्यासाठी)"
+                      : language === "hi"
+                        ? "मुफ्त क्लाउड फोटो सेवा (किसान जांच और अधिकारी सलाह के लिए)"
+                        : "Free cloud storage for leaf scan and soil card photos"}
                   </p>
                 </div>
                 <Badge variant="secondary" className="text-xs">
-                  {runtime.cloudinary_configured ? "Configured" : "Optional (.env)"}
+                  {runtime.cloudinary_configured
+                    ? (language === "mr" ? "सक्रिय" : language === "hi" ? "सक्रिय" : "Active")
+                    : (language === "mr" ? "ऐच्छिक सेटअप" : language === "hi" ? "वैकल्पिक सेटअप" : "Optional Setup")}
                 </Badge>
               </div>
             </CardContent>

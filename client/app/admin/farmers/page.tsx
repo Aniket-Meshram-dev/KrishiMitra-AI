@@ -174,16 +174,16 @@ function AdminFarmersInner() {
             </h1>
             <p className="text-sm text-muted-foreground mt-1">
               {language === "mr"
-                ? "थेट डेटाबेसमधून नोंदणीकृत शेतकऱ्यांची शेती माहिती, पिके व तपासणी नोंदी"
+                ? "शेतकऱ्यांची शेती माहिती, पिके, तपासणी नोंदी आणि खाते स्थिती येथे पहा."
                 : language === "hi"
-                  ? "लाइव डेटाबेस से पंजीकृत किसानों की खेती जानकारी, फसलें और जांच रिकॉर्ड"
-                  : "Live PostgreSQL farmer profiles, cultivated crops, diagnostics, and account controls."}
+                  ? "किसानों की खेती जानकारी, फसलें, जांच रिकॉर्ड और खाता स्थिति यहां देखें।"
+                  : "View farmer profiles, planted crops, field checks, and account status."}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" size="sm" onClick={fetchFarmers} disabled={loading} className="min-h-[42px]">
               <RefreshCw className={`w-4 h-4 mr-2 ${loading ? "animate-spin" : ""}`} />
-              {t("common.retry")}
+              {t("admin.refreshBtn", "Refresh")}
             </Button>
             <Button
               variant="outline"
@@ -210,7 +210,7 @@ function AdminFarmersInner() {
                     ? "कोणत्याही शेतकऱ्यावर क्लिक करून संपूर्ण शेती इतिहास पहा"
                     : language === "hi"
                       ? "किसी भी किसान पर क्लिक करके पूरा खेती इतिहास देखें"
-                      : "Click 'Inspect' on any farmer to review farm specs, scans, soil cards, and queries."}
+                      : "Click 'View Details' on any farmer to check their farm info, scans, soil cards, and questions."}
                 </CardDescription>
               </div>
               <div className="flex flex-col sm:flex-row gap-2 w-full md:w-auto">
@@ -356,17 +356,17 @@ function AdminFarmersInner() {
                           </td>
                           <td className="py-3 pr-3 text-right">
                             <div className="text-xs font-semibold text-primary">
-                              {f.scans_count || 0} {language === "mr" ? "स्कॅन" : language === "hi" ? "स्कैन" : "Scans"}
+                              {f.scans_count || 0} {language === "mr" ? "स्कॅन" : language === "hi" ? "स्कैन" : f.scans_count === 1 ? "Scan" : "Scans"}
                             </div>
                             <div className="text-[11px] text-muted-foreground">
-                              {f.soil_count || 0} Soil · {f.tickets_count || 0} Tkt
+                              {f.soil_count || 0} Soil · {f.tickets_count || 0} {language === "mr" ? "प्रश्न" : language === "hi" ? "प्रश्न" : f.tickets_count === 1 ? "Question" : "Questions"}
                             </div>
                           </td>
                           <td className="py-3 text-right">
                             <div className="inline-flex items-center gap-1.5">
                               <Button size="sm" variant="outline" onClick={() => openInspectFarmer(f.id)} className="h-8 text-xs gap-1">
                                 <Eye className="w-3.5 h-3.5" />
-                                {language === "mr" ? "पहा" : language === "hi" ? "देखें" : "Inspect"}
+                                {language === "mr" ? "पहा" : language === "hi" ? "देखें" : "View Details"}
                               </Button>
                               <Button
                                 size="sm"
