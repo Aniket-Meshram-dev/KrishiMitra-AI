@@ -310,18 +310,27 @@ async def query_assistant_with_image(
         if prevention:
             sections.append("**Prevention:**\n" + "\n".join(f"• {s}" for s in prevention[:3]))
 
-    # If user typed a specific follow-up question along with the image, append contextual RAG advice
+    # If user typed a specific follow-up question beyond generic photo upload phrases, add concise extra guidance
     clean_msg = (message or "").strip()
-    if len(clean_msg) >= 6 and "uploaded photo" not in clean_msg.lower():
+    generic_photo_phrases = ("check this", "uploaded photo", "scan this", "what disease", "identify", "तपासा", "जांच")
+    is_generic_photo_msg = any(p in clean_msg.lower() for p in generic_photo_phrases) and len(clean_msg.split()) <= 5
+    if len(clean_msg) >= 6 and not is_generic_photo_msg:
         extra = rag_engine.query(
-            query_text=f"{crop_name} {disease_name} {clean_msg}",
+            query_text=(
+                f"{crop_name} {disease_name}: {clean_msg}. "
+                f"Provide ONLY concise additional guidance (e.g. fruit drop, stage nutrition, timing) without repeating symptoms or primary spray dosages already shown."
+            ),
             language=resolved_lang,
             crop_context=pred.get("crop_raw") or crop_name,
             district=district,
             farmer_crops=farmer_crops,
         )
         if not extra.get("refused") and extra.get("reply"):
-            sections.append(extra["reply"])
+            heading = (
+                "**अतिरिक्त मार्गदर्शन (तुमच्या प्रश्नानुसार):**" if resolved_lang == "mr"
+                else ("**अतिरिक्त मार्गदर्शन (आपके प्रश्न के अनुसार):**" if resolved_lang == "hi" else "**Additional Guidance (For Your Question):**")
+            )
+            sections.append(f"---\n{heading}\n\n{extra['reply']}")
 
     reply_text = "\n\n".join(sections)
     citations = [{

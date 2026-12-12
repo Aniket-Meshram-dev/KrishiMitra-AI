@@ -121,6 +121,17 @@ function FormattedChatMessage({ content, isUser }: { content: string; isUser: bo
           <div key={bIdx} className="space-y-1">
             {lines.map((line, lIdx) => {
               const trimmed = line.trim()
+              if (/^-{3,}$/.test(trimmed)) {
+                return <hr key={lIdx} className="border-border/60 my-1.5" />
+              }
+              const headingMatch = trimmed.match(/^#{1,6}\s+(.+)$/)
+              if (headingMatch) {
+                return (
+                  <p key={lIdx} className="font-semibold text-foreground pt-1">
+                    {renderInlineMarkdown(headingMatch[1].trim())}
+                  </p>
+                )
+              }
               const isBullet = trimmed.startsWith("• ") || trimmed.startsWith("- ") || trimmed.startsWith("* ")
               if (isBullet) {
                 const body = trimmed.slice(2).trim()
@@ -302,7 +313,7 @@ export default function ChatbotPage() {
   }
 
   const handleCopy = (id: string, text: string) => {
-    navigator.clipboard.writeText(text.replace(/\*\*|\*/g, ""))
+    navigator.clipboard.writeText(text.replace(/^#{1,6}\s*/gm, "").replace(/\*\*|\*/g, ""))
     setCopiedId(id)
     setTimeout(() => setCopiedId(null), 2000)
   }
