@@ -1265,5 +1265,111 @@ def test_dashboard_three_query_cap_and_full_history_details():
     assert any(item["detail"].get("record_kind") == "fertilizer" and len(item["detail"].get("fertilizer_plan", [])) >= 1 for item in r_fert_q.json()["queries"])
 
 
+def test_soil_parser_district_weather_ttl_cache(monkeypatch):
+    import httpx
+    from server.ml_engine.ocr_engine import parser as parser_mod
+
+    parser_mod._DISTRICT_WEATHER_CACHE.clear()
+    calls = {"count": 0}
+
+    class FakeResp:
+        status_code = 200
+
+        def json(self):
+            return {"current": {"temperature_2m": 31.4, "relative_humidity_2m": 38.0}}
+
+    def fake_get(url, timeout=2.0):
+        calls["count"] += 1
+        return FakeResp()
+
+    monkeypatch.setattr(httpx, "get", fake_get)
+
+    meta = {"lat": 20.932, "lon": 77.7523}
+    t1, h1 = parser_mod._get_district_weather(meta)
+    t2, h2 = parser_mod._get_district_weather(meta)
+    t3, h3 = parser_mod._get_district_weather(meta)
+
+    assert calls["count"] == 1
+    assert (t1, h1) == (31.4, 38.0)
+    assert (t2, h2) == (31.4, 38.0)
+    assert (t3, h3) == (31.4, 38.0)
+
+
+def test_chatbot_39_crop_domain_history_new_and_image_upload():
+    import io
+    import uuid
+    import numpy as np
+    from PIL import Image
+    from server.ml_engine.rag_knowledge.rag_engine import rag_engine, _clean_gemini_text
+
+    # 1. Grounded Response prefix stripping
+    assert _clean_gemini_text("Grounded Response: Spray Copper Oxychloride") == "Spray Copper Oxychloride"
+
+    # 2. Crop outside original 10 seed_documents (e.g., Soybean / Chickpea) is no longer falsely refused
+    res_soy = rag_engine.query(
+        "What is the best fertilizer schedule for Soybean in Amravati?",
+        language="en",
+        district="Amravati",
+        farmer_crops=["Orange", "Soybean"],
+    )
+    assert res_soy["refused"] is False
+    assert len(res_soy["reply"]) > 25
+
+    # 3. Chat history + /chat/new + /chat/query-with-image flow for authenticated farmer
+    uniq_phone = f"96{str(uuid.uuid4().int)[:8]}"
+    r_reg = client.post(
+        "/api/v1/auth/register",
+        json={
+            "phone": uniq_phone,
+            "name": "Chat Test Farmer",
+            "password": "Password123!",
+            "district": "Amravati",
+            "taluka": "Morshi",
+            "crops": ["Orange"],
+        },
+    )
+    assert r_reg.status_code == 201
+    tok = r_reg.json()["access_token"]
+    headers = {"Authorization": f"Bearer {tok}"}
+
+    r_q = client.post(
+        "/api/v1/chat/query",
+        headers=headers,
+        json={"message": "Orange citrus canker spray guidance?", "language": "en"},
+    )
+    assert r_q.status_code == 200
+    assert r_q.json()["refused"] is False
+
+    r_hist = client.get("/api/v1/chat/history", headers=headers)
+    assert r_hist.status_code == 200
+    hdata = r_hist.json()
+    assert hdata["district"] == "Amravati"
+    assert "Orange" in hdata["farmer_crops"]
+    assert len(hdata["messages"]) >= 2
+
+    # Image upload in chat
+    arr = np.full((240, 240, 3), [42, 130, 48], dtype=np.uint8)
+    buf = io.BytesIO()
+    Image.fromarray(arr).save(buf, format="JPEG")
+    buf.seek(0)
+    r_img = client.post(
+        "/api/v1/chat/query-with-image",
+        headers=headers,
+        data={"message": "Check this leaf", "language": "en", "crop_context": "Orange"},
+        files={"file": ("leaf.jpg", buf.getvalue(), "image/jpeg")},
+    )
+    assert r_img.status_code == 200
+    assert "reply" in r_img.json()
+
+    # Starting a new session resets active history cleanly
+    r_new = client.post("/api/v1/chat/new", headers=headers)
+    assert r_new.status_code == 200
+    r_hist2 = client.get("/api/v1/chat/history", headers=headers)
+    assert r_hist2.status_code == 200
+    assert r_hist2.json()["messages"] == []
+
+
+
+
 
 

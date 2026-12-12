@@ -2,12 +2,56 @@ import base64
 import io
 import json
 import re
+import threading
+import time
 from typing import Dict, Any, Optional, Tuple, List
 import numpy as np
 from PIL import Image
 from server.app.core.config import settings
 from server.app.core.maharashtra_districts import get_district_meta
 from server.ml_engine.crop_recommender.predictor import crop_predictor
+
+
+_DISTRICT_WEATHER_CACHE: Dict[str, Tuple[float, float, float]] = {}
+_DISTRICT_WEATHER_LOCK = threading.Lock()
+_DISTRICT_WEATHER_TTL_SEC = 900.0  # 15 minutes
+
+
+def _get_district_weather(meta: Dict[str, Any]) -> Tuple[float, float]:
+    """Fetch district (temp_c, relative_humidity) from Open-Meteo with a 15-minute in-memory TTL cache."""
+    cache_key = f"{round(float(meta.get('lat', 19.75)), 3)}:{round(float(meta.get('lon', 75.71)), 3)}"
+    now = time.monotonic()
+    with _DISTRICT_WEATHER_LOCK:
+        cached = _DISTRICT_WEATHER_CACHE.get(cache_key)
+        if cached and cached[2] > now:
+            return cached[0], cached[1]
+
+    temp = 27.0
+    humidity = 65.0
+    fetched_live = False
+    try:
+        import httpx
+        w_url = (
+            f"https://api.open-meteo.com/v1/forecast?"
+            f"latitude={meta['lat']}&longitude={meta['lon']}&"
+            f"current=temperature_2m,relative_humidity_2m"
+        )
+        r = httpx.get(w_url, timeout=2.0)
+        if r.status_code == 200:
+            cur = r.json().get("current", {})
+            if cur.get("temperature_2m") is not None:
+                temp = round(float(cur["temperature_2m"]), 1)
+                fetched_live = True
+            if cur.get("relative_humidity_2m") is not None:
+                humidity = float(cur["relative_humidity_2m"])
+                fetched_live = True
+    except Exception:
+        pass
+
+    if fetched_live:
+        with _DISTRICT_WEATHER_LOCK:
+            _DISTRICT_WEATHER_CACHE[cache_key] = (temp, humidity, time.monotonic() + _DISTRICT_WEATHER_TTL_SEC)
+    return temp, humidity
 
 
 class SoilCardParser:
@@ -607,24 +651,7 @@ class SoilCardParser:
 
         _, meta = get_district_meta(district)
         seasonal_rain = round(min(280.0, max(35.0, meta.get("rainfall_mm", 800.0) / 8.0)), 1)
-        temp = 27.0
-        humidity = 65.0
-        try:
-            import httpx
-            w_url = (
-                f"https://api.open-meteo.com/v1/forecast?"
-                f"latitude={meta['lat']}&longitude={meta['lon']}&"
-                f"current=temperature_2m,relative_humidity_2m"
-            )
-            r = httpx.get(w_url, timeout=2.0)
-            if r.status_code == 200:
-                cur = r.json().get("current", {})
-                if cur.get("temperature_2m") is not None:
-                    temp = round(float(cur["temperature_2m"]), 1)
-                if cur.get("relative_humidity_2m") is not None:
-                    humidity = float(cur["relative_humidity_2m"])
-        except Exception:
-            pass
+        temp, humidity = _get_district_weather(meta)
 
         reco = crop_predictor.predict(
             n=n_idx,

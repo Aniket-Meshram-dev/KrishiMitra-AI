@@ -49,7 +49,10 @@ function ConsultationContent() {
           const u = JSON.parse(stored)
           setCurrentUser(u)
           if (u?.district) setDistrict(u.district)
-          if (!searchParams.get("crop") && u?.primary_crop) setCrop(u.primary_crop)
+          if (!searchParams.get("crop")) {
+            const firstCrop = Array.isArray(u?.crops) && u.crops.length > 0 ? u.crops[0] : u?.primary_crop
+            if (firstCrop) setCrop(firstCrop)
+          }
         } catch {
           // ignore
         }

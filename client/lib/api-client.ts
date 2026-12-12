@@ -297,13 +297,50 @@ class ApiClient {
   async sendChatMessage(message: string, language = "mr", cropContext?: string) {
     const res = await fetch(`${getApiBaseUrl()}/chat/query`, {
       method: "POST",
-      headers: this.getHeaders(),
+      headers: this.getHeaders(false, language),
       body: JSON.stringify({ message, language, crop_context: cropContext }),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ detail: "Chat service unavailable" }));
       throw new Error(err.detail || "Chat service unavailable");
     }
+    return res.json();
+  }
+
+  async sendChatImageMessage(file: File, message = "", language = "mr", cropContext?: string) {
+    const formData = new FormData();
+    formData.append("file", file);
+    formData.append("message", message);
+    formData.append("language", language);
+    if (cropContext) {
+      formData.append("crop_context", cropContext);
+    }
+    const res = await fetch(`${getApiBaseUrl()}/chat/query-with-image`, {
+      method: "POST",
+      headers: this.getHeaders(true, language),
+      body: formData,
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: "Image diagnosis failed" }));
+      throw new Error(err.detail || "Image diagnosis failed");
+    }
+    return res.json();
+  }
+
+  async getChatHistory() {
+    const res = await fetch(`${getApiBaseUrl()}/chat/history`, {
+      headers: this.getHeaders(false),
+    });
+    if (!res.ok) throw new Error("Failed to fetch chat history");
+    return res.json();
+  }
+
+  async startNewChat() {
+    const res = await fetch(`${getApiBaseUrl()}/chat/new`, {
+      method: "POST",
+      headers: this.getHeaders(false),
+    });
+    if (!res.ok) throw new Error("Failed to start new chat session");
     return res.json();
   }
 
