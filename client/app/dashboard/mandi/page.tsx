@@ -620,9 +620,9 @@ export default function MandiPricesPage() {
                             key={`${item.raw_crop || item.crop}-${item.market || "apmc"}-${index}`}
                             className={isFav ? "bg-primary/5" : undefined}
                           >
-                            <TableCell className="font-medium">
-                              <span className="inline-flex items-center gap-1.5">
-                                {item.crop}
+                            <TableCell className="font-medium whitespace-normal max-w-[170px]">
+                              <span className="inline-flex flex-wrap items-center gap-1.5">
+                                <span>{item.crop}</span>
                                 {isFav && (
                                   <Badge variant="pill" className="text-[9px] px-1.5 py-0">
                                     {t("dashboard.myCropBadge")}
@@ -630,11 +630,11 @@ export default function MandiPricesPage() {
                                 )}
                               </span>
                             </TableCell>
-                            <TableCell className="text-muted-foreground">{item.variety || "Standard"}</TableCell>
-                            <TableCell>
-                              <div className="flex items-center gap-1">
-                                <MapPin className="w-3 h-3 text-muted-foreground" />
-                                <span>{item.market || `${selectedDistrict} APMC`}</span>
+                            <TableCell className="text-muted-foreground whitespace-normal max-w-[110px]">{item.variety || "Standard"}</TableCell>
+                            <TableCell className="whitespace-normal max-w-[210px]">
+                              <div className="flex items-start gap-1">
+                                <MapPin className="w-3 h-3 text-muted-foreground mt-0.5 flex-shrink-0" />
+                                <span className="leading-snug">{item.market || `${selectedDistrict} APMC`}</span>
                               </div>
                             </TableCell>
                             <TableCell className="text-xs font-mono text-muted-foreground">{item.arrival_date || "—"}</TableCell>
