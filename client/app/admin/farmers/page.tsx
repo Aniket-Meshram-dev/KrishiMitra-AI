@@ -519,24 +519,17 @@ function AdminFarmersInner() {
   return (
     <AdminLayout>
       <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
-        {/* Emerald Command Banner */}
+        {/* Farmer-Portal Matching Soft Emerald Header Card */}
         <motion.div
           initial={shouldReduceMotion ? false : { opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.3 }}
-          className="relative overflow-hidden rounded-3xl border border-primary/20 shadow-sm bg-emerald-950 text-white"
+          className="relative overflow-hidden rounded-2xl border border-primary/20 bg-gradient-to-br from-primary/10 via-primary/5 to-background shadow-sm"
         >
-          <img
-            src="/images/admin-command-banner.webp"
-            alt="Maharashtra farmers directory"
-            className="absolute inset-0 w-full h-full object-cover opacity-30"
-          />
-          <div className="absolute inset-0 bg-gradient-to-r from-emerald-950/95 via-emerald-900/85 to-emerald-800/75" />
-
-          <div className="relative z-10 p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
+          <div className="relative z-10 p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
             <div className="space-y-2 max-w-2xl">
               <div className="flex flex-wrap items-center gap-2">
-                <Badge className="bg-white/15 hover:bg-white/20 text-emerald-100 border border-white/20 backdrop-blur-md">
+                <Badge variant="outline" className="border-primary/40 bg-background/80 text-primary font-medium">
                   <Sparkles className="w-3 h-3 mr-1" />
                   {language === "mr"
                     ? "शेतकरी निर्देशिका"
@@ -544,14 +537,14 @@ function AdminFarmersInner() {
                       ? "किसान निर्देशिका"
                       : "Farmer Directory"}
                 </Badge>
-                <Badge variant="outline" className="border-emerald-300/40 text-emerald-100 bg-emerald-950/40">
+                <Badge variant="secondary" className="text-xs">
                   {language === "mr" ? "महाराष्ट्र राज्य" : language === "hi" ? "महाराष्ट्र राज्य" : "Maharashtra State"}
                 </Badge>
               </div>
-              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
+              <h1 className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight">
                 {language === "mr" ? "नोंदणीकृत शेतकरी" : language === "hi" ? "पंजीकृत किसान" : "Registered Farmers"}
               </h1>
-              <p className="text-emerald-100/85 text-sm sm:text-base">
+              <p className="text-muted-foreground text-sm sm:text-base">
                 {language === "mr"
                   ? "शेतकऱ्यांची शेती माहिती, पिके, तपासणी नोंदी आणि खाते स्थिती येथे पहा."
                   : language === "hi"
@@ -566,7 +559,7 @@ function AdminFarmersInner() {
                 size="sm"
                 onClick={fetchFarmers}
                 disabled={loading}
-                className="min-h-[42px] bg-white/10 hover:bg-white/20 text-white border-white/25"
+                className="min-h-[40px] bg-background/80 hover:bg-background"
               >
                 <RefreshCw className={`w-4 h-4 mr-2 ${loading ? "animate-spin" : ""}`} />
                 {t("admin.refreshBtn", "Refresh")}
@@ -576,13 +569,13 @@ function AdminFarmersInner() {
                 size="sm"
                 onClick={exportCSV}
                 disabled={filteredFarmers.length === 0}
-                className="min-h-[42px] gap-2 bg-white/10 hover:bg-white/20 text-white border-white/25"
+                className="min-h-[40px] gap-2 bg-background/80 hover:bg-background"
               >
                 <Download className="w-4 h-4" />
                 {language === "mr" ? "CSV डाउनलोड" : language === "hi" ? "CSV डाउनलोड" : "Export CSV"}
               </Button>
               <Link href="/admin/advisories">
-                <Button size="sm" className="min-h-[42px] bg-white text-emerald-950 hover:bg-emerald-50 font-semibold gap-1.5">
+                <Button size="sm" className="min-h-[40px] font-semibold gap-1.5 shadow-sm">
                   <Send className="w-4 h-4" />
                   {language === "mr" ? "सूचना पाठवा" : language === "hi" ? "सूचना भेजें" : "Send Alert"}
                 </Button>
