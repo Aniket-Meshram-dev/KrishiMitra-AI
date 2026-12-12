@@ -84,13 +84,40 @@ function CommandInput({
 
 function CommandList({
   className,
+  onWheel,
+  onTouchMove,
   ...props
 }: React.ComponentProps<typeof CommandPrimitive.List>) {
+  const listRef = React.useRef<HTMLDivElement>(null)
+
+  React.useEffect(() => {
+    const el = listRef.current
+    if (!el) return
+    const stopPropagation = (e: Event) => {
+      e.stopPropagation()
+    }
+    el.addEventListener('wheel', stopPropagation, { passive: true })
+    el.addEventListener('touchmove', stopPropagation, { passive: true })
+    return () => {
+      el.removeEventListener('wheel', stopPropagation)
+      el.removeEventListener('touchmove', stopPropagation)
+    }
+  }, [])
+
   return (
     <CommandPrimitive.List
+      ref={listRef}
       data-slot="command-list"
+      onWheel={(e) => {
+        e.stopPropagation()
+        onWheel?.(e)
+      }}
+      onTouchMove={(e) => {
+        e.stopPropagation()
+        onTouchMove?.(e)
+      }}
       className={cn(
-        'max-h-[300px] scroll-py-1 overflow-x-hidden overflow-y-auto',
+        'max-h-[300px] scroll-py-1 overflow-x-hidden overflow-y-auto overscroll-contain touch-pan-y',
         className,
       )}
       {...props}
