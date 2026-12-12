@@ -434,15 +434,6 @@ export function FarmerDashboardContent() {
                 </Badge>
               </Link>
             )}
-            {farmProfile && Number(farmProfile.land_area_acres) > 0 && (
-              <Link href="/dashboard/profile" title={t("dashboard.editProfile")}>
-                <Badge variant="outline" className="text-xs bg-background/60 hover:border-primary/50 gap-1">
-                  📐 {farmProfile.land_area_acres} ac
-                  {farmProfile.soil_type ? ` · ${farmProfile.soil_type}` : ""}
-                  {farmProfile.irrigation_source ? ` · ${farmProfile.irrigation_source}` : ""}
-                </Badge>
-              </Link>
-            )}
             <Link href={totalTickets > 0 ? "/dashboard/queries?type=consultation" : "/dashboard/expert-consult"}>
               <Badge variant="secondary" className="text-xs cursor-pointer hover:bg-secondary/80 gap-1">
                 <MessageSquareText className="w-3 h-3" />
