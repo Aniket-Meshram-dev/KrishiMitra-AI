@@ -374,8 +374,10 @@ export function FarmerDashboardContent() {
   const todayRainProb = liveWeather?.forecast_7day?.[0]?.rain_prob
   const fungalRiskLevel = liveWeather?.agro_alerts?.disease_risk_level
   const weatherSourceTag = formatSourceShort(liveWeather?.data_source)
-  const latestSoilEntry = (dashboardStats?.recent_activities ?? []).find((a: any) => a?.type === "soil")
+  const latestSoilEntry = dashboardStats?.latest_soil || (dashboardStats?.recent_activities ?? []).find((a: any) => a?.type === "soil")
   const topCropRate = sortedMandiCommodities[0]
+  const briefingCount =
+    (liveWeather?.spray_advisory ? 1 : 0) + (topCropRate ? 1 : 0) + (latestSoilEntry ? 1 : 0)
   const alertsCount =
     officialAdvisories.length + (resolvedTickets > 0 ? 1 : 0) + (fungalRiskLevel === "high" ? 1 : 0)
 
@@ -578,7 +580,7 @@ export function FarmerDashboardContent() {
               {t("dashboard.editProfile")}
             </button>
           </div>
-          <div className="grid md:grid-cols-3 gap-2.5">
+          <div className={`grid gap-2.5 ${briefingCount >= 3 ? "md:grid-cols-3" : briefingCount === 2 ? "md:grid-cols-2" : "md:grid-cols-1"}`}>
             {liveWeather?.spray_advisory && (
               <Link
                 href="/dashboard/weather"
@@ -932,7 +934,16 @@ export function FarmerDashboardContent() {
                               </span>
                             )}
                             <Badge
-                              variant={act.status === "healthy" || act.status === "resolved" ? "success" : "warning"}
+                              variant={
+                                act.status === "healthy" ||
+                                act.status === "resolved" ||
+                                act.status === "answered" ||
+                                act.status === "recommended"
+                                  ? "success"
+                                  : act.status === "infected"
+                                  ? "destructive"
+                                  : "warning"
+                              }
                               className="text-[10px]"
                             >
                               {badgeLabel}

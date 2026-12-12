@@ -3,6 +3,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from typing import List, Dict, Any, Optional
 import json
+import re
 from server.app.core.database import get_db
 from server.app.api.v1.auth import get_current_user, require_current_user
 from server.app.api.v1.disease import localize_scan_fields, extract_scan_detail, _resolve_lang
@@ -58,6 +59,7 @@ def _localize_activity_status(raw_status: str, lang: str) -> str:
         "warning": {"mr": "लक्ष द्या", "hi": "ध्यान दें", "en": "Attention"},
         "resolved": {"mr": "उत्तर प्राप्त", "hi": "उत्तर प्राप्त", "en": "Resolved"},
         "answered": {"mr": "उत्तर प्राप्त", "hi": "उत्तर प्राप्त", "en": "Answered"},
+        "insufficient": {"mr": "माहिती अपुरी", "hi": "जानकारी अपर्याप्त", "en": "Insufficient Info"},
         "recommended": {"mr": "शिफारस तयार", "hi": "अनुशंसा तैयार", "en": "Advised"},
         "open": {"mr": "प्रतीक्षेत", "hi": "लंबित", "en": "Open"},
         "pending": {"mr": "प्रतीक्षेत", "hi": "लंबित", "en": "Pending"},
@@ -214,13 +216,28 @@ def _build_user_query_history(
                         pass
                 qid = f"CHAT-{m.id}"
                 ans_text = reply_msg.content if reply_msg else ""
-                c_status = "answered" if reply_msg else "pending"
+                ans_clean = re.sub(r"[*_`#>]+", "", ans_text)
+                ans_clean = re.sub(r"\s+", " ", ans_clean).strip()
+                ans_low = ans_clean.lower()
+                is_refused_ans = any(
+                    marker in ans_low
+                    for marker in (
+                        "context insufficient",
+                        "refusal for safety",
+                        "could not locate verified",
+                        "not contain information",
+                        "संदर्भ अपुरा",
+                        "जानकारी अपर्याप्त",
+                        "पर्याप्त जानकारी नहीं",
+                    )
+                )
+                c_status = "insufficient" if is_refused_ans else ("answered" if reply_msg else "pending")
                 entry = {
                     "id": qid,
                     "type": "chat",
                     "type_label": _localize_query_type("chat", resolved_lang),
                     "title": m.content[:90] + ("..." if len(m.content) > 90 else ""),
-                    "subtitle": (ans_text[:110] + ("..." if len(ans_text) > 110 else "")) or (
+                    "subtitle": (ans_clean[:110] + ("..." if len(ans_clean) > 110 else "")) or (
                         "कृषी मित्र AI उत्तर" if resolved_lang == "mr"
                         else ("कृषि मित्र AI उत्तर" if resolved_lang == "hi" else "KrishiMitra AI reply")
                     ),
@@ -424,6 +441,7 @@ def get_farmer_dashboard_stats(
         "total_crop_recommendations": len(bundle["crop_recs"]),
         "total_queries": len(items),
         "health_rate_pct": health_pct,
+        "latest_soil": next((item for item in items if item["type"] == "soil"), None),
         "recent_activities": items[:3],
     }
 

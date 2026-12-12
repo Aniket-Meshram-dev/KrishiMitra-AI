@@ -96,7 +96,7 @@ function statusBadgeVariant(status: string): "success" | "warning" | "destructiv
   const s = (status || "").toLowerCase()
   if (s === "healthy" || s === "resolved" || s === "answered" || s === "recommended") return "success"
   if (s === "infected") return "destructive"
-  if (s === "warning" || s === "uncertain" || s === "pending" || s === "open") return "warning"
+  if (s === "warning" || s === "uncertain" || s === "pending" || s === "open" || s === "insufficient") return "warning"
   return "secondary"
 }
 
