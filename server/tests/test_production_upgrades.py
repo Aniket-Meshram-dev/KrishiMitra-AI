@@ -1975,6 +1975,22 @@ def test_admin_connected_overview_reports_assign_and_settings():
         assert r_rev.status_code == 200
         assert r_rev.json()["status"] == "resolved"
 
+        # Admin follow-up note preserves already-assigned Extension Officer ID & localized labels
+        r_admin_note = client.post(
+            "/api/v1/consultation/review",
+            headers={"Authorization": f"Bearer {admin_tok}"},
+            json={"ticket_id": ticket_id, "officer_response": "Apply Copper Oxychloride 2.5g/L + repeat in 10 days.", "status": "resolved"},
+        )
+        assert r_admin_note.status_code == 200
+        assert r_admin_note.json()["assigned_officer_id"] == officer_u.id
+
+        r_list_hi = client.get("/api/v1/consultation/tickets?lang=hi", headers={"Authorization": f"Bearer {admin_tok}"})
+        assert r_list_hi.status_code == 200
+        tkt_hi = next((x for x in r_list_hi.json() if x["id"] == ticket_id), None)
+        assert tkt_hi is not None
+        assert tkt_hi["status_label"] == "सुलझाया गया"
+        assert tkt_hi["district_label"] == "अमरावती"
+
         # 5. Admin Settings read/update roundtrip (restore announcement cleanly after)
         prev_settings = client.get("/api/v1/admin/settings", headers={"Authorization": f"Bearer {admin_tok}"})
         assert prev_settings.status_code == 200

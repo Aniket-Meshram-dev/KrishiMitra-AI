@@ -423,19 +423,16 @@ class ApiClient {
     return res.json();
   }
 
-  async getConsultationTickets() {
-    const res = await fetch(`${getApiBaseUrl()}/consultation/tickets`, {
-      headers: this.getHeaders(),
-    });
-    if (!res.ok) return [];
-    return res.json();
+  async getConsultationTickets(lang?: string) {
+    const q = lang ? `?lang=${encodeURIComponent(lang)}` : "";
+    return this.get(`/consultation/tickets${q}`);
   }
 
-  async reviewTicket(ticketId: number, officerResponse: string) {
+  async reviewTicket(ticketId: number, officerResponse: string, status: string = "resolved") {
     const res = await fetch(`${getApiBaseUrl()}/consultation/review`, {
       method: "POST",
       headers: this.getHeaders(),
-      body: JSON.stringify({ ticket_id: ticketId, officer_response: officerResponse }),
+      body: JSON.stringify({ ticket_id: ticketId, officer_response: officerResponse, status }),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ detail: "Review submission failed" }));

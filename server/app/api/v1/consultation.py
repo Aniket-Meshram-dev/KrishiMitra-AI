@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Header, UploadFile, File, Form, status
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from typing import List, Optional, Dict, Any
 from server.app.core.database import get_db
 from server.app.core.storage import upload_image_to_cloud
@@ -33,23 +33,76 @@ def _resolve_lang(lang_param: Optional[str] = None, accept_language: Optional[st
     return "en"
 
 
-def _serialize_ticket(ticket: ConsultationTicket, fallback_district: Optional[str] = None) -> ConsultationResponse:
+def _localize_crop_label(raw_crop: Optional[str], lang: str) -> str:
+    val = (raw_crop or "").strip()
+    if not val:
+        return ""
+    low = val.lower()
+    for ck, meta in CROP_METADATA.items():
+        disp = (meta.get("displayName") or "").strip()
+        names = meta.get("names") or {}
+        if low in {
+            ck.lower(),
+            ck.replace("_", " ").lower(),
+            disp.lower(),
+            (names.get("en") or "").lower(),
+            (names.get("hi") or "").lower(),
+            (names.get("mr") or "").lower(),
+        }:
+            return names.get(lang) or disp or val
+    return val
+
+
+def _localize_ticket_status(raw_status: Optional[str], lang: str) -> str:
+    low = (raw_status or "pending").lower()
+    labels = {
+        "pending": {"mr": "प्रतीक्षेत", "hi": "लंबित", "en": "Pending"},
+        "open": {"mr": "प्रतीक्षेत", "hi": "लंबित", "en": "Pending"},
+        "in_progress": {"mr": "नेमलेले", "hi": "आवंटित", "en": "Assigned"},
+        "reviewed": {"mr": "तपासलेले", "hi": "समीक्षित", "en": "Reviewed"},
+        "resolved": {"mr": "सोडवलेले", "hi": "सुलझाया गया", "en": "Resolved"},
+        "answered": {"mr": "उत्तर दिलेले", "hi": "उत्तर दिया गया", "en": "Resolved"},
+    }
+    entry = labels.get(low)
+    return (entry.get(lang) or entry["en"]) if entry else (raw_status or "Pending")
+
+
+def _serialize_ticket(
+    ticket: ConsultationTicket,
+    fallback_district: Optional[str] = None,
+    resolved_lang: str = "en",
+) -> ConsultationResponse:
     farmer_obj = getattr(ticket, "farmer", None)
     officer_obj = getattr(ticket, "assigned_officer", None)
     farmer_dist = fallback_district or (farmer_obj.district if farmer_obj else None)
+    dist_clean = (farmer_dist or "").strip()
+    _, d_meta = get_district_meta(dist_clean) if dist_clean else (None, {})
+    dist_label = d_meta.get(resolved_lang) or d_meta.get("name") or dist_clean or None
+
+    taluka_val = (getattr(farmer_obj, "taluka", None) or "").strip() if farmer_obj else ""
+    if taluka_val == "-":
+        taluka_val = ""
+    village_val = (getattr(farmer_obj, "village", None) or "").strip() if farmer_obj else ""
+
     data = {
         "id": ticket.id,
         "farmer_id": ticket.farmer_id,
         "farmer_name": farmer_obj.name if farmer_obj else None,
         "farmer_phone": farmer_obj.phone if farmer_obj else None,
+        "farmer_taluka": taluka_val or None,
+        "farmer_village": village_val or None,
         "assigned_officer_id": ticket.assigned_officer_id,
         "assigned_officer_name": officer_obj.name if officer_obj else None,
+        "assigned_officer_department_id": (getattr(officer_obj, "department_id", None) or None) if officer_obj else None,
         "crop": ticket.crop,
+        "crop_label": _localize_crop_label(ticket.crop, resolved_lang),
         "subject": ticket.subject,
         "status": ticket.status,
+        "status_label": _localize_ticket_status(ticket.status, resolved_lang),
         "image_url": ticket.image_url,
         "description": ticket.description,
         "district": farmer_dist,
+        "district_label": dist_label,
         "officer_response": ticket.officer_response,
         "created_at": ticket.created_at,
         "updated_at": ticket.updated_at,
@@ -86,7 +139,7 @@ def get_consultation_desk_info(
         })
 
     return {
-        "district": d_meta.get(f"name_{resolved_lang}") or d_meta.get("name", district),
+        "district": d_meta.get(resolved_lang) or d_meta.get("name", district),
         "district_key": d_meta.get("name", district),
         "agro_zone": (agro.get("agro_zone") or {}).get(resolved_lang) or (agro.get("agro_zone") or {}).get("en", ""),
         "soil_type": (agro.get("dominant_soil") or {}).get(resolved_lang) or (agro.get("dominant_soil") or {}).get("en", ""),
@@ -163,10 +216,17 @@ def get_tickets(
     current_user: User = Depends(require_current_user),
     db: Session = Depends(get_db)
 ):
-    query = db.query(ConsultationTicket)
+    resolved_lang = _resolve_lang(lang, accept_language)
+    query = (
+        db.query(ConsultationTicket)
+        .options(
+            joinedload(ConsultationTicket.farmer),
+            joinedload(ConsultationTicket.assigned_officer),
+        )
+    )
     if current_user.role not in ["officer", "admin"]:
         query = query.filter(ConsultationTicket.farmer_id == current_user.id)
-    tickets = query.order_by(ConsultationTicket.created_at.desc()).limit(100).all()
+    tickets = query.order_by(ConsultationTicket.created_at.desc()).limit(200).all()
     if current_user.role == "officer":
         # Surface tickets explicitly assigned to this Extension Officer or in their district first
         my_dist = (current_user.district or "").strip().lower()
@@ -176,7 +236,7 @@ def get_tickets(
                 0 if (getattr(t, "farmer", None) and (t.farmer.district or "").strip().lower() == my_dist) else 1,
             )
         )
-    return [_serialize_ticket(t) for t in tickets]
+    return [_serialize_ticket(t, resolved_lang=resolved_lang) for t in tickets]
 
 
 @router.patch("/tickets/{ticket_id}/assign", response_model=ConsultationResponse)
@@ -236,8 +296,10 @@ def review_ticket(
     if not ticket:
         raise HTTPException(status_code=404, detail="Consultation ticket not found")
 
-    ticket.assigned_officer_id = current_user.id
-    ticket.officer_response = review_in.officer_response
+    # Preserve already-assigned Extension Officer when Admin replies directly; credit officer when officer replies
+    if current_user.role == "officer" or ticket.assigned_officer_id is None:
+        ticket.assigned_officer_id = current_user.id
+    ticket.officer_response = review_in.officer_response.strip()
     ticket.status = review_in.status
     db.commit()
     db.refresh(ticket)

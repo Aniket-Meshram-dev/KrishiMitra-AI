@@ -19,14 +19,20 @@ class ConsultationResponse(BaseModel):
     farmer_id: int
     farmer_name: Optional[str] = None
     farmer_phone: Optional[str] = None
+    farmer_taluka: Optional[str] = None
+    farmer_village: Optional[str] = None
     assigned_officer_id: Optional[int] = None
     assigned_officer_name: Optional[str] = None
+    assigned_officer_department_id: Optional[str] = None
     crop: str
+    crop_label: Optional[str] = None
     subject: str
     status: str
+    status_label: Optional[str] = None
     image_url: Optional[str] = None
     description: str
     district: Optional[str] = None
+    district_label: Optional[str] = None
     officer_response: Optional[str] = None
     created_at: datetime
     updated_at: Optional[datetime] = None
@@ -36,8 +42,8 @@ class ConsultationResponse(BaseModel):
 
 class ConsultationReview(BaseModel):
     ticket_id: int
-    officer_response: str
-    status: str = "resolved"  # reviewed, resolved
+    officer_response: str = Field(..., min_length=1, max_length=4000)
+    status: str = Field("resolved", pattern="^(pending|in_progress|reviewed|resolved|answered)$")
 
 
 class ConsultationAssignRequest(BaseModel):
