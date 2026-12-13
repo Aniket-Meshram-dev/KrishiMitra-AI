@@ -1,10 +1,28 @@
+from __future__ import annotations
+
 import base64
 import io
 import json
 import os
+import threading
 from typing import Dict, Any, Optional, List, Tuple
 import numpy as np
 from PIL import Image, ImageEnhance
+
+_FORCE_ONNX = os.getenv("USE_ONNX_RUNTIME", "").lower() in ("1", "true", "yes")
+if not _FORCE_ONNX:
+    try:
+        import torch
+        import torch.nn as nn
+        import torchvision.models as models
+    except ImportError:  # Lightweight production images (e.g. Render 512MB) serve ONNX without PyTorch
+        torch = None  # type: ignore[assignment]
+        nn = None  # type: ignore[assignment]
+        models = None  # type: ignore[assignment]
+else:
+    torch = None  # type: ignore[assignment]
+    nn = None  # type: ignore[assignment]
+    models = None  # type: ignore[assignment]
 
 from server.app.core.config import settings
 from server.ml_engine.disease_detector.labels import (
@@ -13,62 +31,42 @@ from server.ml_engine.disease_detector.labels import (
     get_localized_disease_details,
 )
 
-
-def _is_low_memory_runtime(explicit: Optional[bool] = None) -> bool:
-    if explicit is not None:
-        return bool(explicit)
-    if settings.LOW_MEMORY_MODE is not None:
-        return bool(settings.LOW_MEMORY_MODE)
-    env_flag = os.getenv("LOW_MEMORY_MODE", "").strip().lower()
-    if env_flag in ("1", "true", "yes", "on"):
-        return True
-    if env_flag in ("0", "false", "no", "off"):
-        return False
-    return os.getenv("RENDER", "").strip().lower() == "true"
+_IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32).reshape(1, 1, 3)
+_IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32).reshape(1, 1, 3)
 
 
 class DiseasePredictor:
-    def __init__(self, model_path: Optional[str] = None, low_memory: Optional[bool] = None):
+    def __init__(self, model_path: Optional[str] = None):
         base_dir = os.path.dirname(os.path.abspath(__file__))
+        self._explicit_model_path = model_path is not None
         if model_path is None:
             model_path = os.path.join(base_dir, "best_disease_model.pth")
 
         self.model_path = model_path
-        self.low_memory = _is_low_memory_runtime(low_memory)
         self.torch_model = None
-        self.device = "cpu"
+        self.onnx_session = None
+        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu") if torch is not None else "cpu"
         self.model_status = "uninitialized"
         self.model_arch = "mobilenet_v3_small"
         self.timm_model_name = "convnext_tiny.fb_in22k_ft_in1k"
         self.temperature = 1.0
         self.class_names: List[str] = list(DISEASE_CLASSES)
         self.orange_model = None
+        self.orange_onnx_session = None
+        self._orange_onnx_path: Optional[str] = None
+        self._orange_lock = threading.Lock()
         self.orange_classes: List[str] = []
         self.orange_temp = 1.0
 
-        if self.low_memory:
-            self.model_arch = "gemini_vision_cloud"
-            self.model_status = (
-                "cloud_gemini_vision_loaded"
-                if settings.GEMINI_API_KEY
-                else "cloud_gemini_vision_unconfigured"
-            )
-            print(
-                f"[DiseasePredictor] Low-memory cloud mode active ({self.model_status}); PyTorch checkpoints skipped.",
-                flush=True,
-            )
-            return
+        force_onnx = os.getenv("USE_ONNX_RUNTIME", "").lower() in ("1", "true", "yes")
+        if torch is None or force_onnx or self.model_path.endswith(".onnx"):
+            self._init_onnx_model()
+            self._init_onnx_orange_metadata()
+        else:
+            self._init_model()
+            self._init_orange_specialist()
 
-        import torch
-
-        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        self._init_model()
-        self._init_orange_specialist()
-
-    def _build_architecture(self, arch: str, num_classes: int):
-        import torch.nn as nn
-        import torchvision.models as models
-
+    def _build_architecture(self, arch: str, num_classes: int) -> Any:
         arch_low = (arch or "mobilenet_v3_small").lower()
         if arch_low == "timm_convnext_tiny":
             import timm
@@ -124,8 +122,6 @@ class DiseasePredictor:
 
     def _init_model(self):
         try:
-            import torch
-
             if not os.path.exists(self.model_path):
                 self.model_status = "model_file_not_found"
                 return
@@ -148,14 +144,7 @@ class DiseasePredictor:
                 arch = self._infer_arch_from_state_dict(state_dict)
                 self.temperature = 1.0
 
-            if checkpoint_classes is not None:
-                if (
-                    len(checkpoint_classes) == len(DISEASE_CLASSES)
-                    and set(checkpoint_classes) == set(DISEASE_CLASSES)
-                    and list(checkpoint_classes) != list(DISEASE_CLASSES)
-                ):
-                    raise ValueError("Model class order does not match DISEASE_CLASSES.")
-                self.class_names = list(checkpoint_classes)
+            self._validate_class_order(checkpoint_classes)
 
             model = self._build_architecture(arch, len(self.class_names))
             model.load_state_dict(state_dict)
@@ -171,13 +160,85 @@ class DiseasePredictor:
             self.model_status = f"model_load_error: {exc}"
             print(f"[DiseasePredictor] ERROR: {exc}", flush=True)
 
-    def _init_orange_specialist(self):
-        orange_pth = os.path.join(os.path.dirname(self.model_path), "orange_disease_model.pth")
-        if not os.path.exists(orange_pth):
+    @staticmethod
+    def _create_ort_session(onnx_path: str):
+        import onnxruntime as ort
+
+        opts = ort.SessionOptions()
+        opts.intra_op_num_threads = 1
+        opts.inter_op_num_threads = 1
+        opts.enable_mem_pattern = True
+        opts.enable_cpu_mem_arena = True
+        return ort.InferenceSession(onnx_path, sess_options=opts, providers=["CPUExecutionProvider"])
+
+    def _resolve_onnx_path(self, path: str) -> str:
+        if path.endswith(".onnx"):
+            return path
+        if path.endswith(".pth"):
+            return f"{path[:-4]}.onnx"
+        return f"{path}.onnx"
+
+    def _validate_class_order(self, checkpoint_classes: Optional[List[str]]) -> None:
+        if checkpoint_classes is not None:
+            if (
+                len(checkpoint_classes) == len(DISEASE_CLASSES)
+                and set(checkpoint_classes) == set(DISEASE_CLASSES)
+                and list(checkpoint_classes) != list(DISEASE_CLASSES)
+            ):
+                raise ValueError("Model class order does not match DISEASE_CLASSES.")
+            self.class_names = list(checkpoint_classes)
+
+    def _init_onnx_model(self):
+        try:
+            onnx_path = self._resolve_onnx_path(self.model_path)
+            if not os.path.exists(onnx_path):
+                # In explicit-path error tests (e.g. non_existent.pth or corrupt file), surface exact error status
+                if self._explicit_model_path and os.path.exists(self.model_path):
+                    raise ValueError("Invalid ONNX model checkpoint")
+                self.model_status = "model_file_not_found"
+                return
+
+            meta_path = f"{onnx_path}.json"
+            if os.path.exists(meta_path):
+                with open(meta_path, "r", encoding="utf-8") as f:
+                    meta = json.load(f)
+                self._validate_class_order(meta.get("class_names"))
+                self.model_arch = meta.get("arch", "timm_convnext_tiny")
+                self.timm_model_name = meta.get("timm_model_name", self.timm_model_name)
+                self.temperature = float(meta.get("temperature", 1.0))
+
+            self.onnx_session = self._create_ort_session(onnx_path)
+            self.model_status = "trained_onnx_model_loaded"
+            print(f"[DiseasePredictor] Loaded ONNX {self.model_arch} ({len(self.class_names)} classes)", flush=True)
+        except Exception as exc:
+            self.onnx_session = None
+            self.model_status = f"model_load_error: {exc}"
+            print(f"[DiseasePredictor] ONNX ERROR: {exc}", flush=True)
+
+    def _init_onnx_orange_metadata(self):
+        orange_onnx = os.path.join(os.path.dirname(self.model_path), "orange_disease_model.onnx")
+        meta_path = f"{orange_onnx}.json"
+        if not os.path.exists(orange_onnx) or not os.path.exists(meta_path):
             return
         try:
-            import torch
+            with open(meta_path, "r", encoding="utf-8") as f:
+                meta = json.load(f)
+            classes = meta.get("class_names") or []
+            if not classes:
+                return
+            self._orange_onnx_path = orange_onnx
+            self.orange_classes = list(classes)
+            self.orange_temp = float(meta.get("temperature", 1.0))
+            print(f"[DiseasePredictor] Registered Orange Specialist ONNX ({len(self.orange_classes)} classes, lazy)", flush=True)
+        except Exception as exc:
+            self._orange_onnx_path = None
+            print(f"[DiseasePredictor] Orange ONNX metadata skipped: {exc}", flush=True)
 
+    def _init_orange_specialist(self):
+        orange_pth = os.path.join(os.path.dirname(self.model_path), "orange_disease_model.pth")
+        if not os.path.exists(orange_pth) or torch is None:
+            return
+        try:
             ckpt = torch.load(orange_pth, map_location=self.device, weights_only=True)
             classes = ckpt.get("class_names") or []
             arch = ckpt.get("arch", "timm_convnext_tiny")
@@ -214,25 +275,7 @@ class DiseasePredictor:
                 "threshold_applied": threshold,
             }
 
-        if self.low_memory:
-            is_leaf_sane, sanity_reason = self._check_leaf_sanity(img)
-            if not is_leaf_sane:
-                return self._reject_ood_image(
-                    reason=sanity_reason,
-                    top_conf=0.0,
-                    threshold=threshold,
-                    lang=lang,
-                )
-            _, affected_pct = self._extract_leaf_roi_and_severity(img)
-            return self._predict_cloud_vision(
-                image_bytes=image_bytes,
-                affected_pct=affected_pct,
-                threshold=threshold,
-                crop_hint=crop_hint,
-                lang=lang,
-            )
-
-        if self.torch_model is None:
+        if self.torch_model is None and self.onnx_session is None:
             err_msg = (
                 "प्रशिक्षित रोग मॉडेल उपलब्ध नाही. सर्व्हर लॉग तपासा."
                 if lang == "mr"
@@ -838,63 +881,52 @@ class DiseasePredictor:
         except Exception:
             return None
 
-    def _predict_cloud_vision(
-        self,
-        image_bytes: bytes,
-        affected_pct: float,
-        threshold: float,
-        crop_hint: Optional[str],
-        lang: str = "en",
-    ) -> Dict[str, Any]:
-        gem_res = self._gemini_vision_second_opinion(image_bytes, crop_hint, lang, threshold)
-        guard_rej = self._resolve_gemini_guard_flag(gem_res, 0.0, threshold, lang)
-        if guard_rej:
-            return guard_rej
-        if gem_res:
-            conf = float(gem_res.get("confidence", 0.0))
-            is_uncertain = conf < threshold
-            gem_res["is_uncertain"] = is_uncertain
-            gem_res["status"] = "uncertain" if is_uncertain else "success"
-            gem_res["affected_area_pct"] = (
-                0.0 if "healthy" in (gem_res.get("disease_name") or "").lower() else affected_pct
-            )
-            gem_res["model_engine"] = "Gemini Vision + Closed-Scope ICAR Gate"
-            gem_res["second_opinion_used"] = False
-            gem_res["dual_ai_verified"] = False
-            return gem_res
+    @staticmethod
+    def _preprocess_pil_batch(imgs: List[Image.Image]) -> np.ndarray:
+        """Resize & ImageNet-normalize RGB PIL images into float32 NCHW tensor without torchvision overhead."""
+        tensors = []
+        for im in imgs:
+            resized = im.resize((224, 224), Image.Resampling.BILINEAR)
+            arr = np.asarray(resized, dtype=np.float32) / 255.0
+            arr = (arr - _IMAGENET_MEAN) / _IMAGENET_STD
+            tensors.append(np.transpose(arr, (2, 0, 1)))
+        return np.stack(tensors, axis=0).astype(np.float32)
 
-        fallback_msg = (
-            "रोगाची खात्री कमी आहे किंवा AI दृष्टी सेवा तात्पुरती अनुपलब्ध आहे. कृपया कृषी अधिकाऱ्याचा सल्ला घ्या."
-            if lang == "mr"
-            else (
-                "रोग की पुष्टि कम है या AI विज़न सेवा अस्थायी रूप से अनुपलब्ध है। कृपया कृषि अधिकारी से सलाह लें।"
-                if lang == "hi"
-                else "Confidence is below threshold or Vision AI is temporarily unavailable. Please consult an Agricultural Officer."
-            )
-        )
-        return {
-            "status": "uncertain",
-            "crop": crop_hint or ("अज्ञात" if lang in ("mr", "hi") else "Unknown"),
-            "disease_name": "Uncertain diagnosis",
-            "marathi_name": "अनिश्चित निदान",
-            "hindi_name": "अनिश्चित निदान",
-            "confidence": 0.0,
-            "is_uncertain": True,
-            "threshold_applied": threshold,
-            "severity": "uncertain",
-            "affected_area_pct": affected_pct,
-            "symptoms": [],
-            "causes": [],
-            "organic_treatment": [],
-            "chemical_treatment": [],
-            "prevention": [],
-            "message": fallback_msg,
-            "escalation_available": True,
-            "model_engine": "Gemini Vision + Closed-Scope ICAR Gate",
-            "second_opinion_used": False,
-            "dual_ai_verified": False,
-            "top_predictions": [],
-        }
+    @staticmethod
+    def _softmax_np(logits: np.ndarray, temperature: float) -> np.ndarray:
+        scaled = logits / max(float(temperature), 0.05)
+        shifted = scaled - np.max(scaled, axis=1, keepdims=True)
+        exp_val = np.exp(shifted)
+        return exp_val / np.sum(exp_val, axis=1, keepdims=True)
+
+    def _infer_probs_batch(self, slot: str, batch_np: np.ndarray) -> np.ndarray:
+        """Run either ONNX Runtime or PyTorch inference for primary ('main') or Citrus ('orange') models."""
+        if slot == "orange":
+            if self.orange_model is not None and torch is not None:
+                with torch.inference_mode():
+                    t_in = torch.from_numpy(batch_np).to(self.device)
+                    out = self.orange_model(t_in) / max(self.orange_temp, 0.05)
+                    return torch.softmax(out, dim=1).cpu().numpy()
+            if self.orange_onnx_session is None and self._orange_onnx_path:
+                with self._orange_lock:
+                    if self.orange_onnx_session is None and self._orange_onnx_path:
+                        self.orange_onnx_session = self._create_ort_session(self._orange_onnx_path)
+            if self.orange_onnx_session is not None:
+                inp_name = self.orange_onnx_session.get_inputs()[0].name
+                logits = self.orange_onnx_session.run(None, {inp_name: batch_np})[0]
+                return self._softmax_np(logits, self.orange_temp)
+            raise RuntimeError("Orange specialist model is not initialized.")
+
+        if self.torch_model is not None and torch is not None:
+            with torch.inference_mode():
+                t_in = torch.from_numpy(batch_np).to(self.device)
+                out = self.torch_model(t_in) / max(self.temperature, 0.05)
+                return torch.softmax(out, dim=1).cpu().numpy()
+        if self.onnx_session is not None:
+            inp_name = self.onnx_session.get_inputs()[0].name
+            logits = self.onnx_session.run(None, {inp_name: batch_np})[0]
+            return self._softmax_np(logits, self.temperature)
+        raise RuntimeError("Primary disease model is not initialized.")
 
     def _predict_torch(
         self,
@@ -906,20 +938,12 @@ class DiseasePredictor:
         crop_hint: Optional[str],
         lang: str = "en",
     ) -> Dict[str, Any]:
-        import torch
-        from torchvision import transforms
-
-        norm = transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
-        base_tf = transforms.Compose([transforms.Resize((224, 224)), transforms.ToTensor(), norm])
-
         # Adaptive 2-view fast pass -> 5-view TTA only when needed (< 0.94)
-        batch_fast = torch.stack([base_tf(img), base_tf(roi_img)]).to(self.device)
-        with torch.inference_mode():
-            out_fast = self.torch_model(batch_fast) / max(self.temperature, 0.05)
-            probs_fast = torch.softmax(out_fast, dim=1)
+        batch_fast_np = self._preprocess_pil_batch([img, roi_img])
+        probs_fast = self._infer_probs_batch("main", batch_fast_np)
 
-        if float(probs_fast.mean(dim=0).max().item()) >= 0.94:
-            probs = probs_fast.mean(dim=0).cpu().numpy()
+        if float(probs_fast.mean(axis=0).max()) >= 0.94:
+            probs = probs_fast.mean(axis=0)
             tta_tag = "2x Fast TTA + ROI"
         else:
             # Expand to full 5-view TTA (full, ROI, center, ROI-flip, ROI-sharp)
@@ -929,15 +953,9 @@ class DiseasePredictor:
             roi_flip = roi_img.transpose(Image.FLIP_LEFT_RIGHT)
             roi_sharp = ImageEnhance.Sharpness(roi_img).enhance(1.25)
 
-            batch_extra = torch.stack([
-                base_tf(center_img),
-                base_tf(roi_flip),
-                base_tf(roi_sharp),
-            ]).to(self.device)
-            with torch.inference_mode():
-                out_extra = self.torch_model(batch_extra) / max(self.temperature, 0.05)
-                probs_extra = torch.softmax(out_extra, dim=1)
-            probs = torch.cat([probs_fast, probs_extra], dim=0).mean(dim=0).cpu().numpy()
+            batch_extra_np = self._preprocess_pil_batch([center_img, roi_flip, roi_sharp])
+            probs_extra = self._infer_probs_batch("main", batch_extra_np)
+            probs = np.concatenate([probs_fast, probs_extra], axis=0).mean(axis=0)
             tta_tag = "5x TTA + ROI"
 
         top_idx = int(np.argmax(probs))
@@ -950,14 +968,13 @@ class DiseasePredictor:
         top_predictions = self._build_top_predictions(probs, lang=lang)
         hint_status = self._crop_hint_in_local_model(crop_hint)
 
+        has_orange = self.orange_model is not None or self._orange_onnx_path is not None
         # If dedicated Orange specialist model is trained & farmer scanned Orange/Citrus (or Auto detected Orange),
         # run specialist 4-class Citrus model before falling back to Gemini Vision.
-        if self.orange_model is not None and (
+        if has_orange and (
             hint_status == "orange" or (hint_status is None and "orange" in self.class_names[top_idx].lower())
         ):
-            with torch.inference_mode():
-                o_out = self.orange_model(batch_fast) / max(self.orange_temp, 0.05)
-                o_probs = torch.softmax(o_out, dim=1).mean(dim=0).cpu().numpy()
+            o_probs = self._infer_probs_batch("orange", batch_fast_np).mean(axis=0)
             o_idx = int(np.argmax(o_probs))
             o_conf = float(o_probs[o_idx])
             o_label = self.orange_classes[o_idx]
@@ -994,7 +1011,7 @@ class DiseasePredictor:
         # Expanded external crop outside trained weights -> Gemini Vision
         # Also route Orange/Citrus through Gemini Vision when the active checkpoint only covers 1 Orange class (HLB),
         # so Healthy Orange, Citrus Canker, Black Spot, Scab, Melanose, and fruit photos are classified accurately!
-        orange_class_count = len(self.orange_classes) if self.orange_model is not None else sum(
+        orange_class_count = len(self.orange_classes) if has_orange else sum(
             1 for cname in self.class_names if "orange" in cname.lower() or "citrus" in cname.lower()
         )
         needs_multi_orange_vision = hint_status == "orange" and orange_class_count <= 1

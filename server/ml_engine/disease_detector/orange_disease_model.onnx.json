@@ -1,0 +1,11 @@
+{
+  "arch": "timm_convnext_tiny",
+  "timm_model_name": "convnext_tiny.fb_in22k_ft_in1k",
+  "class_names": [
+    "Orange___Black_spot",
+    "Orange___Citrus_canker",
+    "Orange___Haunglongbing_(Citrus_greening)",
+    "Orange___healthy"
+  ],
+  "temperature": 0.6845
+}

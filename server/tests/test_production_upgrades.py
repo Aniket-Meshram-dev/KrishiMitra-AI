@@ -2267,3 +2267,50 @@ def test_dedicated_officer_portal_endpoints_and_rbac():
             db.query(User).filter(User.id.in_(user_ids)).delete(synchronize_session=False)
         db.commit()
         db.close()
+
+
+def test_onnx_runtime_disease_parity_and_lazy_orange():
+    import os
+    import numpy as np
+    from PIL import Image
+    from server.ml_engine.disease_detector.predictor import DiseasePredictor, disease_predictor
+
+    onnx_main = os.path.join(
+        os.path.dirname(disease_predictor.model_path),
+        "best_disease_model.onnx",
+    )
+    assert os.path.exists(onnx_main), "Exported best_disease_model.onnx must exist"
+
+    onnx_predictor = DiseasePredictor(model_path=onnx_main)
+    assert onnx_predictor.onnx_session is not None
+    assert onnx_predictor.model_status == "trained_onnx_model_loaded"
+    assert len(onnx_predictor.class_names) == len(disease_predictor.class_names)
+    assert onnx_predictor.orange_onnx_session is None
+    assert len(onnx_predictor.orange_classes) == len(disease_predictor.orange_classes)
+
+    arr = np.full((224, 224, 3), [38, 138, 42], dtype=np.uint8)
+    arr[40:180, 40:180, 0] = 95
+    img = Image.fromarray(arr)
+    batch = onnx_predictor._preprocess_pil_batch([img])
+
+    pt_main_p = disease_predictor._infer_probs_batch("main", batch)[0]
+    ox_main_p = onnx_predictor._infer_probs_batch("main", batch)[0]
+    cos_main = float(np.dot(pt_main_p, ox_main_p) / (np.linalg.norm(pt_main_p) * np.linalg.norm(ox_main_p) + 1e-12))
+    assert cos_main >= 0.90
+    assert float(np.max(np.abs(pt_main_p - ox_main_p))) < 0.08
+
+    # Also verify exact top-1 class match on a real plant foliage asset when available
+    repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+    sample_leaf = os.path.join(repo_root, "client", "public", "images", "landing-disease-ai.webp")
+    if os.path.exists(sample_leaf):
+        leaf_batch = onnx_predictor._preprocess_pil_batch([Image.open(sample_leaf).convert("RGB")])
+        pt_leaf = disease_predictor._infer_probs_batch("main", leaf_batch)[0]
+        ox_leaf = onnx_predictor._infer_probs_batch("main", leaf_batch)[0]
+        assert int(np.argmax(pt_leaf)) == int(np.argmax(ox_leaf))
+        assert float(np.max(np.abs(pt_leaf - ox_leaf))) < 0.02
+
+    pt_orange_p = disease_predictor._infer_probs_batch("orange", batch)[0]
+    ox_orange_p = onnx_predictor._infer_probs_batch("orange", batch)[0]
+    assert onnx_predictor.orange_onnx_session is not None
+    assert int(np.argmax(pt_orange_p)) == int(np.argmax(ox_orange_p))
+    assert float(np.max(np.abs(pt_orange_p - ox_orange_p))) < 0.08

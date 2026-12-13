@@ -1,5 +1,5 @@
 import os
-import joblib
+import threading
 import numpy as np
 from typing import Dict, Any, Optional, Tuple
 from server.ml_engine.crop_recommender.dataset import CROP_METADATA, MAHARASHTRA_EXTRA_PROFILES
@@ -67,17 +67,25 @@ class CropPredictor:
             model_path = os.path.join(base_dir, "crop_model.joblib")
         self.model_path = model_path
         self.model = None
-        self._load_model()
+        self._load_attempted = False
+        self._load_lock = threading.Lock()
 
     def _load_model(self):
-        if os.path.exists(self.model_path):
-            try:
-                self.model = joblib.load(self.model_path)
-            except Exception as e:
-                print(f"Warning: Failed to load crop model: {e}")
+        if self._load_attempted:
+            return
+        with self._load_lock:
+            if self._load_attempted:
+                return
+            self._load_attempted = True
+            if os.path.exists(self.model_path):
+                try:
+                    import joblib
+                    self.model = joblib.load(self.model_path)
+                except Exception as e:
+                    print(f"Warning: Failed to load crop model: {e}")
+                    self.model = None
+            else:
                 self.model = None
-        else:
-            self.model = None
 
     # Crops requiring assured irrigation (unsuitable for purely rainfed dryland)
     HIGH_WATER_CROPS = {
@@ -148,6 +156,9 @@ class CropPredictor:
         dist_loc = dist_meta.get(lang, dist_meta["name"]) if dist_meta else None
         agro_zone_loc = (dist_meta.get("agro_zone") or {}).get(lang) if dist_meta else None
         dom_soil_loc = (dist_meta.get("dominant_soil") or {}).get(lang) if dist_meta else None
+
+        if not self._load_attempted:
+            self._load_model()
 
         if self.model is not None:
             raw_probs = np.array(self.model.predict_proba(features)[0], dtype=np.float64)
