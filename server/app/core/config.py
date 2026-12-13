@@ -23,6 +23,8 @@ class Settings(BaseSettings):
 
     # 90% confidence threshold for disease detection safety
     DISEASE_CONFIDENCE_THRESHOLD: float = 0.90
+    # Skip eager 106MB+ PyTorch checkpoints on constrained containers (e.g. Render 512MB Free Tier)
+    LOW_MEMORY_MODE: Union[bool, None] = None
 
     # AI / Weather / Market APIs
     GEMINI_API_KEY: str = ""

@@ -4,9 +4,6 @@ import json
 import os
 from typing import Dict, Any, Optional, List, Tuple
 import numpy as np
-import torch
-import torch.nn as nn
-import torchvision.models as models
 from PIL import Image, ImageEnhance
 
 from server.app.core.config import settings
@@ -17,15 +14,29 @@ from server.ml_engine.disease_detector.labels import (
 )
 
 
+def _is_low_memory_runtime(explicit: Optional[bool] = None) -> bool:
+    if explicit is not None:
+        return bool(explicit)
+    if settings.LOW_MEMORY_MODE is not None:
+        return bool(settings.LOW_MEMORY_MODE)
+    env_flag = os.getenv("LOW_MEMORY_MODE", "").strip().lower()
+    if env_flag in ("1", "true", "yes", "on"):
+        return True
+    if env_flag in ("0", "false", "no", "off"):
+        return False
+    return os.getenv("RENDER", "").strip().lower() == "true"
+
+
 class DiseasePredictor:
-    def __init__(self, model_path: Optional[str] = None):
+    def __init__(self, model_path: Optional[str] = None, low_memory: Optional[bool] = None):
         base_dir = os.path.dirname(os.path.abspath(__file__))
         if model_path is None:
             model_path = os.path.join(base_dir, "best_disease_model.pth")
 
         self.model_path = model_path
+        self.low_memory = _is_low_memory_runtime(low_memory)
         self.torch_model = None
-        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        self.device = "cpu"
         self.model_status = "uninitialized"
         self.model_arch = "mobilenet_v3_small"
         self.timm_model_name = "convnext_tiny.fb_in22k_ft_in1k"
@@ -34,10 +45,30 @@ class DiseasePredictor:
         self.orange_model = None
         self.orange_classes: List[str] = []
         self.orange_temp = 1.0
+
+        if self.low_memory:
+            self.model_arch = "gemini_vision_cloud"
+            self.model_status = (
+                "cloud_gemini_vision_loaded"
+                if settings.GEMINI_API_KEY
+                else "cloud_gemini_vision_unconfigured"
+            )
+            print(
+                f"[DiseasePredictor] Low-memory cloud mode active ({self.model_status}); PyTorch checkpoints skipped.",
+                flush=True,
+            )
+            return
+
+        import torch
+
+        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         self._init_model()
         self._init_orange_specialist()
 
-    def _build_architecture(self, arch: str, num_classes: int) -> nn.Module:
+    def _build_architecture(self, arch: str, num_classes: int):
+        import torch.nn as nn
+        import torchvision.models as models
+
         arch_low = (arch or "mobilenet_v3_small").lower()
         if arch_low == "timm_convnext_tiny":
             import timm
@@ -93,6 +124,8 @@ class DiseasePredictor:
 
     def _init_model(self):
         try:
+            import torch
+
             if not os.path.exists(self.model_path):
                 self.model_status = "model_file_not_found"
                 return
@@ -143,6 +176,8 @@ class DiseasePredictor:
         if not os.path.exists(orange_pth):
             return
         try:
+            import torch
+
             ckpt = torch.load(orange_pth, map_location=self.device, weights_only=True)
             classes = ckpt.get("class_names") or []
             arch = ckpt.get("arch", "timm_convnext_tiny")
@@ -178,6 +213,24 @@ class DiseasePredictor:
                 "is_uncertain": True,
                 "threshold_applied": threshold,
             }
+
+        if self.low_memory:
+            is_leaf_sane, sanity_reason = self._check_leaf_sanity(img)
+            if not is_leaf_sane:
+                return self._reject_ood_image(
+                    reason=sanity_reason,
+                    top_conf=0.0,
+                    threshold=threshold,
+                    lang=lang,
+                )
+            _, affected_pct = self._extract_leaf_roi_and_severity(img)
+            return self._predict_cloud_vision(
+                image_bytes=image_bytes,
+                affected_pct=affected_pct,
+                threshold=threshold,
+                crop_hint=crop_hint,
+                lang=lang,
+            )
 
         if self.torch_model is None:
             err_msg = (
@@ -785,6 +838,64 @@ class DiseasePredictor:
         except Exception:
             return None
 
+    def _predict_cloud_vision(
+        self,
+        image_bytes: bytes,
+        affected_pct: float,
+        threshold: float,
+        crop_hint: Optional[str],
+        lang: str = "en",
+    ) -> Dict[str, Any]:
+        gem_res = self._gemini_vision_second_opinion(image_bytes, crop_hint, lang, threshold)
+        guard_rej = self._resolve_gemini_guard_flag(gem_res, 0.0, threshold, lang)
+        if guard_rej:
+            return guard_rej
+        if gem_res:
+            conf = float(gem_res.get("confidence", 0.0))
+            is_uncertain = conf < threshold
+            gem_res["is_uncertain"] = is_uncertain
+            gem_res["status"] = "uncertain" if is_uncertain else "success"
+            gem_res["affected_area_pct"] = (
+                0.0 if "healthy" in (gem_res.get("disease_name") or "").lower() else affected_pct
+            )
+            gem_res["model_engine"] = "Gemini Vision + Closed-Scope ICAR Gate"
+            gem_res["second_opinion_used"] = False
+            gem_res["dual_ai_verified"] = False
+            return gem_res
+
+        fallback_msg = (
+            "रोगाची खात्री कमी आहे किंवा AI दृष्टी सेवा तात्पुरती अनुपलब्ध आहे. कृपया कृषी अधिकाऱ्याचा सल्ला घ्या."
+            if lang == "mr"
+            else (
+                "रोग की पुष्टि कम है या AI विज़न सेवा अस्थायी रूप से अनुपलब्ध है। कृपया कृषि अधिकारी से सलाह लें।"
+                if lang == "hi"
+                else "Confidence is below threshold or Vision AI is temporarily unavailable. Please consult an Agricultural Officer."
+            )
+        )
+        return {
+            "status": "uncertain",
+            "crop": crop_hint or ("अज्ञात" if lang in ("mr", "hi") else "Unknown"),
+            "disease_name": "Uncertain diagnosis",
+            "marathi_name": "अनिश्चित निदान",
+            "hindi_name": "अनिश्चित निदान",
+            "confidence": 0.0,
+            "is_uncertain": True,
+            "threshold_applied": threshold,
+            "severity": "uncertain",
+            "affected_area_pct": affected_pct,
+            "symptoms": [],
+            "causes": [],
+            "organic_treatment": [],
+            "chemical_treatment": [],
+            "prevention": [],
+            "message": fallback_msg,
+            "escalation_available": True,
+            "model_engine": "Gemini Vision + Closed-Scope ICAR Gate",
+            "second_opinion_used": False,
+            "dual_ai_verified": False,
+            "top_predictions": [],
+        }
+
     def _predict_torch(
         self,
         img: Image.Image,
@@ -795,6 +906,7 @@ class DiseasePredictor:
         crop_hint: Optional[str],
         lang: str = "en",
     ) -> Dict[str, Any]:
+        import torch
         from torchvision import transforms
 
         norm = transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])

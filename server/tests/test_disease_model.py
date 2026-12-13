@@ -200,3 +200,25 @@ def test_crop_hint_mismatch():
         assert res["is_uncertain"] is True
         assert res["status"] == "uncertain"
 
+
+def test_low_memory_cloud_mode(monkeypatch):
+    """Verify low-memory mode (Render 512MB) skips loading heavy PyTorch checkpoints and stays functional."""
+    predictor = DiseasePredictor(low_memory=True)
+    assert predictor.low_memory is True
+    assert predictor.torch_model is None
+    assert predictor.orange_model is None
+    assert predictor.model_arch == "gemini_vision_cloud"
+
+    # Non-leaf flat gray image still rejected by local OOD leaf sanity guard
+    rej = predictor.predict_image(_create_dummy_image_bytes(), lang="en")
+    assert rej["status"] == "rejected"
+    assert rej["is_uncertain"] is True
+
+    # Valid green foliage gracefully handles unavailable cloud vision without 503 error
+    monkeypatch.setattr(predictor, "_gemini_vision_second_opinion", lambda *args, **kwargs: None)
+    uncertain = predictor.predict_image(_create_synthetic_leaf_bytes(), crop_hint="Tomato", lang="mr")
+    assert uncertain["status"] == "uncertain"
+    assert uncertain["is_uncertain"] is True
+    assert uncertain["escalation_available"] is True
+
+
