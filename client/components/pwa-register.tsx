@@ -12,16 +12,22 @@ export function PwaRegister() {
 
   useEffect(() => {
     if (typeof window !== "undefined" && "serviceWorker" in navigator) {
-      window.addEventListener("load", () => {
+      const registerServiceWorker = () => {
         navigator.serviceWorker
-          .register("/sw.js")
+          .register("/sw.js", { scope: "/" })
           .then((reg) => {
             console.log("[PWA] Service Worker registered successfully:", reg.scope)
           })
           .catch((err) => {
             console.log("[PWA] Service Worker registration failed:", err)
           })
-      })
+      }
+
+      if (document.readyState === "complete") {
+        registerServiceWorker()
+      } else {
+        window.addEventListener("load", registerServiceWorker, { once: true })
+      }
 
       window.addEventListener("beforeinstallprompt", (e: any) => {
         e.preventDefault()

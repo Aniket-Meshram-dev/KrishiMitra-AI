@@ -1,4 +1,4 @@
-const CACHE_NAME = 'krishimitra-v2';
+const CACHE_NAME = 'krishimitra-v3';
 const OFFLINE_URL = '/offline.html';
 
 const STATIC_ASSETS = [
@@ -14,7 +14,7 @@ const STATIC_ASSETS = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(STATIC_ASSETS);
+      return Promise.allSettled(STATIC_ASSETS.map((url) => cache.add(url)));
     })
   );
   self.skipWaiting();

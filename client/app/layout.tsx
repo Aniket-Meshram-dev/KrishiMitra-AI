@@ -29,6 +29,7 @@ export const metadata: Metadata = {
   description: 'AI-Powered Farming Assistant for Smarter Agriculture. Get crop disease detection, weather advisory, mandi prices, and expert farming advice.',
   keywords: ['farming', 'agriculture', 'AI', 'crop disease', 'weather', 'mandi prices', 'farmer advisory', 'शेती', 'कृषी'],
   authors: [{ name: 'KrishiMitra AI Team' }],
+  manifest: '/manifest.webmanifest',
   icons: {
     icon: [
       {
