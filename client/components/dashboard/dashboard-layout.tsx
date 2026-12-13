@@ -332,7 +332,27 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
         return
       }
       try {
-        setCurrentUser(JSON.parse(stored))
+        const parsed = JSON.parse(stored)
+        if (parsed?.role === "officer") {
+          const allowedOfficerTools = [
+            "/dashboard/disease-detection",
+            "/dashboard/soil-health",
+            "/dashboard/crop-recommendation",
+            "/dashboard/weather",
+            "/dashboard/mandi",
+          ]
+          if (!allowedOfficerTools.some((toolPath) => pathname?.startsWith(toolPath))) {
+            if (pathname?.startsWith("/dashboard/expert-consult") || pathname?.startsWith("/dashboard/queries")) {
+              router.replace("/officer/queries")
+            } else if (pathname?.startsWith("/dashboard/profile")) {
+              router.replace("/officer/profile")
+            } else {
+              router.replace("/officer")
+            }
+            return
+          }
+        }
+        setCurrentUser(parsed)
       } catch {
         redirectToLogin()
       }

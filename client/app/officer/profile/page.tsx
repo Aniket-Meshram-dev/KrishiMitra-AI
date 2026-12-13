@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useEffect, useCallback } from "react"
+import Link from "next/link"
 import { motion, useReducedMotion } from "framer-motion"
 import { OfficerLayout } from "@/components/officer/officer-layout"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
@@ -28,6 +29,11 @@ import {
   Mail,
   Phone,
   Building2,
+  RefreshCw,
+  LayoutDashboard,
+  Eye,
+  EyeOff,
+  MapPin,
 } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { useLanguage } from "@/lib/language-context"
@@ -47,12 +53,17 @@ export default function OfficerProfilePage() {
   const [phone, setPhone] = useState("")
   const [departmentId, setDepartmentId] = useState("")
   const [district, setDistrict] = useState("Amravati")
+  const [districtLabel, setDistrictLabel] = useState("")
+  const [agroZone, setAgroZone] = useState("")
+  const [kvkHelpline, setKvkHelpline] = useState("")
   const [taluka, setTaluka] = useState("")
   const [village, setVillage] = useState("")
   const [preferredLang, setPreferredLang] = useState<Language>("mr")
 
   const [currentPassword, setCurrentPassword] = useState("")
   const [newPassword, setNewPassword] = useState("")
+  const [showCurrentPw, setShowCurrentPw] = useState(false)
+  const [showNewPw, setShowNewPw] = useState(false)
   const [pwSaving, setPwSaving] = useState(false)
   const [pwMsg, setPwMsg] = useState("")
   const [pwErr, setPwErr] = useState("")
@@ -69,6 +80,9 @@ export default function OfficerProfilePage() {
         setPhone(off.phone || "")
         setDepartmentId(off.department_id || "")
         setDistrict(off.district || "Amravati")
+        setDistrictLabel(off.district_label || off.district || "")
+        setAgroZone(off.agro_zone || "")
+        setKvkHelpline(off.kvk_helpline || "")
         setTaluka(off.taluka || "")
         setVillage(off.village || "")
         if (off.preferred_language === "mr" || off.preferred_language === "hi" || off.preferred_language === "en") {
@@ -158,16 +172,16 @@ export default function OfficerProfilePage() {
 
   return (
     <OfficerLayout>
-      <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-5xl mx-auto">
-        {/* Soft Emerald Header Card */}
+      <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
+        {/* Soft Emerald Header Card aligned with all Officer & Admin pages */}
         <motion.div
           initial={shouldReduceMotion ? false : { opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.3 }}
           className="relative overflow-hidden rounded-2xl border border-primary/20 bg-gradient-to-br from-primary/10 via-primary/5 to-background shadow-sm"
         >
-          <div className="relative z-10 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-            <div className="space-y-2">
+          <div className="relative z-10 p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
+            <div className="space-y-2 max-w-2xl">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="outline" className="border-primary/40 bg-background/80 text-primary font-medium">
                   <Sparkles className="w-3 h-3 mr-1" />
@@ -189,6 +203,25 @@ export default function OfficerProfilePage() {
                     ? "अपना नाम, कार्यक्षेत्र (ज़िला / तहसील), भाषा और लॉगिन पासवर्ड अपडेट करें।"
                     : "Manage your officer identity, assigned service district, language preference, and password."}
               </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={loadOfficer}
+                disabled={loading}
+                className="min-h-[40px] bg-background/80 hover:bg-background"
+              >
+                <RefreshCw className={`w-4 h-4 mr-2 ${loading ? "animate-spin" : ""}`} />
+                {language === "mr" ? "रीफ्रेश करा" : language === "hi" ? "रीफ्रेश" : "Refresh"}
+              </Button>
+              <Link href="/officer">
+                <Button size="sm" className="min-h-[40px] font-semibold gap-1.5 shadow-sm">
+                  <LayoutDashboard className="w-4 h-4" />
+                  {language === "mr" ? "अधिकारी कक्ष" : language === "hi" ? "अधिकारी डेस्क" : "Officer Desk"}
+                </Button>
+              </Link>
             </div>
           </div>
         </motion.div>
@@ -255,7 +288,7 @@ export default function OfficerProfilePage() {
                 </div>
               </div>
 
-              <div className="grid sm:grid-cols-3 gap-3 p-3.5 rounded-xl bg-muted/40 border border-border/60 text-xs">
+              <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 p-3.5 rounded-xl bg-muted/40 border border-border/60 text-xs">
                 <div className="space-y-0.5 min-w-0">
                   <p className="text-muted-foreground flex items-center gap-1">
                     <Mail className="w-3 h-3" />
@@ -276,6 +309,16 @@ export default function OfficerProfilePage() {
                     {language === "mr" ? "विभाग / KVK आयडी" : language === "hi" ? "विभाग / KVK आईडी" : "Dept / KVK ID"}
                   </p>
                   <p className="font-semibold font-mono text-foreground truncate">{departmentId || "—"}</p>
+                </div>
+                <div className="space-y-0.5 min-w-0">
+                  <p className="text-muted-foreground flex items-center gap-1">
+                    <MapPin className="w-3 h-3" />
+                    {language === "mr" ? "कृषी हवामान विभाग" : language === "hi" ? "कृषि जलवायु क्षेत्र" : "Agro-Zone & KVK"}
+                  </p>
+                  <p className="font-semibold text-foreground truncate">
+                    {agroZone || districtLabel || district}
+                    {kvkHelpline ? ` · ${kvkHelpline}` : ""}
+                  </p>
                 </div>
               </div>
 
@@ -323,24 +366,46 @@ export default function OfficerProfilePage() {
               <div className="grid sm:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
                   <Label htmlFor="cur-pw">{language === "mr" ? "सध्याचा पासवर्ड" : language === "hi" ? "वर्तमान पासवर्ड" : "Current Password"}</Label>
-                  <Input
-                    id="cur-pw"
-                    type="password"
-                    value={currentPassword}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
-                    required
-                  />
+                  <div className="relative">
+                    <Input
+                      id="cur-pw"
+                      type={showCurrentPw ? "text" : "password"}
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      className="pr-10"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowCurrentPw((v) => !v)}
+                      aria-label={showCurrentPw ? "Hide password" : "Show password"}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                    >
+                      {showCurrentPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="new-pw">{language === "mr" ? "नवीन पासवर्ड" : language === "hi" ? "नया पासवर्ड" : "New Password"}</Label>
-                  <Input
-                    id="new-pw"
-                    type="password"
-                    minLength={6}
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    required
-                  />
+                  <div className="relative">
+                    <Input
+                      id="new-pw"
+                      type={showNewPw ? "text" : "password"}
+                      minLength={6}
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      className="pr-10"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowNewPw((v) => !v)}
+                      aria-label={showNewPw ? "Hide password" : "Show password"}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                    >
+                      {showNewPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
                 </div>
               </div>
               <div className="flex justify-end">

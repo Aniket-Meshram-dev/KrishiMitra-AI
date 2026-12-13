@@ -924,6 +924,7 @@ def _serialize_advisory(
     adv: OfficialAdvisory,
     lang: str = "en",
     author_name: Optional[str] = None,
+    author_role: Optional[str] = None,
     target_farmers_count: Optional[int] = None,
 ) -> Dict[str, Any]:
     return {
@@ -939,6 +940,7 @@ def _serialize_advisory(
         "is_active": bool(adv.is_active),
         "created_by": adv.created_by,
         "created_by_name": author_name,
+        "created_by_role": author_role,
         "target_farmers_count": target_farmers_count,
         "date": adv.created_at.strftime("%d/%m/%Y") if adv.created_at else "",
         "created_at": adv.created_at.isoformat() if adv.created_at else None,
@@ -978,11 +980,11 @@ def list_official_advisories(
         rows = filtered
 
     author_ids = {r.created_by for r in rows if r.created_by}
-    author_map: Dict[int, str] = {}
+    author_map: Dict[int, tuple] = {}
     if author_ids:
         author_map = {
-            u.id: u.name
-            for u in db.query(User.id, User.name).filter(User.id.in_(list(author_ids))).all()
+            u.id: (u.name, u.role)
+            for u in db.query(User.id, User.name, User.role).filter(User.id.in_(list(author_ids))).all()
         }
 
     farmer_dist_map, total_active_farmers = _load_active_farmer_district_map(db)
@@ -990,7 +992,8 @@ def list_official_advisories(
         _serialize_advisory(
             r,
             lang=resolved_lang,
-            author_name=author_map.get(r.created_by) if r.created_by else None,
+            author_name=author_map[r.created_by][0] if r.created_by in author_map else None,
+            author_role=author_map[r.created_by][1] if r.created_by in author_map else None,
             target_farmers_count=_compute_advisory_reach(r.district, farmer_dist_map, total_active_farmers),
         )
         for r in rows
@@ -1038,6 +1041,7 @@ def create_official_advisory(
         adv,
         lang=resolved_lang,
         author_name=current_user.name,
+        author_role=current_user.role,
         target_farmers_count=_compute_advisory_reach(adv.district, farmer_dist_map, total_active_farmers),
     )
 
@@ -1051,13 +1055,18 @@ def update_official_advisory(
     current_user: User = Depends(require_current_user),
     db: Session = Depends(get_db),
 ):
-    """Allows verified officers and admins to edit an existing agricultural advisory cleanly."""
+    """Allows verified officers (own advisories) and admins (all advisories) to edit an advisory."""
     if current_user.role not in ["admin", "officer"]:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
 
     adv = db.query(OfficialAdvisory).filter(OfficialAdvisory.id == advisory_id).first()
     if not adv:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Advisory not found")
+    if current_user.role == "officer" and adv.created_by != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Extension Officers can only modify advisories they published.",
+        )
 
     if payload.title is not None and payload.title.strip():
         adv.title = payload.title.strip()
@@ -1075,12 +1084,13 @@ def update_official_advisory(
     db.commit()
     db.refresh(adv)
     resolved_lang = _resolve_lang(lang, accept_language)
-    author = db.query(User.name).filter(User.id == adv.created_by).first() if adv.created_by else None
+    author = db.query(User.name, User.role).filter(User.id == adv.created_by).first() if adv.created_by else None
     farmer_dist_map, total_active_farmers = _load_active_farmer_district_map(db)
     return _serialize_advisory(
         adv,
         lang=resolved_lang,
         author_name=author[0] if author else None,
+        author_role=author[1] if author else None,
         target_farmers_count=_compute_advisory_reach(adv.district, farmer_dist_map, total_active_farmers),
     )
 
@@ -1100,17 +1110,23 @@ def toggle_official_advisory(
     adv = db.query(OfficialAdvisory).filter(OfficialAdvisory.id == advisory_id).first()
     if not adv:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Advisory not found")
+    if current_user.role == "officer" and adv.created_by != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Extension Officers can only pause or reactivate advisories they published.",
+        )
 
     adv.is_active = not bool(adv.is_active)
     db.commit()
     db.refresh(adv)
     resolved_lang = _resolve_lang(lang, accept_language)
-    author = db.query(User.name).filter(User.id == adv.created_by).first() if adv.created_by else None
+    author = db.query(User.name, User.role).filter(User.id == adv.created_by).first() if adv.created_by else None
     farmer_dist_map, total_active_farmers = _load_active_farmer_district_map(db)
     return _serialize_advisory(
         adv,
         lang=resolved_lang,
         author_name=author[0] if author else None,
+        author_role=author[1] if author else None,
         target_farmers_count=_compute_advisory_reach(adv.district, farmer_dist_map, total_active_farmers),
     )
 
@@ -1545,23 +1561,8 @@ def get_admin_overview(
     }
 
 
-@router.get("/admin/farmers/{farmer_id}/activity")
-def get_admin_farmer_activity(
-    farmer_id: int,
-    lang: Optional[str] = Query(None),
-    accept_language: Optional[str] = Header(None, alias="Accept-Language"),
-    current_user: User = Depends(require_current_user),
-    db: Session = Depends(get_db),
-):
-    """Returns live farm profile, scans, soil cards, crop recommendations, AI chats, and tickets for a farmer."""
-    if current_user.role not in ["admin", "officer"]:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
-
-    resolved_lang = _resolve_lang(lang, accept_language)
-    farmer = db.query(User).filter(User.id == farmer_id, User.role == "farmer").first()
-    if not farmer:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Farmer not found.")
-
+def _build_farmer_activity_payload(farmer: User, db: Session, resolved_lang: str) -> Dict[str, Any]:
+    """Shared real-data builder for Farmer 360 activity inspection (used by Admin and district-scoped Officer)."""
     farm = db.query(Farm).filter(Farm.user_id == farmer.id).first()
     scans_q = db.query(DiseaseScan).filter(DiseaseScan.user_id == farmer.id)
     scans_total = scans_q.count()
@@ -1715,6 +1716,34 @@ def get_admin_farmer_activity(
     }
 
 
+@router.get("/admin/farmers/{farmer_id}/activity")
+def get_admin_farmer_activity(
+    farmer_id: int,
+    lang: Optional[str] = Query(None),
+    accept_language: Optional[str] = Header(None, alias="Accept-Language"),
+    current_user: User = Depends(require_current_user),
+    db: Session = Depends(get_db),
+):
+    """Returns live farm profile, scans, soil cards, crop recommendations, AI chats, and tickets for a farmer."""
+    if current_user.role not in ["admin", "officer"]:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+
+    resolved_lang = _resolve_lang(lang, accept_language)
+    farmer = db.query(User).filter(User.id == farmer_id, User.role == "farmer").first()
+    if not farmer:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Farmer not found.")
+    if current_user.role == "officer":
+        off_key = resolve_district_key(current_user.district or "")
+        far_key = resolve_district_key(farmer.district or "")
+        if off_key and far_key and off_key != far_key:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Officers can only inspect farmer records within their assigned district.",
+            )
+
+    return _build_farmer_activity_payload(farmer, db, resolved_lang)
+
+
 @router.patch("/admin/farmers/{farmer_id}/status")
 def update_farmer_status(
     farmer_id: int,
@@ -1737,12 +1766,17 @@ def delete_official_advisory(
     current_user: User = Depends(require_current_user),
     db: Session = Depends(get_db),
 ):
-    """Allows verified officers and admins to delete obsolete advisories."""
+    """Allows verified officers (own advisories) and admins (all advisories) to delete advisories."""
     if current_user.role not in ["admin", "officer"]:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
     adv = db.query(OfficialAdvisory).filter(OfficialAdvisory.id == advisory_id).first()
     if not adv:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Advisory not found")
+    if current_user.role == "officer" and adv.created_by != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Extension Officers can only delete advisories they published.",
+        )
     db.delete(adv)
     db.commit()
     return {"status": "deleted", "id": advisory_id}

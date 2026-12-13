@@ -1,7 +1,8 @@
 "use client"
 
-import { useState, useEffect, useCallback, useMemo } from "react"
+import { useState, useEffect, useCallback, useMemo, Suspense } from "react"
 import Link from "next/link"
+import { useSearchParams } from "next/navigation"
 import { motion, useReducedMotion } from "framer-motion"
 import { OfficerLayout } from "@/components/officer/officer-layout"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
@@ -12,6 +13,14 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Skeleton } from "@/components/ui/skeleton"
 import { EmptyState } from "@/components/ui/empty-state"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import {
   Select,
   SelectContent,
@@ -25,14 +34,17 @@ import {
   CheckCircle2,
   RefreshCw,
   Trash2,
+  Download,
   Sparkles,
   Search,
   X,
+  Edit3,
   Users,
   Archive,
   MessageSquare,
   AlertCircle,
   Loader2,
+  Lock,
 } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { useLanguage } from "@/lib/language-context"
@@ -50,7 +62,9 @@ interface AdvisoryItem {
   type: string
   type_label?: string
   is_active: boolean
+  created_by?: number | null
   created_by_name?: string | null
+  created_by_role?: string | null
   target_farmers_count?: number | null
   created_at?: string | null
 }
@@ -62,8 +76,16 @@ const TYPE_OPTIONS = [
   { value: "Mandi & Harvest", mr: "बाजार व काढणी", hi: "मंडी व कटाई", en: "Mandi & Harvest" },
 ]
 
-export default function OfficerAdvisoriesPage() {
+const escapeCsv = (v: unknown) => {
+  const s = String(v ?? "")
+  return s.includes(",") || s.includes('"') || s.includes("\n") ? `"${s.replace(/"/g, '""')}"` : s
+}
+
+function OfficerAdvisoriesContent() {
   const { language, t } = useLanguage()
+  const searchParams = useSearchParams()
+  const prefillCrop = searchParams.get("crop") || ""
+  const prefillDisease = searchParams.get("disease") || ""
   const shouldReduceMotion = useReducedMotion()
 
   const [officerInfo, setOfficerInfo] = useState<any>(null)
@@ -83,6 +105,39 @@ export default function OfficerAdvisoriesPage() {
   const [content, setContent] = useState("")
   const [searchTerm, setSearchTerm] = useState("")
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "archived">("all")
+  const [scopeFilter, setScopeFilter] = useState<"all" | "my_district" | "mine">("all")
+
+  // Edit dialog
+  const [editTarget, setEditTarget] = useState<AdvisoryItem | null>(null)
+  const [editTitle, setEditTitle] = useState("")
+  const [editDistrict, setEditDistrict] = useState("")
+  const [editCrop, setEditCrop] = useState("All Crops")
+  const [editType, setEditType] = useState("Disease Alert")
+  const [editContent, setEditContent] = useState("")
+  const [editSaving, setEditSaving] = useState(false)
+
+  // Prefill from ?crop=...&disease=... once if provided
+  useEffect(() => {
+    if (prefillCrop) {
+      const matched = cropsCatalog.find(
+        (c) =>
+          c.value.toLowerCase() === prefillCrop.toLowerCase() ||
+          c.key.toLowerCase() === prefillCrop.toLowerCase() ||
+          prefillCrop.toLowerCase().includes(c.key.toLowerCase())
+      )
+      setCrop(matched ? matched.value : prefillCrop)
+    }
+    if (prefillDisease) {
+      setAdvisoryType("Disease Alert")
+      setTitle(
+        language === "mr"
+          ? `${prefillDisease} — प्रतिबंधात्मक फवारणी सूचना`
+          : language === "hi"
+            ? `${prefillDisease} — रोकथाम छिड़काव चेतावनी`
+            : `${prefillDisease} — Preventive Spray Advisory`
+      )
+    }
+  }, [prefillCrop, prefillDisease, cropsCatalog, language])
 
   const loadAdvisories = useCallback(async () => {
     try {
@@ -150,8 +205,45 @@ export default function OfficerAdvisoriesPage() {
     }
   }
 
+  const openEditModal = (adv: AdvisoryItem) => {
+    setEditTarget(adv)
+    setEditTitle(adv.title)
+    setEditDistrict(adv.district || "All Maharashtra")
+    setEditCrop(adv.crop || "All Crops")
+    setEditType(adv.type || "Official Broadcast")
+    setEditContent(adv.content || "")
+  }
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!editTarget || !editTitle.trim()) return
+    try {
+      setEditSaving(true)
+      setErrorMsg("")
+      await apiClient.updateAdvisory(
+        editTarget.id,
+        {
+          title: editTitle.trim(),
+          district: editDistrict,
+          crop: editCrop,
+          advisory_type: editType,
+          content: editContent.trim(),
+        },
+        language
+      )
+      setEditTarget(null)
+      await loadAdvisories()
+      window.dispatchEvent(new Event("officerUpdated"))
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Failed to update advisory")
+    } finally {
+      setEditSaving(false)
+    }
+  }
+
   const handleToggle = async (id: number) => {
     try {
+      setErrorMsg("")
       await apiClient.toggleAdvisory(id, language)
       await loadAdvisories()
       window.dispatchEvent(new Event("officerUpdated"))
@@ -162,6 +254,7 @@ export default function OfficerAdvisoriesPage() {
 
   const handleDelete = async (id: number) => {
     try {
+      setErrorMsg("")
       await apiClient.deleteAdvisory(id)
       await loadAdvisories()
       window.dispatchEvent(new Event("officerUpdated"))
@@ -170,11 +263,20 @@ export default function OfficerAdvisoriesPage() {
     }
   }
 
+  const myDistrictLower = (officerInfo?.district || "").trim().toLowerCase()
+  const isOwner = (adv: AdvisoryItem) =>
+    officerInfo?.role === "admin" || (officerInfo?.id && adv.created_by === officerInfo.id)
+
   const filtered = useMemo(() => {
     const q = searchTerm.trim().toLowerCase()
     return advisories.filter((a) => {
       if (statusFilter === "active" && !a.is_active) return false
       if (statusFilter === "archived" && a.is_active) return false
+      if (scopeFilter === "mine" && a.created_by !== officerInfo?.id) return false
+      if (scopeFilter === "my_district" && myDistrictLower) {
+        const dLow = (a.district || "").toLowerCase()
+        if (!dLow.includes(myDistrictLower) && !dLow.includes("all")) return false
+      }
       if (!q) return true
       return [a.title, a.content, a.district_label || a.district, a.crop_label || a.crop, a.created_by_name]
         .filter(Boolean)
@@ -182,7 +284,32 @@ export default function OfficerAdvisoriesPage() {
         .toLowerCase()
         .includes(q)
     })
-  }, [advisories, statusFilter, searchTerm])
+  }, [advisories, statusFilter, scopeFilter, searchTerm, officerInfo?.id, myDistrictLower])
+
+  const exportCSV = () => {
+    if (filtered.length === 0) return
+    const headers = ["ID", "Title", "Type", "District", "Crop", "Status", "Author", "Farmers Reached", "Date", "Content"]
+    const rows = filtered.map((a) => [
+      a.id,
+      escapeCsv(a.title),
+      escapeCsv(a.type_label || a.type),
+      escapeCsv(a.district_label || a.district),
+      escapeCsv(a.crop_label || a.crop),
+      a.is_active ? "Active" : "Archived",
+      escapeCsv(a.created_by_name || ""),
+      a.target_farmers_count ?? 0,
+      escapeCsv(a.created_at ? a.created_at.slice(0, 10) : ""),
+      escapeCsv(a.content),
+    ])
+    const csv = "\uFEFF" + [headers.join(","), ...rows.map((r) => r.join(","))].join("\n")
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement("a")
+    a.href = url
+    a.download = `officer-advisories-${new Date().toISOString().slice(0, 10)}.csv`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
 
   return (
     <OfficerLayout>
@@ -229,6 +356,16 @@ export default function OfficerAdvisoriesPage() {
               >
                 <RefreshCw className={`w-4 h-4 mr-2 ${loading ? "animate-spin" : ""}`} />
                 {t("admin.refreshBtn", "Refresh")}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={exportCSV}
+                disabled={filtered.length === 0}
+                className="min-h-[40px] gap-1.5 bg-background/80 hover:bg-background"
+              >
+                <Download className="w-4 h-4" />
+                {language === "mr" ? "CSV डाउनलोड" : language === "hi" ? "CSV डाउनलोड" : "Export CSV"}
               </Button>
               <Link href="/officer/queries">
                 <Button size="sm" className="min-h-[40px] font-semibold gap-1.5 shadow-sm">
@@ -435,25 +572,44 @@ export default function OfficerAdvisoriesPage() {
 
           <div className="lg:col-span-3 space-y-4">
             <Card className="border-border/60 bg-card/85 rounded-2xl shadow-sm">
-              <CardContent className="p-4 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
-                <div className="flex flex-wrap gap-1.5">
-                  {(["all", "active", "archived"] as const).map((st) => (
-                    <Button
-                      key={st}
-                      size="sm"
-                      variant={statusFilter === st ? "default" : "outline"}
-                      onClick={() => setStatusFilter(st)}
-                      className="rounded-xl text-xs"
-                    >
-                      {st === "all"
-                        ? (language === "mr" ? "सर्व" : language === "hi" ? "सभी" : "All")
-                        : st === "active"
-                          ? (language === "mr" ? "सक्रिय" : language === "hi" ? "सक्रिय" : "Active")
-                          : (language === "mr" ? "संग्रहित" : language === "hi" ? "संग्रहीत" : "Archived")}
-                    </Button>
-                  ))}
+              <CardContent className="p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap gap-1.5">
+                    {(["all", "active", "archived"] as const).map((st) => (
+                      <Button
+                        key={st}
+                        size="sm"
+                        variant={statusFilter === st ? "default" : "outline"}
+                        onClick={() => setStatusFilter(st)}
+                        className="rounded-xl text-xs"
+                      >
+                        {st === "all"
+                          ? (language === "mr" ? "सर्व" : language === "hi" ? "सभी" : "All")
+                          : st === "active"
+                            ? (language === "mr" ? "सक्रिय" : language === "hi" ? "सक्रिय" : "Active")
+                            : (language === "mr" ? "संग्रहित" : language === "hi" ? "संग्रहीत" : "Archived")}
+                      </Button>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(["all", "my_district", "mine"] as const).map((sc) => (
+                      <Button
+                        key={sc}
+                        size="sm"
+                        variant={scopeFilter === sc ? "secondary" : "ghost"}
+                        onClick={() => setScopeFilter(sc)}
+                        className="rounded-xl text-xs"
+                      >
+                        {sc === "all"
+                          ? (language === "mr" ? "सर्व जिल्हे" : language === "hi" ? "सभी क्षेत्र" : "All Areas")
+                          : sc === "my_district"
+                            ? (language === "mr" ? "माझा जिल्हा" : language === "hi" ? "मेरा जिला" : "My District")
+                            : (language === "mr" ? "माझ्या सूचना" : language === "hi" ? "मेरी सूचनाएं" : "Created by Me")}
+                      </Button>
+                    ))}
+                  </div>
                 </div>
-                <div className="relative flex-1 sm:max-w-xs">
+                <div className="relative">
                   <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
                   <Input
                     value={searchTerm}
@@ -495,62 +651,162 @@ export default function OfficerAdvisoriesPage() {
               </Card>
             ) : (
               <div className="space-y-3">
-                {filtered.map((adv) => (
-                  <Card key={adv.id} className="border-border/60 bg-card/85 rounded-2xl shadow-sm">
-                    <CardContent className="p-4 sm:p-5 space-y-2.5">
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div className="space-y-1 min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <Badge variant={adv.is_active ? "default" : "secondary"} className="text-[11px]">
-                              {adv.type_label || adv.type}
-                            </Badge>
-                            <Badge variant="outline" className="text-[11px]">
-                              {adv.district_label || adv.district}
-                            </Badge>
-                            <Badge variant="outline" className="text-[11px]">
-                              {adv.crop_label || adv.crop}
-                            </Badge>
+                {filtered.map((adv) => {
+                  const canManage = isOwner(adv)
+                  return (
+                    <Card key={adv.id} className="border-border/60 bg-card/85 rounded-2xl shadow-sm">
+                      <CardContent className="p-4 sm:p-5 space-y-2.5">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Badge variant={adv.is_active ? "default" : "secondary"} className="text-[11px]">
+                                {adv.type_label || adv.type}
+                              </Badge>
+                              <Badge variant="outline" className="text-[11px]">
+                                {adv.district_label || adv.district}
+                              </Badge>
+                              <Badge variant="outline" className="text-[11px]">
+                                {adv.crop_label || adv.crop}
+                              </Badge>
+                              {!canManage && (
+                                <Badge variant="outline" className="text-[10px] gap-1 text-muted-foreground">
+                                  <Lock className="w-2.5 h-2.5" />
+                                  {adv.created_by_role === "admin"
+                                    ? (language === "mr" ? "प्रशासक सूचना" : language === "hi" ? "एडमिन सूचना" : "Admin Broadcast")
+                                    : (language === "mr" ? "इतर अधिकारी" : language === "hi" ? "अन्य अधिकारी" : "Other Officer")}
+                                </Badge>
+                              )}
+                            </div>
+                            <h3 className="font-bold text-sm sm:text-base text-foreground">{adv.title}</h3>
                           </div>
-                          <h3 className="font-bold text-sm sm:text-base text-foreground">{adv.title}</h3>
-                        </div>
 
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <Button size="sm" variant="outline" onClick={() => handleToggle(adv.id)} className="text-xs">
-                            {adv.is_active
-                              ? (language === "mr" ? "थांबवा" : language === "hi" ? "रोकें" : "Pause")
-                              : (language === "mr" ? "सक्रिय करा" : language === "hi" ? "सक्रिय करें" : "Activate")}
-                          </Button>
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            onClick={() => handleDelete(adv.id)}
-                            className="text-destructive hover:bg-destructive/10"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </Button>
+                          {canManage && (
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <Button size="icon" variant="ghost" onClick={() => openEditModal(adv)} title="Edit">
+                                <Edit3 className="w-4 h-4" />
+                              </Button>
+                              <Button size="sm" variant="outline" onClick={() => handleToggle(adv.id)} className="text-xs">
+                                {adv.is_active
+                                  ? (language === "mr" ? "थांबवा" : language === "hi" ? "रोकें" : "Pause")
+                                  : (language === "mr" ? "सक्रिय करा" : language === "hi" ? "सक्रिय करें" : "Activate")}
+                              </Button>
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                onClick={() => handleDelete(adv.id)}
+                                className="text-destructive hover:bg-destructive/10"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </Button>
+                            </div>
+                          )}
                         </div>
-                      </div>
-                      <p className="text-xs sm:text-sm text-muted-foreground whitespace-pre-line">{adv.content}</p>
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground pt-1">
-                        <span>
-                          {adv.created_by_name ? `${adv.created_by_name} · ` : ""}
-                          {formatDate(adv.created_at, language)}
-                        </span>
-                        {typeof adv.target_farmers_count === "number" && (
+                        <p className="text-xs sm:text-sm text-muted-foreground whitespace-pre-line">{adv.content}</p>
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground pt-1">
                           <span>
-                            {adv.target_farmers_count}{" "}
-                            {language === "mr" ? "शेतकऱ्यांपर्यंत पोहोच" : language === "hi" ? "किसानों तक पहुँच" : "farmers reached"}
+                            {adv.created_by_name ? `${adv.created_by_name} · ` : ""}
+                            {formatDate(adv.created_at, language)}
                           </span>
-                        )}
-                      </div>
-                    </CardContent>
-                  </Card>
-                ))}
+                          {typeof adv.target_farmers_count === "number" && (
+                            <span>
+                              {adv.target_farmers_count}{" "}
+                              {language === "mr" ? "शेतकऱ्यांपर्यंत पोहोच" : language === "hi" ? "किसानों तक पहुँच" : "farmers reached"}
+                            </span>
+                          )}
+                        </div>
+                      </CardContent>
+                    </Card>
+                  )
+                })}
               </div>
             )}
           </div>
         </div>
+
+        {/* Edit Advisory Dialog */}
+        <Dialog open={!!editTarget} onOpenChange={(o) => !o && setEditTarget(null)}>
+          <DialogContent className="sm:max-w-lg">
+            <DialogHeader>
+              <DialogTitle>
+                {language === "mr" ? "सूचना संपादित करा" : language === "hi" ? "सलाह संपादित करें" : "Edit Advisory"}
+              </DialogTitle>
+              <DialogDescription>
+                {language === "mr"
+                  ? "शेतकऱ्यांच्या डॅशबोर्डवर दिसणारी सूचना अपडेट करा."
+                  : language === "hi"
+                    ? "किसानों के डैशबोर्ड पर दिखने वाली सलाह अपडेट करें।"
+                    : "Update this published advisory message cleanly."}
+              </DialogDescription>
+            </DialogHeader>
+            <form onSubmit={handleSaveEdit} className="space-y-4">
+              <div className="space-y-1.5">
+                <Label>{language === "mr" ? "शीर्षक" : language === "hi" ? "शीर्षक" : "Alert Title"}</Label>
+                <Input value={editTitle} onChange={(e) => setEditTitle(e.target.value)} required />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label>{language === "mr" ? "जिल्हा" : language === "hi" ? "ज़िला" : "District"}</Label>
+                  <Select value={editDistrict} onValueChange={setEditDistrict}>
+                    <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="All Maharashtra">All Maharashtra</SelectItem>
+                      {MAHARASHTRA_DISTRICTS_LIST.map((d) => (
+                        <SelectItem key={d.key} value={d.name}>
+                          {language === "mr" ? d.mr : language === "hi" ? d.hi : d.en}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label>{language === "mr" ? "पीक" : language === "hi" ? "फसल" : "Crop"}</Label>
+                  <Select value={editCrop} onValueChange={setEditCrop}>
+                    <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="All Crops">All Crops</SelectItem>
+                      {cropsCatalog.map((c) => (
+                        <SelectItem key={c.key} value={c.value}>{c.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <Label>{language === "mr" ? "प्रकार" : language === "hi" ? "प्रकार" : "Category"}</Label>
+                <Select value={editType} onValueChange={setEditType}>
+                  <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {TYPE_OPTIONS.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>{opt[language]}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>{language === "mr" ? "संदेश" : language === "hi" ? "संदेश" : "Message"}</Label>
+                <Textarea rows={4} value={editContent} onChange={(e) => setEditContent(e.target.value)} required />
+              </div>
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={() => setEditTarget(null)}>
+                  {language === "mr" ? "रद्द करा" : language === "hi" ? "रद्द करें" : "Cancel"}
+                </Button>
+                <Button type="submit" disabled={editSaving}>
+                  {editSaving && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+                  {language === "mr" ? "जतन करा" : language === "hi" ? "सहेजें" : "Save Changes"}
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
       </div>
     </OfficerLayout>
+  )
+}
+
+export default function OfficerAdvisoriesPage() {
+  return (
+    <Suspense fallback={null}>
+      <OfficerAdvisoriesContent />
+    </Suspense>
   )
 }

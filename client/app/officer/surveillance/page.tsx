@@ -1,7 +1,8 @@
 "use client"
 
-import { useState, useEffect, useCallback, useMemo } from "react"
+import { useState, useEffect, useCallback, useMemo, Suspense } from "react"
 import Link from "next/link"
+import { useSearchParams } from "next/navigation"
 import { motion, useReducedMotion } from "framer-motion"
 import { OfficerLayout } from "@/components/officer/officer-layout"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
@@ -10,6 +11,13 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { EmptyState } from "@/components/ui/empty-state"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import {
   Sprout,
   Users,
@@ -26,6 +34,9 @@ import {
   Bell,
   Sparkles,
   AlertCircle,
+  Eye,
+  Loader2,
+  Droplets,
 } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { useLanguage } from "@/lib/language-context"
@@ -36,14 +47,26 @@ const escapeCsv = (v: unknown) => {
   return s.includes(",") || s.includes('"') || s.includes("\n") ? `"${s.replace(/"/g, '""')}"` : s
 }
 
-export default function OfficerSurveillancePage() {
+function OfficerSurveillanceContent() {
   const { language, t } = useLanguage()
+  const searchParams = useSearchParams()
+  const initialScanFilter = searchParams.get("filter") === "uncertain" ? "uncertain" : "all"
   const shouldReduceMotion = useReducedMotion()
 
   const [data, setData] = useState<any>(null)
   const [loading, setLoading] = useState(true)
   const [errorMsg, setErrorMsg] = useState("")
   const [searchTerm, setSearchTerm] = useState("")
+  const [scanFilter, setScanFilter] = useState<"all" | "infected" | "uncertain">(initialScanFilter)
+
+  // Read-only Farmer Agronomy Inspection modal
+  const [inspectOpen, setInspectOpen] = useState(false)
+  const [inspectLoading, setInspectLoading] = useState(false)
+  const [inspectError, setInspectError] = useState("")
+  const [inspectData, setInspectData] = useState<any>(null)
+
+  // Leaf Photo Preview
+  const [scanPreview, setScanPreview] = useState<{ url: string; title: string } | null>(null)
 
   const loadSurveillance = useCallback(async () => {
     try {
@@ -68,6 +91,21 @@ export default function OfficerSurveillancePage() {
   useEffect(() => {
     loadSurveillance()
   }, [loadSurveillance])
+
+  const openFarmerInspect = async (farmerId: number) => {
+    try {
+      setInspectOpen(true)
+      setInspectLoading(true)
+      setInspectError("")
+      const res = await apiClient.getOfficerFarmerActivity(farmerId, language)
+      setInspectData(res)
+    } catch (err: any) {
+      setInspectError(err?.message || "Could not load farmer agronomy record")
+      setInspectData(null)
+    } finally {
+      setInspectLoading(false)
+    }
+  }
 
   const summary = data?.summary || {
     farmers_count: 0,
@@ -100,6 +138,17 @@ export default function OfficerSurveillancePage() {
         .includes(q)
     )
   }, [farmers, searchTerm])
+
+  const filteredScans = useMemo(() => {
+    return recentScans.filter((sc) => {
+      if (scanFilter === "uncertain") return Boolean(sc.is_uncertain)
+      if (scanFilter === "infected") {
+        const dLow = (sc.disease || "").toLowerCase()
+        return !sc.is_uncertain && !dLow.includes("healthy")
+      }
+      return true
+    })
+  }, [recentScans, scanFilter])
 
   const exportDistrictCSV = () => {
     if (!data) return
@@ -344,14 +393,22 @@ export default function OfficerSurveillancePage() {
                 </p>
               ) : (
                 topDiseases.map((row, idx) => (
-                  <div key={idx} className="p-3 rounded-xl border border-border/60 bg-background/60 flex items-center justify-between gap-3 text-xs">
+                  <div key={idx} className="p-3 rounded-xl border border-border/60 bg-background/60 flex items-center justify-between gap-2 text-xs">
                     <div className="min-w-0">
                       <p className="font-semibold text-foreground truncate">{row.crop_label || row.crop}</p>
                       <p className="text-rose-600 font-medium truncate">{row.disease_label || row.disease}</p>
                     </div>
-                    <Badge variant="outline" className="shrink-0">
-                      {row.count} {language === "mr" ? "तपासण्या" : language === "hi" ? "जांच" : "scans"} · {row.avg_confidence}%
-                    </Badge>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <Badge variant="outline">
+                        {row.count} {language === "mr" ? "तपासण्या" : language === "hi" ? "जांच" : "scans"} · {row.avg_confidence}%
+                      </Badge>
+                      <Link href={`/officer/advisories?crop=${encodeURIComponent(row.crop)}&disease=${encodeURIComponent(row.disease_label || row.disease)}`}>
+                        <Button size="sm" variant="secondary" className="h-7 px-2 text-[11px] gap-1">
+                          <Bell className="w-3 h-3 text-primary" />
+                          <span className="hidden sm:inline">{language === "mr" ? "सूचना" : language === "hi" ? "चेतावनी" : "Alert"}</span>
+                        </Button>
+                      </Link>
+                    </div>
                   </div>
                 ))
               )}
@@ -391,14 +448,14 @@ export default function OfficerSurveillancePage() {
             <div>
               <CardTitle className="text-base font-bold flex items-center gap-2">
                 <Users className="w-4 h-4 text-blue-600" />
-                {language === "mr" ? "जिल्ह्यातील शेतकरी यादी (वाचनीय)" : language === "hi" ? "जिले के किसान सूची (रीड-ओनली)" : "District Farmer Directory"}
+                {language === "mr" ? "जिल्ह्यातील शेतकरी यादी" : language === "hi" ? "जिले के किसान सूची" : "District Farmer Directory"}
               </CardTitle>
               <CardDescription>
                 {language === "mr"
-                  ? "शेतकऱ्यांचे गाव, तालुका, क्षेत्रफळ, पिके आणि तपासणी संख्या पहा."
+                  ? "शेतकऱ्यांची शेती माहिती, माती नमुने आणि तपासणी नोंदी पाहण्यासाठी 'तपशील पहा' वर क्लिक करा."
                   : language === "hi"
-                    ? "किसानों का गाँव, तहसील, क्षेत्रफल, फसलें और जांच संख्या देखें।"
-                    : "Field reference directory of registered farmers in your assigned district."}
+                    ? "किसानों की खेती, मिट्टी जांच और स्कैन विवरण देखने के लिए 'विवरण देखें' पर क्लिक करें।"
+                    : "Click 'View Agronomy' on any farmer in your district to inspect soil health and leaf scan history."}
               </CardDescription>
             </div>
             <div className="relative w-full sm:w-72">
@@ -483,6 +540,10 @@ export default function OfficerSurveillancePage() {
                       <Badge variant="outline">
                         {f.tickets_count} {language === "mr" ? "प्रश्न" : language === "hi" ? "सवाल" : "Queries"}
                       </Badge>
+                      <Button size="sm" variant="outline" onClick={() => openFarmerInspect(f.id)} className="gap-1.5 text-xs">
+                        <Eye className="w-3.5 h-3.5" />
+                        {language === "mr" ? "तपशील पहा" : language === "hi" ? "विवरण देखें" : "View Agronomy"}
+                      </Button>
                     </div>
                   </div>
                 ))}
@@ -491,17 +552,34 @@ export default function OfficerSurveillancePage() {
           </CardContent>
         </Card>
 
-        {/* Recent Scans Log */}
+        {/* Recent Scans Log with Filter */}
         {recentScans.length > 0 && (
           <Card className="border-border/60 bg-card/85 rounded-2xl shadow-sm">
-            <CardHeader>
+            <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <CardTitle className="text-base font-bold flex items-center gap-2">
                 <Camera className="w-4 h-4 text-primary" />
                 {language === "mr" ? "अलीकडील पान तपासण्या" : language === "hi" ? "हाल की पत्ती जांच" : "Recent District Leaf Scans"}
               </CardTitle>
+              <div className="flex flex-wrap gap-1.5">
+                {(["all", "infected", "uncertain"] as const).map((sf) => (
+                  <Button
+                    key={sf}
+                    size="sm"
+                    variant={scanFilter === sf ? "default" : "outline"}
+                    onClick={() => setScanFilter(sf)}
+                    className="rounded-xl text-xs"
+                  >
+                    {sf === "all"
+                      ? (language === "mr" ? `सर्व (${recentScans.length})` : language === "hi" ? `सभी (${recentScans.length})` : `All (${recentScans.length})`)
+                      : sf === "infected"
+                        ? (language === "mr" ? "रोगग्रस्त" : language === "hi" ? "संक्रमित" : "Infected")
+                        : (language === "mr" ? "अनिश्चित" : language === "hi" ? "अनिश्चित" : "Uncertain")}
+                  </Button>
+                ))}
+              </div>
             </CardHeader>
             <CardContent className="divide-y divide-border/50 p-0">
-              {recentScans.slice(0, 10).map((sc) => (
+              {filteredScans.slice(0, 12).map((sc) => (
                 <div key={sc.id} className="p-4 sm:px-6 flex flex-wrap items-center justify-between gap-3 text-xs">
                   <div className="min-w-0">
                     <p className="font-semibold text-foreground">
@@ -512,6 +590,17 @@ export default function OfficerSurveillancePage() {
                     </p>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
+                    {sc.image_url && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setScanPreview({ url: sc.image_url, title: `${sc.crop_label || sc.crop} — ${sc.disease_label || sc.disease}` })}
+                        className="h-7 px-2 text-xs gap-1"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        {language === "mr" ? "फोटो" : language === "hi" ? "फ़ोटो" : "Photo"}
+                      </Button>
+                    )}
                     {sc.is_uncertain && (
                       <Badge variant="outline" className="border-amber-500/40 text-amber-700 bg-amber-500/10">
                         {language === "mr" ? "अनिश्चित" : language === "hi" ? "अनिश्चित" : "Uncertain"}
@@ -524,7 +613,103 @@ export default function OfficerSurveillancePage() {
             </CardContent>
           </Card>
         )}
+
+        {/* Read-Only Farmer Agronomy Inspection Modal */}
+        <Dialog open={inspectOpen} onOpenChange={setInspectOpen}>
+          <DialogContent className="sm:max-w-2xl max-h-[85vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle>
+                {inspectData?.farmer?.name || (language === "mr" ? "शेतकरी तपशील" : language === "hi" ? "किसान विवरण" : "Farmer Agronomy Profile")}
+              </DialogTitle>
+              <DialogDescription>
+                {inspectData?.farmer
+                  ? `${inspectData.farmer.district_label || inspectData.farmer.district} · ${[inspectData.farmer.village, inspectData.farmer.taluka].filter(Boolean).join(", ")}`
+                  : ""}
+              </DialogDescription>
+            </DialogHeader>
+
+            {inspectLoading ? (
+              <div className="py-10 flex items-center justify-center">
+                <Loader2 className="w-6 h-6 animate-spin text-primary" />
+              </div>
+            ) : inspectError ? (
+              <div className="p-3 rounded-xl bg-destructive/10 text-destructive text-xs">{inspectError}</div>
+            ) : inspectData ? (
+              <div className="space-y-4 text-xs">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <div className="p-2.5 rounded-xl border bg-muted/30">
+                    <p className="text-muted-foreground">{language === "mr" ? "जमीन क्षेत्रफळ" : language === "hi" ? "भूमि क्षेत्रफल" : "Land Area"}</p>
+                    <p className="font-bold mt-0.5">{inspectData.farmer.land_area_acres ? `${inspectData.farmer.land_area_acres} ac` : "—"}</p>
+                  </div>
+                  <div className="p-2.5 rounded-xl border bg-muted/30">
+                    <p className="text-muted-foreground">{language === "mr" ? "माती प्रकार" : language === "hi" ? "मिट्टी प्रकार" : "Soil Type"}</p>
+                    <p className="font-bold mt-0.5 truncate">{inspectData.farmer.soil_type_label || "—"}</p>
+                  </div>
+                  <div className="p-2.5 rounded-xl border bg-muted/30">
+                    <p className="text-muted-foreground flex items-center gap-1"><Droplets className="w-3 h-3" />{language === "mr" ? "सिंचन" : language === "hi" ? "सिंचाई" : "Irrigation"}</p>
+                    <p className="font-bold mt-0.5 truncate">{inspectData.farmer.irrigation_label || "—"}</p>
+                  </div>
+                  <div className="p-2.5 rounded-xl border bg-muted/30">
+                    <p className="text-muted-foreground">{language === "mr" ? "हंगाम" : language === "hi" ? "सीजन" : "Season"}</p>
+                    <p className="font-bold mt-0.5 truncate">{inspectData.farmer.season_label || "—"}</p>
+                  </div>
+                </div>
+
+                {inspectData.soil_records?.length > 0 && (
+                  <div className="space-y-2">
+                    <p className="font-semibold text-foreground">
+                      {language === "mr" ? "अलीकडील माती आरोग्य नोंदी" : language === "hi" ? "हाल के मृदा स्वास्थ्य रिकॉर्ड" : "Recent Soil Health Cards"}
+                    </p>
+                    {inspectData.soil_records.slice(0, 3).map((sr: any) => (
+                      <div key={sr.id} className="p-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-2">
+                        <span>N: {sr.n ?? "—"} · P: {sr.p ?? "—"} · K: {sr.k ?? "—"} · pH: {sr.ph ?? "—"}</span>
+                        <Badge variant="outline">{sr.score ?? 0} / 100</Badge>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {inspectData.scans?.length > 0 && (
+                  <div className="space-y-2">
+                    <p className="font-semibold text-foreground">
+                      {language === "mr" ? "अलीकडील पान तपासण्या" : language === "hi" ? "हाल की पत्ती जांच" : "Recent Leaf Scans"}
+                    </p>
+                    {inspectData.scans.slice(0, 5).map((sc: any) => (
+                      <div key={sc.id} className="p-2.5 rounded-xl border flex items-center justify-between gap-2">
+                        <span className="truncate">{sc.crop_label || sc.crop} — <strong className="text-rose-600">{sc.disease_label || sc.disease}</strong></span>
+                        <Badge variant="secondary">{sc.confidence_pct}%</Badge>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : null}
+          </DialogContent>
+        </Dialog>
+
+        {/* Leaf Scan Photo Preview Modal */}
+        <Dialog open={!!scanPreview} onOpenChange={(o) => !o && setScanPreview(null)}>
+          <DialogContent className="sm:max-w-xl">
+            <DialogHeader>
+              <DialogTitle>{scanPreview?.title}</DialogTitle>
+              <DialogDescription>
+                {language === "mr" ? "शेतकऱ्याने तपासलेला पिकाचा फोटो" : language === "hi" ? "किसान द्वारा जांची गई पत्ती की तस्वीर" : "Crop leaf scan photo"}
+              </DialogDescription>
+            </DialogHeader>
+            {scanPreview && (
+              <img src={scanPreview.url} alt={scanPreview.title} className="w-full max-h-[70vh] object-contain rounded-xl border" />
+            )}
+          </DialogContent>
+        </Dialog>
       </div>
     </OfficerLayout>
+  )
+}
+
+export default function OfficerSurveillancePage() {
+  return (
+    <Suspense fallback={null}>
+      <OfficerSurveillanceContent />
+    </Suspense>
   )
 }

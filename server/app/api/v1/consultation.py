@@ -5,8 +5,8 @@ from server.app.core.database import get_db
 from server.app.core.storage import upload_image_to_cloud
 from server.app.core.maharashtra_districts import get_district_meta, resolve_district_key
 from server.app.core.maharashtra_agro_zones import get_district_agronomy
-from server.app.api.v1.auth import get_current_user, require_current_user
-from server.app.models.user import User
+from server.app.api.v1.auth import _PROFILE_SOIL_OPTIONS, _parse_crops_list, get_current_user, require_current_user
+from server.app.models.user import Farm, User
 from server.app.models.consultation import ConsultationTicket
 from server.app.models.system_setting import SystemSetting
 from server.app.schemas.consultation import (
@@ -72,6 +72,7 @@ def _serialize_ticket(
     ticket: ConsultationTicket,
     fallback_district: Optional[str] = None,
     resolved_lang: str = "en",
+    farm: Optional[Farm] = None,
 ) -> ConsultationResponse:
     farmer_obj = getattr(ticket, "farmer", None)
     officer_obj = getattr(ticket, "assigned_officer", None)
@@ -85,6 +86,23 @@ def _serialize_ticket(
         taluka_val = ""
     village_val = (getattr(farmer_obj, "village", None) or "").strip() if farmer_obj else ""
 
+    acres_val = None
+    soil_label = None
+    crops_labels: List[str] = []
+    if farm:
+        if farm.land_area_acres is not None and float(farm.land_area_acres) > 0:
+            acres_val = round(float(farm.land_area_acres), 1)
+        if farm.soil_type:
+            raw_soil = farm.soil_type.strip()
+            low_soil = raw_soil.lower()
+            matched_soil = next(
+                (o.get(resolved_lang) or o.get("en") for o in _PROFILE_SOIL_OPTIONS if (o.get("value") or "").lower() == low_soil),
+                None,
+            )
+            soil_label = matched_soil or raw_soil
+        for c in _parse_crops_list(farm.active_crops_json):
+            crops_labels.append(_localize_crop_label(c, resolved_lang) or c)
+
     data = {
         "id": ticket.id,
         "farmer_id": ticket.farmer_id,
@@ -92,6 +110,9 @@ def _serialize_ticket(
         "farmer_phone": farmer_obj.phone if farmer_obj else None,
         "farmer_taluka": taluka_val or None,
         "farmer_village": village_val or None,
+        "farmer_land_acres": acres_val,
+        "farmer_soil_type_label": soil_label,
+        "farmer_crops": crops_labels,
         "assigned_officer_id": ticket.assigned_officer_id,
         "assigned_officer_name": officer_obj.name if officer_obj else None,
         "assigned_officer_department_id": (getattr(officer_obj, "department_id", None) or None) if officer_obj else None,
@@ -241,7 +262,53 @@ def get_tickets(
                 0 if (getattr(t, "farmer", None) and (t.farmer.district or "").strip().lower() == my_dist) else 1,
             )
         )
-    return [_serialize_ticket(t, resolved_lang=resolved_lang) for t in tickets]
+    fids = {t.farmer_id for t in tickets if t.farmer_id}
+    farm_map = (
+        {fm.user_id: fm for fm in db.query(Farm).filter(Farm.user_id.in_(list(fids))).all()}
+        if fids
+        else {}
+    )
+    return [_serialize_ticket(t, resolved_lang=resolved_lang, farm=farm_map.get(t.farmer_id)) for t in tickets]
+
+
+@router.post("/tickets/{ticket_id}/claim", response_model=ConsultationResponse)
+def claim_ticket_for_self(
+    ticket_id: int,
+    lang: Optional[str] = None,
+    accept_language: Optional[str] = Header(None, alias="Accept-Language"),
+    current_user: User = Depends(require_current_user),
+    db: Session = Depends(get_db),
+):
+    """Allows a verified Extension Officer (or Admin) to claim an unassigned consultation ticket."""
+    if current_user.role not in ("officer", "admin"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only Extension Officers and Administrators can claim consultation tickets.",
+        )
+
+    ticket = (
+        db.query(ConsultationTicket)
+        .options(joinedload(ConsultationTicket.farmer), joinedload(ConsultationTicket.assigned_officer))
+        .filter(ConsultationTicket.id == ticket_id)
+        .first()
+    )
+    if not ticket:
+        raise HTTPException(status_code=404, detail="Consultation ticket not found")
+
+    if (ticket.status or "").lower() in ("resolved", "answered", "closed"):
+        raise HTTPException(status_code=400, detail="Resolved tickets cannot be claimed.")
+
+    if ticket.assigned_officer_id and ticket.assigned_officer_id != current_user.id and current_user.role != "admin":
+        raise HTTPException(status_code=409, detail="Ticket is already assigned to another officer.")
+
+    ticket.assigned_officer_id = current_user.id
+    if (ticket.status or "pending").lower() in ("pending", "open"):
+        ticket.status = "in_progress"
+
+    db.commit()
+    db.refresh(ticket)
+    farm = db.query(Farm).filter(Farm.user_id == ticket.farmer_id).first()
+    return _serialize_ticket(ticket, resolved_lang=_resolve_lang(lang, accept_language), farm=farm)
 
 
 @router.patch("/tickets/{ticket_id}/assign", response_model=ConsultationResponse)

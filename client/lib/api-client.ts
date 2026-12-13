@@ -602,6 +602,16 @@ class ApiClient {
     return this.get(`/officer/surveillance?${params.toString()}`);
   }
 
+  async getOfficerFarmerActivity(farmerId: number, lang?: string) {
+    const activeLang = this.getActiveLang(lang);
+    return this.get(`/officer/farmers/${farmerId}/activity?lang=${encodeURIComponent(activeLang)}`);
+  }
+
+  async claimConsultationTicket(ticketId: number, lang?: string) {
+    const activeLang = this.getActiveLang(lang);
+    return this.post(`/consultation/tickets/${ticketId}/claim?lang=${encodeURIComponent(activeLang)}`);
+  }
+
   async getAdminSettings() {
     return this.get("/admin/settings");
   }

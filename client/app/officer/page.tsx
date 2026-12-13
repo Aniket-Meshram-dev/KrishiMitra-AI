@@ -73,6 +73,8 @@ export default function OfficerOverviewPage() {
 
   useEffect(() => {
     loadDesk()
+    window.addEventListener("officerUpdated", loadDesk)
+    return () => window.removeEventListener("officerUpdated", loadDesk)
   }, [loadDesk])
 
   const officer = overview?.officer || {}
@@ -266,8 +268,26 @@ export default function OfficerOverviewPage() {
                     {kpis.district_infected_scans}{" "}
                     {language === "mr" ? "रोगग्रस्त" : language === "hi" ? "संक्रमित" : "infected"} ·{" "}
                     {kpis.district_farmers_count}{" "}
-                    {language === "mr" ? "शेतकरी" : language === "hi" ? "किसान" : "farmers"}
+                    {language === "mr"
+                      ? "शेतकरी"
+                      : language === "hi"
+                        ? "किसान"
+                        : kpis.district_farmers_count === 1
+                          ? "farmer"
+                          : "farmers"}
                   </p>
+                  {kpis.district_uncertain_scans > 0 && (
+                    <p className="text-[11px] font-medium text-amber-600 mt-0.5">
+                      {kpis.district_uncertain_scans}{" "}
+                      {language === "mr"
+                        ? "अनिश्चित तपासण्या"
+                        : language === "hi"
+                          ? "अनिश्चित जांच"
+                          : kpis.district_uncertain_scans === 1
+                            ? "uncertain scan"
+                            : "uncertain scans"}
+                    </p>
+                  )}
                 </div>
               </CardContent>
             </Card>
@@ -516,15 +536,28 @@ export default function OfficerOverviewPage() {
                 topDiseases.map((row, idx) => (
                   <div
                     key={idx}
-                    className="p-3 rounded-xl border border-border/60 bg-background/60 flex items-center justify-between gap-3 text-xs"
+                    className="p-3 rounded-xl border border-border/60 bg-background/60 flex items-center justify-between gap-2 text-xs"
                   >
                     <div className="min-w-0">
                       <p className="font-semibold text-foreground truncate">{row.crop_label || row.crop}</p>
                       <p className="text-rose-600 font-medium truncate">{row.disease_label || row.disease}</p>
                     </div>
-                    <Badge variant="outline" className="shrink-0">
-                      {row.count} {language === "mr" ? "तपासण्या" : language === "hi" ? "जांच" : "scans"} ({row.avg_confidence}%)
-                    </Badge>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <Badge variant="outline">
+                        {row.count} {language === "mr" ? "तपासण्या" : language === "hi" ? "जांच" : "scans"} ({row.avg_confidence}%)
+                      </Badge>
+                      <Link
+                        href={`/officer/advisories?crop=${encodeURIComponent(row.crop)}&disease=${encodeURIComponent(row.disease_label || row.disease)}`}
+                        title={language === "mr" ? "रोग सूचना पाठवा" : language === "hi" ? "रोग चेतावनी भेजें" : "Issue Alert"}
+                      >
+                        <Button size="sm" variant="secondary" className="h-7 px-2 text-[11px] gap-1">
+                          <Bell className="w-3 h-3 text-primary" />
+                          <span className="hidden sm:inline">
+                            {language === "mr" ? "सूचना" : language === "hi" ? "चेतावनी" : "Alert"}
+                          </span>
+                        </Button>
+                      </Link>
+                    </div>
                   </div>
                 ))
               )}

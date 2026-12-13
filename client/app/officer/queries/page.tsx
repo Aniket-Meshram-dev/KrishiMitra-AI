@@ -61,6 +61,9 @@ interface TicketItem {
   farmer_phone?: string | null
   farmer_taluka?: string | null
   farmer_village?: string | null
+  farmer_land_acres?: number | null
+  farmer_soil_type_label?: string | null
+  farmer_crops?: string[]
   assigned_officer_id?: number | null
   assigned_officer_name?: string | null
   assigned_officer_department_id?: string | null
@@ -102,6 +105,7 @@ function OfficerQueriesContent() {
 
   const [replyTexts, setReplyTexts] = useState<Record<number, string>>({})
   const [submittingId, setSubmittingId] = useState<number | null>(null)
+  const [claimingId, setClaimingId] = useState<number | null>(null)
   const [savedNoticeId, setSavedNoticeId] = useState<number | null>(null)
   const [previewImage, setPreviewImage] = useState<{ url: string; title: string } | null>(null)
 
@@ -228,6 +232,51 @@ function OfficerQueriesContent() {
       setSubmittingId(null)
     }
   }
+
+  const handleClaimTicket = async (ticketId: number) => {
+    try {
+      setClaimingId(ticketId)
+      setErrorMsg("")
+      await apiClient.claimConsultationTicket(ticketId, language)
+      await loadData()
+      window.dispatchEvent(new Event("officerUpdated"))
+      window.dispatchEvent(new Event("adminUpdated"))
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Could not claim consultation ticket")
+    } finally {
+      setClaimingId(null)
+    }
+  }
+
+  const replyTemplates = [
+    {
+      label: language === "mr" ? "सेंद्रिय व कॉपर फवारणी" : language === "hi" ? "जैविक व कॉपर छिड़काव" : "Copper + Neem Spray",
+      text:
+        language === "mr"
+          ? "रोगग्रस्त पाने काढून नष्ट करा. सकाळी किंवा संध्याकाळी कॉपर ऑक्सिक्लोराईड २.५ ग्रॅम + नीम तेल ३ मिली प्रति लिटर पाण्यात मिसळून फवारणी करा."
+          : language === "hi"
+            ? "संक्रमित पत्तियां हटाकर नष्ट करें। सुबह या शाम कॉपर ऑक्सीक्लोराइड 2.5 ग्राम + नीम तेल 3 मिली प्रति लीटर पानी में मिलाकर छिड़काव करें।"
+            : "Prune heavily infected leaves cleanly. Spray Copper Oxychloride 2.5g/L + Neem Oil 3ml/L during calm morning/evening hours and repeat after 10 days.",
+    },
+    {
+      label: language === "mr" ? "माती व ड्रेचिंग सल्ला" : language === "hi" ? "मिट्टी व ड्रेन्चिंग सलाह" : "Root Drench & Nutrition",
+      text:
+        language === "mr"
+          ? "मुळांजवळ अतिरिक्त पाणी साचू देऊ नका. ट्रायकोडर्मा ५ ग्रॅम प्रति लिटर पाण्यात मिसळून झाडांच्या बुंध्याशी आळवणी (drenching) करा आणि १९:१९:१९ खताचा संतुलित डोस द्या."
+          : language === "hi"
+            ? "जड़ों के पास पानी जमा न होने दें। ट्राइकोडर्मा 5 ग्राम प्रति लीटर पानी का घोल जड़ों के पास डालें (ड्रेन्चिंग) और संतुलित NPK 19:19:19 दें।"
+            : "Ensure proper field drainage around roots. Apply Trichoderma viride 5g/L root drench and balance macro-nutrients based on Soil Health Card.",
+    },
+    {
+      label: language === "mr" ? "स्पष्ट फोटो मागवा" : language === "hi" ? "साफ फोटो मांगें" : "Request Close-up Photo",
+      text:
+        language === "mr"
+          ? "अचूक निदानासाठी कृपया दिवसाच्या उजेडात प्रभावित पानाच्या पुढील व मागील बाजूचा स्पष्ट फोटो पुन्हा पाठवा."
+          : language === "hi"
+            ? "सटीक पहचान के लिए कृपया दिन की रोशनी में प्रभावित पत्ती के आगे और पीछे की साफ़ तस्वीर भेजें।"
+            : "For an exact dosage check, please upload a bright close-up photo showing both sides of the affected leaves and stem.",
+    },
+  ]
 
   const exportCSV = () => {
     if (filteredTickets.length === 0) return
@@ -542,11 +591,31 @@ function OfficerQueriesContent() {
                           >
                             {q.status_label || q.status}
                           </Badge>
-                          {q.assigned_officer_id === myId && (
+                          {q.assigned_officer_id === myId ? (
                             <Badge className="text-xs bg-primary/15 text-primary border-0">
                               {language === "mr" ? "तुम्हाला नेमलेले" : language === "hi" ? "आपको आवंटित" : "Assigned to You"}
                             </Badge>
-                          )}
+                          ) : !q.assigned_officer_id && !isResolved ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={claimingId === q.id}
+                              onClick={() => handleClaimTicket(q.id)}
+                              className="h-6 px-2.5 text-[11px] rounded-full border-primary/40 text-primary hover:bg-primary/10"
+                            >
+                              {claimingId === q.id ? (
+                                <Loader2 className="w-3 h-3 mr-1 animate-spin" />
+                              ) : (
+                                <UserCheck className="w-3 h-3 mr-1" />
+                              )}
+                              {language === "mr" ? "हे प्रकरण घ्या" : language === "hi" ? "यह सवाल लें" : "Claim Ticket"}
+                            </Button>
+                          ) : q.assigned_officer_name ? (
+                            <Badge variant="outline" className="text-xs text-muted-foreground">
+                              {q.assigned_officer_name}
+                            </Badge>
+                          ) : null}
                         </div>
 
                         <div className="flex items-start justify-between gap-3">
@@ -555,7 +624,7 @@ function OfficerQueriesContent() {
                             type="button"
                             variant="ghost"
                             size="sm"
-                            onClick={() => (speakingId === speechKey ? stop() : speak(spokenText, speechKey))}
+                            onClick={() => (speakingId === speechKey ? stop() : speak(speechKey, spokenText))}
                             className="shrink-0 text-xs gap-1"
                           >
                             {speakingId === speechKey ? <VolumeX className="w-4 h-4 text-primary" /> : <Volume2 className="w-4 h-4" />}
@@ -585,6 +654,26 @@ function OfficerQueriesContent() {
                           </span>
                           <span>{formatDate(q.created_at, language)}</span>
                         </div>
+
+                        {(q.farmer_land_acres != null || q.farmer_soil_type_label || (q.farmer_crops && q.farmer_crops.length > 0)) && (
+                          <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                            {q.farmer_land_acres != null && (
+                              <Badge variant="outline" className="text-[11px] bg-background/70">
+                                {q.farmer_land_acres} {language === "mr" ? "एकर" : language === "hi" ? "एकड़" : "Acres"}
+                              </Badge>
+                            )}
+                            {q.farmer_soil_type_label && (
+                              <Badge variant="outline" className="text-[11px] bg-background/70">
+                                {q.farmer_soil_type_label}
+                              </Badge>
+                            )}
+                            {q.farmer_crops && q.farmer_crops.length > 0 && (
+                              <Badge variant="secondary" className="text-[11px]">
+                                {q.farmer_crops.slice(0, 3).join(", ")}
+                              </Badge>
+                            )}
+                          </div>
+                        )}
                       </div>
 
                       {q.image_url && (
@@ -604,6 +693,21 @@ function OfficerQueriesContent() {
 
                     {/* Officer Reply Composer */}
                     <div className="pt-3 border-t border-border/60 space-y-2.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[11px] text-muted-foreground mr-1">
+                          {language === "mr" ? "त्वरित नमुना:" : language === "hi" ? "त्वरित टेम्पलेट:" : "Quick draft:"}
+                        </span>
+                        {replyTemplates.map((tpl, tidx) => (
+                          <button
+                            key={tidx}
+                            type="button"
+                            onClick={() => setReplyTexts((prev) => ({ ...prev, [q.id]: tpl.text }))}
+                            className="text-[11px] px-2.5 py-1 rounded-full border border-border/70 bg-background/70 hover:border-primary/50 hover:text-primary transition-colors cursor-pointer"
+                          >
+                            + {tpl.label}
+                          </button>
+                        ))}
+                      </div>
                       <Textarea
                         rows={3}
                         value={replyTexts[q.id] ?? ""}

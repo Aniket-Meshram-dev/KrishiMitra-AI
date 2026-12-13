@@ -490,8 +490,10 @@ function ConsultationContent() {
               />
             ) : (
               tickets.map((ticket) => {
-                const cropDisplayName = t(`crops.${ticket.crop}`, ticket.crop) || ticket.crop
-                const statusBadgeText = ticket.status === "resolved" ? t("statuses.resolved") : t("statuses.pending")
+                const cropDisplayName = ticket.crop_label || t(`crops.${ticket.crop}`, ticket.crop) || ticket.crop
+                const statusBadgeText =
+                  ticket.status_label || (ticket.status === "resolved" ? t("statuses.resolved") : t("statuses.pending"))
+                const districtDisplayName = ticket.district_label || ticket.district
                 const ttsKey = `ticket-${ticket.id}`
                 const isSpeakingTicket = speakingId === ttsKey
 
@@ -503,9 +505,9 @@ function ConsultationContent() {
                           <Badge variant="outline" className="text-xs">
                             {cropDisplayName}
                           </Badge>
-                          {ticket.district && (
+                          {districtDisplayName && (
                             <Badge variant="secondary" className="text-[11px]">
-                              {ticket.district}
+                              {districtDisplayName}
                             </Badge>
                           )}
                           {(currentUser?.role === "officer" || currentUser?.role === "admin") && ticket.farmer_name && (
@@ -546,9 +548,15 @@ function ConsultationContent() {
                     {ticket.officer_response ? (
                       <div className="p-3 bg-primary/10 rounded-xl border border-primary/20 space-y-1.5">
                         <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5 text-xs font-bold text-primary">
-                            <ShieldCheck className="w-4 h-4" />
-                            {t("consult.prescriptionTitle")}
+                          <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-primary">
+                            <ShieldCheck className="w-4 h-4 shrink-0" />
+                            <span>{t("consult.prescriptionTitle")}</span>
+                            {ticket.assigned_officer_name && (
+                              <Badge variant="outline" className="text-[10px] font-medium bg-background/80 text-foreground border-primary/30">
+                                {ticket.assigned_officer_name}
+                                {ticket.assigned_officer_department_id ? ` · ${ticket.assigned_officer_department_id}` : ""}
+                              </Badge>
+                            )}
                           </div>
                           <Button
                             type="button"

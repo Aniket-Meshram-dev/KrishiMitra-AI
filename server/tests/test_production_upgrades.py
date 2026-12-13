@@ -2078,12 +2078,14 @@ def test_dedicated_officer_portal_endpoints_and_rbac():
     from server.app.models.user import User, Farm
     from server.app.models.consultation import ConsultationTicket
     from server.app.models.disease import DiseaseScan
+    from server.app.models.advisory import OfficialAdvisory
 
     db = SessionLocal()
     tag = uuid.uuid4().hex[:8]
     user_ids = []
-    ticket_id = None
+    ticket_ids = []
     scan_id = None
+    adv_ids = []
     try:
         farmer_u = User(
             name=f"QA Dist Farmer {tag}",
@@ -2108,11 +2110,35 @@ def test_dedicated_officer_portal_endpoints_and_rbac():
             preferred_language="mr",
             is_active=True,
         )
-        db.add_all([farmer_u, officer_u])
+        other_officer_u = User(
+            name=f"QA Pune Officer {tag}",
+            phone=f"9773{uuid.uuid4().int % 1000000:06d}",
+            email=f"qapuneofficer_{tag}@krishimitra.in",
+            department_id=f"KVK-PUN-{tag.upper()}",
+            hashed_password=get_password_hash("OfficerPass123!"),
+            role="officer",
+            district="Pune",
+            taluka="Haveli",
+            preferred_language="mr",
+            is_active=True,
+        )
+        admin_u = User(
+            name=f"QA Admin {tag}",
+            phone=f"9774{uuid.uuid4().int % 1000000:06d}",
+            email=f"qaadmin_{tag}@krishimitra.in",
+            hashed_password=get_password_hash("AdminPass123!"),
+            role="admin",
+            district="Pune",
+            preferred_language="en",
+            is_active=True,
+        )
+        db.add_all([farmer_u, officer_u, other_officer_u, admin_u])
         db.commit()
-        db.refresh(farmer_u)
-        db.refresh(officer_u)
-        user_ids = [farmer_u.id, officer_u.id]
+        for u in (farmer_u, officer_u, other_officer_u, admin_u):
+            db.refresh(u)
+            user_ids.append(u.id)
+
+        db.add(Farm(user_id=farmer_u.id, farm_name="Santra Baugh", land_area_acres=3.5, soil_type="Medium Black Soil", active_crops_json='["Orange"]'))
 
         scan = DiseaseScan(
             user_id=farmer_u.id,
@@ -2129,19 +2155,41 @@ def test_dedicated_officer_portal_endpoints_and_rbac():
             description="Need copper spray advice",
             status="in_progress",
         )
-        db.add_all([scan, tkt])
+        open_tkt = ConsultationTicket(
+            farmer_id=farmer_u.id,
+            assigned_officer_id=None,
+            crop="Orange",
+            subject=f"Unclaimed district query {tag}",
+            description="Open district ticket to claim",
+            status="pending",
+        )
+        admin_adv = OfficialAdvisory(
+            title=f"Admin Notice {tag}",
+            district="All Maharashtra",
+            crop="All Crops",
+            content="Statewide alert",
+            advisory_type="Official Broadcast",
+            is_active=True,
+            created_by=admin_u.id,
+        )
+        db.add_all([scan, tkt, open_tkt, admin_adv])
         db.commit()
         db.refresh(scan)
         db.refresh(tkt)
+        db.refresh(open_tkt)
+        db.refresh(admin_adv)
         scan_id = scan.id
-        ticket_id = tkt.id
+        ticket_ids = [tkt.id, open_tkt.id]
+        adv_ids = [admin_adv.id]
 
         farmer_tok = create_access_token({"sub": farmer_u.phone, "role": "farmer", "uid": farmer_u.id})
         officer_tok = create_access_token({"sub": officer_u.phone, "role": "officer", "uid": officer_u.id})
+        other_officer_tok = create_access_token({"sub": other_officer_u.phone, "role": "officer", "uid": other_officer_u.id})
 
         # Farmer must be blocked (403)
         assert client.get("/api/v1/officer/overview", headers={"Authorization": f"Bearer {farmer_tok}"}).status_code == 403
         assert client.get("/api/v1/officer/surveillance", headers={"Authorization": f"Bearer {farmer_tok}"}).status_code == 403
+        assert client.get(f"/api/v1/officer/farmers/{farmer_u.id}/activity", headers={"Authorization": f"Bearer {farmer_tok}"}).status_code == 403
 
         # Officer overview returns real district + assigned counts
         r_ov = client.get("/api/v1/officer/overview?lang=mr", headers={"Authorization": f"Bearer {officer_tok}"})
@@ -2151,7 +2199,24 @@ def test_dedicated_officer_portal_endpoints_and_rbac():
         assert ov["officer"]["district_label"] == "अमरावती"
         assert ov["kpis"]["assigned_to_me"] >= 1
         assert ov["kpis"]["assigned_pending"] >= 1
-        assert any(t["id"] == ticket_id for t in ov["priority_tickets"])
+        assert any(t["id"] == tkt.id for t in ov["priority_tickets"])
+
+        # Officer claims open district ticket + farm context is returned
+        r_claim = client.post(
+            f"/api/v1/consultation/tickets/{open_tkt.id}/claim?lang=mr",
+            headers={"Authorization": f"Bearer {officer_tok}"},
+        )
+        assert r_claim.status_code == 200
+        claimed = r_claim.json()
+        assert claimed["assigned_officer_id"] == officer_u.id
+        assert claimed["status"] == "in_progress"
+        assert claimed["farmer_land_acres"] == 3.5
+        assert claimed["farmer_soil_type_label"] == "मध्यम काळी जमीन"
+        # Another officer cannot re-claim an already claimed ticket (409)
+        assert client.post(
+            f"/api/v1/consultation/tickets/{open_tkt.id}/claim",
+            headers={"Authorization": f"Bearer {other_officer_tok}"},
+        ).status_code == 409
 
         # Officer surveillance returns localized district farmers + scans + soil summary
         r_surv = client.get("/api/v1/officer/surveillance?lang=mr", headers={"Authorization": f"Bearer {officer_tok}"})
@@ -2160,6 +2225,27 @@ def test_dedicated_officer_portal_endpoints_and_rbac():
         assert surv["district"] == "Amravati"
         assert any(f["id"] == farmer_u.id for f in surv["farmers"])
         assert any(s["id"] == scan_id for s in surv["recent_scans"])
+
+        # Same-district officer can inspect farmer agronomy (200); out-of-district officer gets 403
+        r_act = client.get(f"/api/v1/officer/farmers/{farmer_u.id}/activity?lang=mr", headers={"Authorization": f"Bearer {officer_tok}"})
+        assert r_act.status_code == 200
+        assert r_act.json()["farmer"]["land_area_acres"] == 3.5
+        assert client.get(f"/api/v1/officer/farmers/{farmer_u.id}/activity", headers={"Authorization": f"Bearer {other_officer_tok}"}).status_code == 403
+
+        # Advisory ownership RBAC: Officer cannot edit/toggle/delete Admin's advisory (403)
+        assert client.patch(
+            f"/api/v1/advisories/{admin_adv.id}/toggle",
+            headers={"Authorization": f"Bearer {officer_tok}"},
+        ).status_code == 403
+        assert client.patch(
+            f"/api/v1/advisories/{admin_adv.id}",
+            headers={"Authorization": f"Bearer {officer_tok}"},
+            json={"title": "Hijack attempt"},
+        ).status_code == 403
+        assert client.delete(
+            f"/api/v1/advisories/{admin_adv.id}",
+            headers={"Authorization": f"Bearer {officer_tok}"},
+        ).status_code == 403
 
         # Updating officer profile keeps Farm table clean (no spurious Farm record created)
         r_prof = client.put(
@@ -2170,8 +2256,10 @@ def test_dedicated_officer_portal_endpoints_and_rbac():
         assert r_prof.status_code == 200
         assert db.query(Farm).filter(Farm.user_id == officer_u.id).count() == 0
     finally:
-        if ticket_id:
-            db.query(ConsultationTicket).filter(ConsultationTicket.id == ticket_id).delete(synchronize_session=False)
+        if adv_ids:
+            db.query(OfficialAdvisory).filter(OfficialAdvisory.id.in_(adv_ids)).delete(synchronize_session=False)
+        if ticket_ids:
+            db.query(ConsultationTicket).filter(ConsultationTicket.id.in_(ticket_ids)).delete(synchronize_session=False)
         if scan_id:
             db.query(DiseaseScan).filter(DiseaseScan.id == scan_id).delete(synchronize_session=False)
         if user_ids:

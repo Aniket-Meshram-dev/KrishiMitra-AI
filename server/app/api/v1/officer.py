@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from server.app.api.v1.admin_stats import (
     _ALL_DISTRICTS_VALUES,
+    _build_farmer_activity_payload,
     _canonical_crop_key,
     _clean_disease_pair,
     _compute_advisory_reach,
@@ -142,8 +143,14 @@ def get_officer_overview(
             0 if not t.assigned_officer_id else 1,
         )
     )
+    priority_fids = {t.farmer_id for t in priority_candidates[:8] if t.farmer_id}
+    priority_farm_map = (
+        {fm.user_id: fm for fm in db.query(Farm).filter(Farm.user_id.in_(list(priority_fids))).all()}
+        if priority_fids
+        else {}
+    )
     priority_tickets = [
-        _serialize_ticket(t, resolved_lang=resolved_lang).model_dump()
+        _serialize_ticket(t, resolved_lang=resolved_lang, farm=priority_farm_map.get(t.farmer_id)).model_dump()
         for t in priority_candidates[:8]
     ]
 
@@ -429,3 +436,28 @@ def get_officer_surveillance(
         "top_diseases": top_diseases,
         "top_crops": top_crops,
     }
+
+
+@router.get("/farmers/{farmer_id}/activity")
+def get_officer_farmer_activity(
+    farmer_id: int,
+    lang: Optional[str] = Query(None),
+    accept_language: Optional[str] = Header(None, alias="Accept-Language"),
+    current_user: User = Depends(_require_officer_or_admin),
+    db: Session = Depends(get_db),
+):
+    """District-scoped read-only Farmer Agronomy 360 profile for Extension Officers."""
+    resolved_lang = _resolve_lang(lang, accept_language)
+    farmer = db.query(User).filter(User.id == farmer_id, User.role == "farmer").first()
+    if not farmer:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Farmer not found.")
+
+    if current_user.role == "officer":
+        _, d_key, canonical_dist, _ = _resolve_scope_district(current_user, None)
+        if not _match_district_key(farmer.district, d_key, canonical_dist):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Officers can only inspect farmers within their assigned district.",
+            )
+
+    return _build_farmer_activity_payload(farmer, db, resolved_lang)

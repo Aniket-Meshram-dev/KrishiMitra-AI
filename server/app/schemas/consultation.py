@@ -21,6 +21,9 @@ class ConsultationResponse(BaseModel):
     farmer_phone: Optional[str] = None
     farmer_taluka: Optional[str] = None
     farmer_village: Optional[str] = None
+    farmer_land_acres: Optional[float] = None
+    farmer_soil_type_label: Optional[str] = None
+    farmer_crops: List[str] = []
     assigned_officer_id: Optional[int] = None
     assigned_officer_name: Optional[str] = None
     assigned_officer_department_id: Optional[str] = None
