@@ -421,18 +421,10 @@ export function OfficerLayout({ children }: OfficerLayoutProps) {
 
       {/* Mobile Header */}
       <header className="lg:hidden fixed top-0 left-0 right-0 z-50 h-16 bg-background/85 backdrop-blur-xl border-b border-border flex items-center justify-between px-3 sm:px-4 gap-2 print:hidden">
-        <Link href="/officer" className="hover:opacity-90 transition-opacity shrink-0">
-          <BrandLogo
-            size="sm"
-            badge={language === "mr" ? "अधिकारी" : language === "hi" ? "अधिकारी" : "Officer"}
-          />
-        </Link>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          <LanguageSwitcher language={language} setLanguage={setLanguage} />
+        <div className="flex items-center gap-2 min-w-0">
           <Sheet open={isMobileOpen} onOpenChange={setIsMobileOpen}>
             <SheetTrigger asChild>
-              <Button variant="ghost" size="icon">
+              <Button variant="ghost" size="icon" aria-label="Open officer navigation sidebar" className="-ml-1 shrink-0">
                 <Menu className="w-6 h-6" />
               </Button>
             </SheetTrigger>
@@ -442,6 +434,17 @@ export function OfficerLayout({ children }: OfficerLayoutProps) {
               {renderSidebar(() => setIsMobileOpen(false))}
             </SheetContent>
           </Sheet>
+
+          <Link href="/officer" className="hover:opacity-90 transition-opacity shrink-0">
+            <BrandLogo
+              size="sm"
+              badge={language === "mr" ? "अधिकारी" : language === "hi" ? "अधिकारी" : "Officer"}
+            />
+          </Link>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <LanguageSwitcher language={language} setLanguage={setLanguage} />
         </div>
       </header>
 

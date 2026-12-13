@@ -61,14 +61,14 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="mr" translate="no" data-scroll-behavior="smooth" className="bg-background notranslate" suppressHydrationWarning>
+    <html lang="en" translate="no" data-scroll-behavior="smooth" className="bg-background notranslate" suppressHydrationWarning>
       <head>
         <meta name="google" content="notranslate" />
         <script
           dangerouslySetInnerHTML={{
             __html: `
               try {
-                var l = localStorage.getItem('krishimitra_lang') || 'mr';
+                var l = localStorage.getItem('krishimitra_lang') || 'en';
                 document.documentElement.lang = l;
               } catch (e) {}
             `,

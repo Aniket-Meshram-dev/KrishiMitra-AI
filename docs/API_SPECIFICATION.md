@@ -1,322 +1,126 @@
-# RESTful API Specification
-## Project: KrishiMitra AI Backend (FastAPI v1)
-### Base URL: `http://localhost:8000/api/v1`
+# KrishiMitra AI — Complete REST API Reference (FastAPI v1)
+
+**Version:** 2.0.0  
+**Production Base URL:** `https://krishimitra-ai-2bgf.onrender.com/api/v1`  
+**Local Base URL:** `http://localhost:8000/api/v1`  
+**Source of Truth:** Every route, prefix, request schema, and role guard below is verified against `server/app/api/v1/` and `server/app/main.py`.
 
 ---
 
-## 1. Authentication Endpoints (`/auth`)
+## 1. Global Conventions & Authentication
 
-### 1.1 Register User
-* **Method:** `POST`
-* **Path:** `/auth/register`
-* **Request Body:**
-```json
-{
-  "phone": "9876543210",
-  "name": "Suresh Patil",
-  "password": "Password123!",
-  "role": "farmer",
-  "district": "Nashik",
-  "taluka": "Niphad",
-  "preferred_language": "mr",
-  "crops": ["Grape", "Tomato"]
-}
-```
-* **Response (201 Created):**
-```json
-{
-  "user_id": 1,
-  "phone": "9876543210",
-  "name": "Suresh Patil",
-  "role": "farmer",
-  "access_token": "eyJhbGciOiJIUzI1Ni...",
-  "token_type": "bearer"
-}
-```
+- **API Prefix:** All application routes mount under `/api/v1` via `api_v1_router`; health check mounts at root `GET /health`.
+- **Authentication Header:** `Authorization: Bearer <JWT>` (HMAC-SHA256 signed access token returned by `/auth/login` or `/auth/register`).
+- **Localization Parameter:** Endpoints support `?lang=en|mr|hi` or `Accept-Language` header, defaulting to user's saved `preferred_language` (`en` default).
+- **Security Headers:** All responses include `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `X-XSS-Protection: 1`, `Referrer-Policy: strict-origin-when-cross-origin`.
 
-### 1.2 Login User
-* **Method:** `POST`
-* **Path:** `/auth/login`
-* **Request Body:**
-```json
-{
-  "phone": "9876543210",
-  "password": "Password123!"
-}
-```
-* **Response (200 OK):**
-```json
-{
-  "access_token": "eyJhbGciOiJIUzI1Ni...",
-  "token_type": "bearer",
-  "user": {
-    "id": 1,
-    "phone": "9876543210",
-    "name": "Suresh Patil",
-    "role": "farmer",
-    "district": "Nashik",
-    "preferred_language": "mr"
-  }
-}
-```
-
-### 1.3 Get Current User Profile
-* **Method:** `GET`
-* **Path:** `/auth/me`
-* **Headers:** `Authorization: Bearer <token>`
-* **Response (200 OK):**
-```json
-{
-  "id": 1,
-  "phone": "9876543210",
-  "name": "Suresh Patil",
-  "role": "farmer",
-  "district": "Nashik",
-  "taluka": "Niphad",
-  "crops": ["Grape", "Tomato"],
-  "preferred_language": "mr"
-}
-```
+### System Health Probe
+* **`GET /health`** *(Public)*  
+  Returns live runtime status, active model architecture (`timm_convnext_tiny`), `disease_classes: 142`, `orange_specialist_classes: 4`, `supported_crops: 39`, `confidence_threshold`, and database status.
 
 ---
 
-## 2. Plant Disease Diagnostics (`/disease`)
+## 2. Authentication & Profile (`/api/v1/auth`)
 
-### 2.1 Detect Disease from Leaf Image
-* **Method:** `POST`
-* **Path:** `/disease/detect`
-* **Request:** `multipart/form-data`
-  * `file`: Image file (`.jpg`, `.jpeg`, `.png`, `.webp`)
-  * `crop_hint`: (Optional string, e.g., "Tomato", "Grape", "Potato", "Corn")
-* **Response (200 OK - High Confidence >= 0.90):**
+| Endpoint | Method | Auth | Request / Key Fields | Response / Behavior |
+|---|---|---|---|---|
+| `/auth/register` | `POST` | Public | `name`, `phone`, `password`, `district`, `taluka`, `village`, `preferred_language`, `crops` | Creates `farmer` user + `Farm` row; returns JWT (`201 Created`) |
+| `/auth/login` | `POST` | Public | `identifier` (mobile or email), `password` | Validates bcrypt hash & active status; returns `access_token` + user profile |
+| `/auth/me` | `GET` | Bearer | — | Returns authenticated user profile (`id`, `role`, `district`, `preferred_language`) |
+| `/auth/profile` | `GET` / `PUT` | Bearer | `name`, `district`, `taluka`, `village`, `preferred_language`, `farm_name`, `land_area_acres`, `soil_type`, `irrigation_source`, `crops` | Syncs identity, farm specs, and up to 6 crops across all Farmer/Officer screens |
+| `/auth/change-password` | `POST` | Bearer | `current_password`, `new_password` | Updates password hash and clears `must_change_password` flag |
+| `/auth/account` | `DELETE` | Bearer | `password` / confirmation | Permanently deletes Farmer account, all DB records, and Cloudinary uploaded media |
+
+---
+
+## 3. Plant Pathology Vision (`/api/v1/disease`)
+
+### `POST /api/v1/disease/detect`
+- **Auth:** Bearer Token (`farmer` / `officer` / `admin`)
+- **Content-Type:** `multipart/form-data` (`file`: image <= 10 MB; `crop_hint`: optional crop filter; `lang`: optional locale)
+- **Pipeline:** Validates <= 10 MB (`HTTP 413` if larger) -> runs ONNX `timm_convnext_tiny` (142 classes) or lazy-loaded Orange Specialist (`4` classes) -> uploads leaf photo to Cloudinary (`krishimitra/disease-scans`) -> compares `confidence >= dynamic_threshold (0.90)` -> persists `DiseaseScan`.
+- **Success Response (`200 OK`):**
 ```json
 {
+  "scan_id": 97,
   "status": "success",
-  "crop": "Tomato",
-  "disease_name": "Tomato Early Blight",
-  "marathi_name": "टोमॅटोवरील करपा (अल्टरनेरिया)",
-  "hindi_name": "टमाटर का अगेती झुलसा",
-  "confidence": 0.945,
+  "crop": "Orange / Citrus",
+  "disease_predicted": "Citrus Canker",
+  "confidence": 0.98,
   "is_uncertain": false,
-  "threshold_applied": 0.90,
   "severity": "medium",
-  "symptoms": [
-    "Concentric dark brown rings on older leaves forming a target board appearance",
-    "Yellowing halo surrounding the brown spots"
-  ],
-  "causes": [
-    "Fungal infection caused by Alternaria solani",
-    "High relative humidity combined with warm temperatures (24-29°C)"
-  ],
-  "organic_treatment": [
-    "Spray Trichoderma viride @ 5g/liter or Neem oil (10,000 ppm) @ 2ml/liter",
-    "Prune lower infected leaves to prevent soil-splash re-infection"
-  ],
-  "chemical_treatment": [
-    "Spray Mancozeb 75% WP @ 2.5g/liter or Chlorothalonil 75% WP @ 2g/liter",
-    "For severe infestation: Azoxystrobin 18.2% + Difenoconazole 11.4% SC @ 1ml/liter"
-  ],
-  "prevention": [
-    "Follow 2-year crop rotation with non-solanaceous crops",
-    "Maintain drip irrigation to avoid leaf wetness"
-  ]
+  "symptoms": ["Raised corky brown scabby lesions with bright yellow halo..."],
+  "causes": ["Bacterium Xanthomonas citri subsp. citri"],
+  "organic_treatment": ["Prune infected twigs...", "Spray Neem oil 3ml/L..."],
+  "chemical_treatment": ["Streptocycline 1g + Copper Oxychloride 50% WP 25g per 10L water"],
+  "prevention": ["Establish windbreaks...", "Spray Bordeaux mixture 1%..."],
+  "image_path": "https://res.cloudinary.com/.../krishimitra/disease-scans/..."
 }
 ```
 
-* **Response (200 OK - Low Confidence < 0.90):**
-```json
-{
-  "status": "uncertain",
-  "crop": "Tomato",
-  "disease_name": "Inconclusive / कमी खात्री",
-  "confidence": 0.724,
-  "is_uncertain": true,
-  "threshold_applied": 0.90,
-  "message": "AI खात्री 90% पेक्षा कमी आहे. चुकीची औषध फवारणी टाळण्यासाठी कृपया कृषी अधिकाऱ्यांचा सल्ला घ्या.",
-  "escalation_available": true
-}
-```
+### `GET /api/v1/disease/history`
+- **Auth:** Bearer Token (scoped to `current_user.id`) -> returns chronological leaf diagnostic history.
 
 ---
 
-## 3. Conversational RAG Query (`/chat`)
+## 4. Grounded RAG Chatbot (`/api/v1/chat`)
 
-### 3.1 Submit Agricultural Query
-* **Method:** `POST`
-* **Path:** `/chat/query`
-* **Request Body:**
-```json
-{
-  "message": "टोमॅटो करप्यासाठी कोणती औषधे वापरावीत?",
-  "language": "mr",
-  "crop_context": "Tomato"
-}
-```
-* **Response (200 OK):**
-```json
-{
-  "reply": "टोमॅटोवरील करपा रोगाच्या नियंत्रणासाठी महात्मा फुले कृषी विद्यापीठ (MPKV) च्या शिफारशीनुसार:\n1. सुरुवातीस मॅन्कोझेब 75% WP (2.5 ग्रॅम/लिटर) फवारावे.\n2. जास्त प्रादुर्भाव असल्यास अझॉक्सिस्ट्रॉबिन + डायफेनोकोनाझोल (1 मिली/लिटर) वापरावे.\n3. सेंद्रिय नियंत्रणासाठी ट्रायकोडर्मा व्हिरिडी (5 ग्रॅम/लिटर) वापरावे.",
-  "sources": [
-    {
-      "title": "MPKV Rahuri Vegetable Disease Management Guide",
-      "section": "Solanaceous Crops - Fungal Blight Control",
-      "url": "https://mpkv.ac.in"
-    }
-  ],
-  "confidence": 0.88,
-  "refused": false
-}
-```
+| Endpoint | Method | Auth | Key Request Parameters | Behavior |
+|---|---|---|---|---|
+| `/chat/history` | `GET` | Bearer | `?session_id=` (optional) | Lists saved sessions & ordered messages |
+| `/chat/new` | `POST` | Bearer | — | Initializes a fresh conversation session |
+| `/chat/query` | `POST` | Bearer | `{ "query", "language", "session_id" }` | Retrieves top ICAR/MPKV docs + Gemini synthesis; refuses out-of-scope queries |
+| `/chat/query-with-image` | `POST` | Bearer | Multipart (`query`, `file`, `language`) | Combines ONNX visual context + grounded RAG answer |
 
 ---
 
-## 4. Crop & Fertilizer Recommendations (`/recommendation`)
+## 5. Crop Advisory & Fertilizer Plan (`/api/v1/recommendation`)
 
-### 4.1 Recommend Optimal Crops (Maharashtra Scope)
-* **Method:** `POST`
-* **Path:** `/recommendation/crop`
-* **Request Body:**
-```json
-{
-  "nitrogen": 85.0,
-  "phosphorus": 45.0,
-  "potassium": 40.0,
-  "temperature": 27.5,
-  "humidity": 68.0,
-  "ph": 6.8,
-  "rainfall": 180.0
-}
-```
-* **Response (200 OK):**
-```json
-{
-  "top_crop": "maize",
-  "display_name": "Maize (मका)",
-  "confidence": 0.962,
-  "rankings": [
-    {"crop": "maize", "displayName": "Maize (मका)", "probability": 0.962},
-    {"crop": "cotton", "displayName": "Cotton (कापूस)", "probability": 0.025},
-    {"crop": "banana", "displayName": "Banana (केळी)", "probability": 0.010}
-  ],
-  "agronomic_advice": "Ideal soil and rainfall conditions for hybrid maize varieties (Pioneer, Rajarshi) in Western Maharashtra."
-}
-```
-
-### 4.2 Fertilizer Dosage Calculator
-* **Method:** `POST`
-* **Path:** `/recommendation/fertilizer`
-* **Request Body:**
-```json
-{
-  "crop": "Grape",
-  "growth_stage": "flowering",
-  "nitrogen": 40.0,
-  "phosphorus": 20.0,
-  "potassium": 150.0,
-  "soil_type": "Black Soil"
-}
-```
-* **Response (200 OK):**
-```json
-{
-  "crop": "Grape",
-  "growth_stage": "flowering",
-  "deficit": {"N": "High Deficit", "P": "Moderate Deficit", "K": "Sufficient"},
-  "fertilizer_plan": [
-    {"fertilizer": "Urea (46% N)", "quantity_kg_per_acre": 25, "timing": "Immediate split dose via fertigation"},
-    {"fertilizer": "12:61:00 (Mono Ammonium Phosphate)", "quantity_kg_per_acre": 15, "timing": "Drip application at pre-bloom stage"},
-    {"fertilizer": "00:00:50 (SOP)", "quantity_kg_per_acre": 20, "timing": "Berry development stage"}
-  ]
-}
-```
+| Endpoint | Method | Auth | Key Input Parameters | Response / Logic |
+|---|---|---|---|---|
+| `/recommendation/crop` | `POST` | Bearer | `nitrogen`, `phosphorus`, `potassium`, `temperature`, `humidity`, `ph`, `rainfall`, `season`, `irrigation`, `district` | Runs Random Forest over `39` crops + NARP agro-climatic zone scoring + live APMC modal prices; persists `CropRecommendationRecord` |
+| `/recommendation/fertilizer` | `POST` | Bearer | `crop`, `growth_stage`, `nitrogen`, `phosphorus`, `potassium`, `soil_type`, `input_unit` | Computes ICAR STCR per-acre dosages (`Urea`, `DAP`, `SOP/MOP` kg & bags scaled to saved farm acres) |
 
 ---
 
-## 5. Soil Health Card OCR (`/soil-card`)
+## 6. Soil Health Card OCR & Scorer (`/api/v1/soil-card`)
 
-### 5.1 Parse Soil Health Card Photo
-* **Method:** `POST`
-* **Path:** `/soil-card/parse`
-* **Request:** `multipart/form-data`
-  * `file`: Image of card (`.jpg`, `.png`)
-* **Response (200 OK):**
-```json
-{
-  "card_number": "MH-PUN-2024-8841",
-  "extracted_values": {
-    "nitrogen_kg_ha": 180.5,
-    "phosphorus_kg_ha": 18.2,
-    "potassium_kg_ha": 310.0,
-    "ph": 7.8,
-    "ec": 0.45,
-    "organic_carbon_percent": 0.42
-  },
-  "soil_rating": {
-    "nitrogen": "Low",
-    "phosphorus": "Low",
-    "potassium": "High",
-    "ph": "Slightly Alkaline",
-    "organic_carbon": "Low"
-  },
-  "recommended_amendments": [
-    "Incorporate 5 tons/acre well-rotted Farmyard Manure (FYM) to raise organic carbon.",
-    "Apply Azotobacter biofertilizer to enhance microbial nitrogen fixation."
-  ]
-}
-```
+- **`POST /api/v1/soil-card/parse`** (`multipart/form-data`: `file`, `district`) — Runs RapidOCR + Cloudinary upload (`krishimitra/soil-cards`). Returns `soil_health_score` (`0–100`), `score_breakdown`, and `recommended_amendments`, OR explicitly returns `status: "unreadable"` + `manual_entry_required: true` with zero fabricated numbers.
+- **`POST /api/v1/soil-card/calculate`** (`SoilCardCalculateRequest`) — Computes nutrient ratings (`N`, `P`, `K`, `pH`, `EC`, `OC`, micronutrients), `soil_health_score`, suitable crops, and `crop_reco_prefill` from farmer-entered lab values.
 
 ---
 
-## 6. Weather & Mandi Tracking (`/weather-mandi`)
+## 7. Weather, APMC Mandi, Schemes & Help Guide
 
-### 6.1 Get Maharashtra District Forecast & Advisory
-* **Method:** `GET`
-* **Path:** `/weather-mandi/weather?district=Nashik`
-* **Response (200 OK):**
-```json
-{
-  "district": "Nashik",
-  "current": {
-    "temp": 29.4,
-    "humidity": 58,
-    "condition": "Clear",
-    "wind_speed_kmh": 14.2
-  },
-  "spray_advisory": "Favorable conditions for foliar spraying today. Low wind and zero rain probability.",
-  "7_day_forecast": [
-    {"day": "Today", "max_temp": 31, "min_temp": 18, "rain_prob": 5, "condition": "Sunny"},
-    {"day": "Tomorrow", "max_temp": 32, "min_temp": 19, "rain_prob": 10, "condition": "Partly Cloudy"}
-  ]
-}
-```
-
-### 6.2 Get Live APMC Mandi Prices
-* **Method:** `GET`
-* **Path:** `/weather-mandi/mandi?district=Nashik`
-* **Response (200 OK):**
-```json
-{
-  "district": "Nashik",
-  "market": "Nashik APMC",
-  "commodities": [
-    {"crop": "Tomato", "variety": "Hybrid", "modal_price": 1800, "unit": "Rs/Quintal", "trend": "up", "change_pct": 5.8},
-    {"crop": "Grapes", "variety": "Thompson Seedless", "modal_price": 5200, "unit": "Rs/Quintal", "trend": "stable", "change_pct": 0.0},
-    {"crop": "Onion", "variety": "Red", "modal_price": 2400, "unit": "Rs/Quintal", "trend": "down", "change_pct": -3.2}
-  ]
-}
-```
+| Endpoint | Method | Auth | Description |
+|---|---|---|---|
+| `/weather-mandi/districts`, `/talukas`, `/villages` | `GET` | Public | Hierarchical Maharashtra location datasets (`36` districts) |
+| `/weather-mandi/weather` | `GET` | Optional | Live MET Norway / OpenWeather 24h & 7-day forecast + wind/rain spray advisory |
+| `/weather-mandi/mandi` | `GET` | Optional | Live/cached Agmarknet APMC commodity rates (`min`, `max`, `modal`), trend deltas & history |
+| `/schemes` | `GET` | Optional | Verified Maharashtra & Central schemes (`Namo Shetkari`, `PM-KISAN`, `One Rupee Insurance`, `Bhausaheb Fundkar`, `PMKSY`, `PoCRA`) with acreage eligibility hints |
+| `/help/guide` | `GET` | Optional | Structured step-by-step manual & searchable FAQs (`guide_steps`, `faqs`) localized in `en`, `mr`, `hi` |
 
 ---
 
-## 7. Government Schemes & Officer Consultations
+## 8. Officer Consultations, Advisories & Admin Governance
 
-### 7.1 Search Maharashtra Agricultural Schemes
-* **Method:** `GET`
-* **Path:** `/schemes?category=all`
-* **Response (200 OK):** Returns array of schemes (Namo Shetkari, PM-Kisan, PMFBY, etc.) with benefits, eligibility, and direct application links.
+### Consultations (`/api/v1/consultation`)
+- `GET /consultation/desk` — District KVK metadata, contact info, and active officer roster.
+- `POST /consultation/escalate` & `/escalate-with-image` — Farmer creates consultation ticket (with Cloudinary image attachment on photo upload).
+- `GET /consultation/tickets` — Role-scoped tickets (Farmer sees own; Officer sees district queue; Admin sees statewide).
+- `POST /consultation/tickets/{id}/claim` — Officer claims an unassigned district ticket (`pending` -> `in_progress`).
+- `PATCH /consultation/tickets/{id}/assign` — Admin assigns/reassigns ticket to a district officer.
+- `POST /consultation/review` — Officer or Admin submits `officer_response` and marks `resolved` / `in_progress`.
 
-### 7.2 Submit Expert Escalation Ticket
-* **Method:** `POST`
-* **Path:** `/consultation/escalate`
-* **Request:** `multipart/form-data` with `farmer_id`, `crop`, `description`, and optional `leaf_image`.
-* **Response (201 Created):** Returns ticket ID and status `"PENDING_OFFICER_REVIEW"`.
+### Extension Officer Portal (`/api/v1/officer`)
+- `GET /officer/overview` — Priority consultation queue, district KPIs, district weather/APMC summary, top diseases, active alerts.
+- `GET /officer/surveillance` — District farmers directory, avg soil N-P-K/pH & score, top disease alerts, recent leaf scans.
+- `GET /officer/farmers/{farmer_id}/activity` — Complete agronomy audit (profile, scans, soil cards, consultations) scoped to officer's district.
+
+### Admin & Shared Telemetry (`/api/v1`)
+- `GET /public/stats` *(Public)* — Live counts (`farmers_count`, `officers_count`, `scans_count`, `disease_classes: 142`, `supported_crops: 39`, `database_latency_ms`).
+- `GET /dashboard/farmer-stats` *(Farmer)* & `GET /dashboard/queries` *(Unified 5-source history across scans, soil cards, AI chats, crop advisories, consultations)*.
+- `GET / POST / PATCH / DELETE /advisories` & `PATCH /advisories/{id}/toggle` — Official district/crop alert broadcasts (Admin & Officer mutations).
+- `GET /admin/overview`, `/admin/farmers`, `/admin/farmers/{id}/activity`, `PATCH /admin/farmers/{id}/status` — Farmer management & telemetry.
+- `GET / POST /admin/officers`, `PATCH /admin/officers/{id}`, `/status`, `POST /reset-password` — KVK Officer provisioning & credential lifecycle.
+- `GET /admin/reports`, `GET / PUT /admin/settings` — Aggregate disease/soil reports and dynamic runtime `confidence_threshold` / helpline / banner settings.

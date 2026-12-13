@@ -1,10 +1,11 @@
-const CACHE_NAME = 'krishimitra-v1';
+const CACHE_NAME = 'krishimitra-v2';
 const OFFLINE_URL = '/offline.html';
 
 const STATIC_ASSETS = [
   '/',
   '/offline.html',
   '/manifest.json',
+  '/manifest.webmanifest',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/maskable-512.png'

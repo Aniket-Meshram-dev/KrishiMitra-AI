@@ -50,10 +50,84 @@ export function Navbar() {
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16 lg:h-20">
-          {/* Unified Nano Banana Brand Logo */}
-          <Link href="/" className="group transition-transform duration-200 hover:scale-[1.02]">
-            <BrandLogo size="md" />
-          </Link>
+          {/* Mobile Left Hamburger + Unified Brand Logo */}
+          <div className="flex items-center gap-2">
+            <Sheet open={isOpen} onOpenChange={setIsOpen}>
+              <SheetTrigger asChild className="lg:hidden">
+                <Button variant="ghost" size="icon" aria-label="Open mobile navigation menu" className="-ml-2">
+                  <Menu className="w-6 h-6" />
+                </Button>
+              </SheetTrigger>
+              <SheetContent side="left" className="w-72 sm:w-80 p-0">
+                <SheetTitle className="sr-only">Mobile Navigation Menu</SheetTitle>
+                <SheetDescription className="sr-only">Explore KrishiMitra features and pages</SheetDescription>
+                <div className="flex flex-col h-full">
+                  <div className="flex items-center justify-between p-4 pr-12 border-b">
+                    <Link href="/" onClick={() => setIsOpen(false)}>
+                      <BrandLogo size="sm" />
+                    </Link>
+
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button variant="outline" size="sm" className="gap-1 text-xs h-8">
+                          <Languages className="w-3.5 h-3.5 text-primary" />
+                          <span>{LOCALES[lang]?.name || "English"}</span>
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem onClick={() => setLanguage("en")}>English</DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => setLanguage("mr")}>मराठी</DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => setLanguage("hi")}>हिंदी</DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
+
+                  <div className="flex-1 overflow-y-auto py-4">
+                    <div className="space-y-1 px-3">
+                      {navLinks.map((link) => (
+                        <Link
+                          key={link.href}
+                          href={link.href}
+                          onClick={() => setIsOpen(false)}
+                          className="flex items-center px-4 py-3 text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-muted rounded-xl transition-colors"
+                        >
+                          {link.label}
+                        </Link>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="p-4 border-t space-y-2">
+                    {hydrated && isAuthenticated ? (
+                      <Button asChild className="w-full bg-primary hover:bg-primary/90 gap-1.5">
+                        <Link href={dashboardHref} onClick={() => setIsOpen(false)}>
+                          <LayoutDashboard className="w-4 h-4" />
+                          <span>{t("nav.dashboard")}</span>
+                        </Link>
+                      </Button>
+                    ) : (
+                      <>
+                        <Button asChild variant="outline" className="w-full">
+                          <Link href="/login" onClick={() => setIsOpen(false)}>
+                            {t("nav.signIn")}
+                          </Link>
+                        </Button>
+                        <Button asChild className="w-full bg-primary hover:bg-primary/90">
+                          <Link href="/register" onClick={() => setIsOpen(false)}>
+                            {t("nav.getStarted")}
+                          </Link>
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </SheetContent>
+            </Sheet>
+
+            <Link href="/" className="group transition-transform duration-200 hover:scale-[1.02]">
+              <BrandLogo size="md" />
+            </Link>
+          </div>
 
           {/* Desktop Navigation */}
           <div className="hidden lg:flex items-center gap-1">
@@ -68,24 +142,41 @@ export function Navbar() {
             ))}
           </div>
 
+          {/* Mobile Quick Language Switcher */}
+          <div className="flex lg:hidden items-center">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="sm" className="gap-1.5 text-xs h-8 rounded-xl px-2.5">
+                  <Languages className="w-3.5 h-3.5 text-primary" />
+                  <span>{LOCALES[lang]?.name || "English"}</span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={() => setLanguage("en")}>English</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setLanguage("mr")}>मराठी</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setLanguage("hi")}>हिंदी</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+
           {/* Desktop CTA & Language Picker */}
           <div className="hidden lg:flex items-center gap-2.5">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="outline" size="sm" className="gap-1.5 text-xs h-9 rounded-xl">
                   <Languages className="w-4 h-4 text-primary" />
-                  <span>{LOCALES[lang]?.name || "मराठी"}</span>
+                  <span>{LOCALES[lang]?.name || "English"}</span>
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={() => setLanguage("en")} className="cursor-pointer">
+                  English
+                </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setLanguage("mr")} className="cursor-pointer">
                   मराठी
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setLanguage("hi")} className="cursor-pointer">
                   हिंदी
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setLanguage("en")} className="cursor-pointer">
-                  English
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -109,79 +200,6 @@ export function Navbar() {
               </>
             )}
           </div>
-
-          {/* Mobile Menu */}
-          <Sheet open={isOpen} onOpenChange={setIsOpen}>
-            <SheetTrigger asChild className="lg:hidden">
-              <Button variant="ghost" size="icon" aria-label="Open mobile navigation menu">
-                <Menu className="w-6 h-6" />
-              </Button>
-            </SheetTrigger>
-            <SheetContent side="right" className="w-80 p-0">
-              <SheetTitle className="sr-only">Mobile Navigation Menu</SheetTitle>
-              <SheetDescription className="sr-only">Explore KrishiMitra features and pages</SheetDescription>
-              <div className="flex flex-col h-full">
-                <div className="flex items-center justify-between p-4 border-b">
-                  <Link href="/" onClick={() => setIsOpen(false)}>
-                    <BrandLogo size="sm" />
-                  </Link>
-
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button variant="outline" size="sm" className="gap-1 text-xs h-8">
-                        <Languages className="w-3.5 h-3.5 text-primary" />
-                        <span>{LOCALES[lang]?.name || "मराठी"}</span>
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem onClick={() => setLanguage("mr")}>मराठी</DropdownMenuItem>
-                      <DropdownMenuItem onClick={() => setLanguage("hi")}>हिंदी</DropdownMenuItem>
-                      <DropdownMenuItem onClick={() => setLanguage("en")}>English</DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </div>
-
-                <div className="flex-1 overflow-y-auto py-4">
-                  <div className="space-y-1 px-3">
-                    {navLinks.map((link) => (
-                      <Link
-                        key={link.href}
-                        href={link.href}
-                        onClick={() => setIsOpen(false)}
-                        className="flex items-center px-4 py-3 text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-muted rounded-xl transition-colors"
-                      >
-                        {link.label}
-                      </Link>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="p-4 border-t space-y-2">
-                  {hydrated && isAuthenticated ? (
-                    <Button asChild className="w-full bg-primary hover:bg-primary/90 gap-1.5">
-                      <Link href={dashboardHref} onClick={() => setIsOpen(false)}>
-                        <LayoutDashboard className="w-4 h-4" />
-                        <span>{t("nav.dashboard")}</span>
-                      </Link>
-                    </Button>
-                  ) : (
-                    <>
-                      <Button asChild variant="outline" className="w-full">
-                        <Link href="/login" onClick={() => setIsOpen(false)}>
-                          {t("nav.signIn")}
-                        </Link>
-                      </Button>
-                      <Button asChild className="w-full bg-primary hover:bg-primary/90">
-                        <Link href="/register" onClick={() => setIsOpen(false)}>
-                          {t("nav.getStarted")}
-                        </Link>
-                      </Button>
-                    </>
-                  )}
-                </div>
-              </div>
-            </SheetContent>
-          </Sheet>
         </div>
       </div>
     </nav>

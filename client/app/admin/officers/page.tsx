@@ -157,7 +157,7 @@ export default function AdminOfficersPage() {
   const [taluka, setTaluka] = useState("Amravati")
   const [village, setVillage] = useState("")
   const [departmentId, setDepartmentId] = useState("")
-  const [preferredLang, setPreferredLang] = useState<"mr" | "hi" | "en">("mr")
+  const [preferredLang, setPreferredLang] = useState<"mr" | "hi" | "en">("en")
   const [password, setPassword] = useState(generateTempPassword())
 
   // Edit Officer Dialog
@@ -171,7 +171,7 @@ export default function AdminOfficersPage() {
   const [editTaluka, setEditTaluka] = useState("Amravati")
   const [editVillage, setEditVillage] = useState("")
   const [editDeptId, setEditDeptId] = useState("")
-  const [editLang, setEditLang] = useState<"mr" | "hi" | "en">("mr")
+  const [editLang, setEditLang] = useState<"mr" | "hi" | "en">("en")
 
   // One-time provisioned credential banner
   const [createdCreds, setCreatedCreds] = useState<{
@@ -354,7 +354,7 @@ export default function AdminOfficersPage() {
     setEditTaluka(officer.taluka || officer.district || "Amravati")
     setEditVillage(officer.village || "")
     setEditDeptId(officer.department_id || "")
-    setEditLang((officer.preferred_language as "mr" | "hi" | "en") || "mr")
+    setEditLang((officer.preferred_language as "mr" | "hi" | "en") || "en")
   }
 
   const handleSaveEdit = async (e: React.FormEvent) => {

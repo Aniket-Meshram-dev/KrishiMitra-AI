@@ -4,14 +4,17 @@ export const dynamic = 'force-static'
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
+    id: '/',
     name: 'KrishiMitra AI - Smart Farming Assistant',
     short_name: 'KrishiMitra',
     description: 'AI-Powered Agricultural Advisory and Disease Diagnosis for Maharashtra Farmers',
     start_url: '/',
+    scope: '/',
     display: 'standalone',
     background_color: '#ffffff',
     theme_color: '#15803d',
     orientation: 'portrait-primary',
+    categories: ['agriculture', 'productivity', 'utilities'],
     icons: [
       {
         src: '/icons/icon-192.png',

@@ -11,7 +11,7 @@ class UserRegister(BaseModel):
     district: Optional[str] = Field("Nashik", json_schema_extra={"example": "Nashik"})
     taluka: Optional[str] = Field("Niphad", json_schema_extra={"example": "Niphad"})
     village: Optional[str] = Field(None, max_length=80)
-    preferred_language: Optional[str] = Field("mr", json_schema_extra={"example": "mr"})
+    preferred_language: Optional[str] = Field("en", json_schema_extra={"example": "en"})
     crops: Optional[List[str]] = Field(["Grape", "Tomato"], json_schema_extra={"example": ["Grape", "Tomato"]})
 
 
@@ -81,7 +81,7 @@ class OfficerCreateRequest(BaseModel):
     taluka: Optional[str] = Field("Amravati", max_length=50)
     village: Optional[str] = Field(None, max_length=80)
     department_id: Optional[str] = Field(None, max_length=64)
-    preferred_language: Optional[str] = Field("mr", pattern="^(mr|hi|en)$")
+    preferred_language: Optional[str] = Field("en", pattern="^(mr|hi|en)$")
 
 
 class OfficerUpdateRequest(BaseModel):

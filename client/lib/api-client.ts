@@ -31,10 +31,10 @@ class ApiClient {
       if (token) {
         headers["Authorization"] = `Bearer ${token}`;
       }
-      const lang = explicitLang || localStorage.getItem("krishimitra_lang") || "mr";
+      const lang = explicitLang || localStorage.getItem("krishimitra_lang") || "en";
       headers["Accept-Language"] = lang;
     } else {
-      headers["Accept-Language"] = explicitLang || "mr";
+      headers["Accept-Language"] = explicitLang || "en";
     }
     return headers;
   }
@@ -42,9 +42,9 @@ class ApiClient {
   private getActiveLang(explicitLang?: string): string {
     if (explicitLang) return explicitLang;
     if (typeof window !== "undefined") {
-      return localStorage.getItem("krishimitra_lang") || "mr";
+      return localStorage.getItem("krishimitra_lang") || "en";
     }
-    return "mr";
+    return "en";
   }
 
   // --- Authentication ---

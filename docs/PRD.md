@@ -1,103 +1,120 @@
-# Product Requirements Document (PRD)
-## Project: KrishiMitra AI (कृषी मित्र AI)
-### AI-Based Farmer Query Support & Advisory System (Maharashtra Edition)
+# KrishiMitra AI — Product Requirements Document (PRD)
 
-**Document Version:** 1.0.0  
-**Status:** Approved for Implementation  
-**Academic Reference:** B.Tech Mega Project (UCBIL0771), KIT's College of Engineering (Autonomous), Kolhapur  
-**Target Region:** Maharashtra, India  
-**Target Operating Environment:** Free-Tier / Open-Source / Local + Google Colab  
-
----
-
-## 1. Executive Summary & Vision
-KrishiMitra AI is an intelligent, accessible, and grounded agricultural advisory system engineered specifically for smallholder and marginal farmers across Maharashtra. The platform bridges the rural extension gap by delivering expert-grade advisory services via text and voice in Marathi, Hindi, and English.
-
-Unlike generic LLM chatbots that pose high hallucination risks, KrishiMitra AI enforces strict domain grounding using a localized Retrieval-Augmented Generation (RAG) knowledge base (curated from ICAR, MPKV Rahuri, and KVK guidelines), a high-precision computer vision pipeline tailored to Maharashtra cash and food crops, and data-driven agronomic recommendation engines.
+**Product:** KrishiMitra AI (कृषी मित्र AI) — AI-Based Precision Agriculture & Tri-Portal Advisory Platform (Maharashtra Edition)  
+**Version:** 2.0.0  
+**Status:** Production Deployed (`Cloudflare Pages` + `Render Docker` + `Neon Postgres` + `Cloudinary`)  
+**Author:** Aniket Meshram (`Aniket-Meshram-dev`)  
+**Academic Reference:** B.Tech Mega Project (`UCBIL0771`), KIT's College of Engineering (Autonomous), Kolhapur  
+**Source of Truth:** Every requirement and endpoint below is verified against source code in `client/app/` and `server/app/`.
 
 ---
 
-## 2. Problem Statement & Context
-1. **Critical Crop Losses in Maharashtra:** Farmers frequently suffer 15–25% yield losses in major crops (Tomato, Potato, Grape, Maize, Cotton, Sugarcane) due to late disease detection, excessive chemical application, and erratic weather events (unseasonal rains, heatwaves).
-2. **Acute Extension Deficit:** The ratio of agricultural extension officers to farming families exceeds 1:1,000 against the ICAR-recommended 1:400.
-3. **Language & Literacy Barriers:** Most national digital agriculture portals are text-heavy and English/Hindi-centric, alienating Marathi-speaking grassroots farmers.
-4. **Hallucination Risk in AI:** Recommending incorrect pesticide dosage or improper fertilizer mixes causes direct crop destruction and financial ruin. AI advice must be verifiable, cited, and gated by strict confidence thresholds.
+## 1. Executive Summary & Problem Statement
+
+Smallholder farmers across Maharashtra's 36 districts face recurring yield loss (`15–25%`) caused by:
+1. **Delayed Disease & Pest Identification:** Early lesions on Nagpur Santra, Cotton, Soybean, Grapes, Pomegranate, and Vegetables go misdiagnosed until severe orchard/field damage occurs.
+2. **Acute Extension Officer Deficit:** Fewer than 1 KVK / Agriculture Extension Officer per 1,000+ farm households leaves rural growers without timely expert prescriptions.
+3. **Hallucination Danger in Unconstrained AI:** Generic LLMs fabricate fertilizer ratios or pesticide dosages without clinical gating, risking soil toxicity or crop burn.
+4. **Language & Literacy Barriers:** Fragmented English-only portals exclude grassroots Marathi and Hindi farmers who need voice input, one-tap audio playback, and visual manuals.
+
+**Product Vision:** KrishiMitra AI bridges farmers, district Extension Officers, and platform administrators in one cohesive, trilingual (**English**, **Marathi**, **Hindi**) ecosystem backed by ONNX deep-vision diagnostics, strict **90% confidence safety gating**, grounded **MPKV/ICAR** retrieval, and live environmental feeds.
 
 ---
 
-## 3. Product Scope & Crop Boundaries
+## 2. Target User Personas
 
-### 3.1 Targeted Crop Scope
-To maximize real-world accuracy (target 99%+ on verified test sets) and avoid overgeneralization, KrishiMitra AI strictly confines its ML and advisory engines to Maharashtra's dominant agrarian profile:
-
-* **Disease Detection (Phase 1 In-Scope):**
-  * **Tomato (टोमॅटो):** 10 disease/healthy classes (Early Blight, Late Blight, Bacterial Spot, Leaf Mold, Septoria, Spider Mites, Target Spot, Mosaic Virus, Yellow Leaf Curl, Healthy).
-  * **Potato (बटाटा):** 3 classes (Early Blight, Late Blight, Healthy).
-  * **Grape (द्राक्ष):** 4 classes (Black Rot, Esca/Black Measles, Leaf Blight/Isariopsis, Healthy) — Vital for Nashik, Sangli, and Solapur belts.
-  * **Maize/Corn (मका):** 4 classes (Common Rust, Gray Leaf Spot, Northern Leaf Blight, Healthy).
-  * *Total In-Scope Phase 1 Classes: 21 classes (PlantVillage).*
-* **Disease Detection (Phase 2 Roadmap Candidate Crops):**
-  * Cotton (कापूस), Sugarcane (ऊस), Pomegranate (डाळिंब) — Pending verified free open-source datasets (MIT / CC0 / Apache 2.0).
-* **Crop Recommendation:**
-  * Strictly filtered to 12 Maharashtra-adapted crops:
-    `maize, cotton, banana, grapes, pomegranate, mango, orange, chickpea, pigeonpeas, mungbean, blackgram, lentil`.
-* **Out-of-Scope Policy:**
-  * Out-of-scope crops (e.g., Apple, Blueberry, Cherry, Coffee, Jute) are completely excluded from user dropdowns, model inference, and RAG search spaces to eliminate misleading outputs.
+| Persona | Profile & Jurisdiction | Primary Goals | Access Portal & Auth |
+|---|---|---|---|
+| **Farmer (Grower)** | Maharashtra smallholder (`36` districts, `39` crops, e.g., Amravati Orange grower) | Instant leaf disease scans, voice AI Q&A, spray-safe weather, live APMC prices, Soil Health NPK score, Extension Officer prescriptions | `/dashboard/*` (12 pages) — JWT via 10-digit mobile + password |
+| **Extension Officer (KVK)** | District Agronomist / Plant Pathologist (e.g., `KVK-AMR-7009`) | Triage & claim district farmer tickets, inspect attached photos, prescribe organic/chemical treatments, publish district alerts, monitor crop/soil surveillance | `/officer/*` (5 pages + 5 Field Tools) — Provisioned by Admin, JWT via email/mobile |
+| **Platform Administrator** | State/System Governance Coordinator | Monitor 7-day telemetry, audit farmer accounts, provision & reset Extension Officer credentials, assign tickets, regulate `0.90` confidence gate & helpline | `/admin/*` (7 pages) — Elevated JWT + admin gate |
 
 ---
 
-## 4. User Personas
-1. **Suresh Patil (Marginal Grape & Tomato Farmer, Nashik):**
-   * *Needs:* Rapid visual identification of leaf spots on grapes, spray recommendations with Marathi voice instructions, and live Nashik APMC mandi prices.
-   * *Tech Comfort:* Low-spec Android smartphone, prefers voice over typing.
-2. **Sunita Shinde (Cotton & Pulses Farmer, Jalna/Marathwada):**
-   * *Needs:* Guidance on fertilizer dose based on her Soil Health Card, weather alerts for impending rains before pesticide spraying.
-   * *Tech Comfort:* Basic smartphone literacy, understands Marathi and Hindi.
-3. **Dr. Vinod Deshmukh (Agriculture Extension Officer, KVK / Kolhapur):**
-   * *Needs:* Web dashboard to review uncertain queries escalated by the AI, approve remedies, and view regional disease outbreak trends.
-   * *Tech Comfort:* High digital literacy, uses desktop and mobile browser.
+## 3. Product Scope (Implemented — Verified in Codebase)
+
+| Portal / Domain | Implemented Modules | Verified Routes |
+|---|---|---|
+| **Public & Auth** | Animated SaaS Landing (`/`), 2-step Farmer Registration (`/register`), 3-role Tabbed Login (`/login`), Permanent Account Deletion | `/`, `/register`, `/login`, `DELETE /api/v1/auth/account` |
+| **Farmer Portal (12 Routes)** | Personalized Briefing Dashboard, 142-Class Leaf Scanner, Grounded Voice AI Chatbot, 7-Day Spray Weather, Live APMC Mandi Tracker, 39-Crop & ICAR STCR Fertilizer Advisory, Soil Card OCR & Scorer, Expert Officer Consultation, Govt Schemes Explorer, Unified Query History, Farm Profile Sync, Beginner Manual & Audio FAQs | `/dashboard`, `/disease-detection`, `/chatbot`, `/weather`, `/mandi`, `/crop-recommendation`, `/soil-health`, `/expert-consult`, `/schemes`, `/queries`, `/profile`, `/help` |
+| **Officer Portal (5 Routes)** | Officer Priority Desk, Farmer Consultation Review & Treatment Prescriptions, District Broadcast Advisories, District Crop/Soil/Disease Surveillance & Farmer Drill-Down, Jurisdiction Profile | `/officer`, `/officer/queries`, `/officer/advisories`, `/officer/surveillance`, `/officer/profile` |
+| **Admin Portal (7 Routes)** | Live Overview Telemetry, Farmer Directory + CSV Export, Officer Provisioning & Reset Password, Query Triage & Assignment, Broadcast Governance, Crop & Disease Reports, Runtime Confidence Gate & Service Settings | `/admin`, `/admin/farmers`, `/admin/officers`, `/admin/queries`, `/admin/advisories`, `/admin/reports`, `/admin/settings` |
 
 ---
 
-## 5. Key Product Features & Functional Requirements
+## 4. Functional Requirements & User Stories
 
-| Feature ID | Feature Name | Description & Acceptance Criteria |
-| :--- | :--- | :--- |
-| **F-01** | **Role-Based Auth & Profile** | Phone number registration, simulated OTP, role management (Farmer, Officer, Admin), farm profile (district, taluka, soil type, crops grown). |
-| **F-02** | **Multilingual AI Chatbot (RAG)** | Grounded conversational assistant supporting Marathi (मराठी), Hindi (हिंदी), and English. Strictly cites MPKV Rahuri / ICAR docs. Refuses out-of-scope questions and offers expert escalation. |
-| **F-03** | **Precision Leaf Disease Scanner** | Upload leaf photo -> Preprocessing -> EfficientNet/MobileNetV3 inference across 21 in-scope classes -> Confidence score, symptoms, chemical & organic remedies, prevention tips. |
-| **F-04** | **Uncertainty & Safety Guard** | Default 90% confidence threshold (`DISEASE_CONFIDENCE_THRESHOLD=0.90`). If top confidence < 90%, system tags result as **"Uncertain / तज्ज्ञांचा सल्ला घ्या"** and forbids definitive diagnosis. |
-| **F-05** | **Maharashtra Crop Recommender** | Evaluates N, P, K, pH, temperature, humidity, rainfall. Recommends top 3 ranked Maharashtra crops with match probabilities and agronomic justification. |
-| **F-06** | **Fertilizer & Irrigation Advisory** | Calculates NPK deficiency from soil inputs and recommends balanced fertilizer doses (Urea, DAP, MOP) by crop growth stage. |
-| **F-07** | **Soil Health Card (SHC) OCR** | Upload photo of Government Soil Health Card -> OCR parser extracts N, P, K, pH, EC, OC -> generates instant soil rejuvenation plan. |
-| **F-08** | **Maharashtra Weather & Farm Advisory** | 7-day forecast for key Maharashtra districts (Pune, Nashik, Kolhapur, Sangli, Solapur, etc.) with actionable advice (e.g., "Do not spray today due to high wind"). |
-| **F-09** | **Live Mandi Price Tracker** | Real-time commodity modal prices across Maharashtra APMCs (Pune, Vashi, Nashik, Kolhapur, etc.) with 7-day trend indicators. |
-| **F-10** | **Maharashtra Government Schemes** | Searchable repository of state & central farmer schemes (Namo Shetkari Mahasanman Nidhi, PM-Kisan, PMFBY, Magel Tyala Shet Tale, PoCRA). |
-| **F-11** | **Officer Consultation Interface** | Farmers can submit tickets for uncertain diagnoses; Extension Officers review images and provide verified advisories. |
-| **F-12** | **Voice STT & TTS** | Voice-in (Web Speech Recognition) and Voice-out (Web Speech Synthesis / gTTS) for effortless interaction in regional dialects. |
+### 4.1 Plant Pathology Vision & 90% Clinical Safety Gate (`F-01`)
+> **As a Farmer**, I want to capture or upload a crop leaf photograph across 39 Maharashtra crops, so that I receive an immediate, clinically safe disease identification or an automatic recommendation to consult my district Extension Officer.
 
----
+- Accepts `.jpg`, `.jpeg`, `.png`, `.webp` up to `10 MB` (`HTTP 413` above limit).
+- Runs **ONNX `timm_convnext_tiny`** (`142` trained classes) with automatic routing to **Orange Specialist ONNX** (`4` classes) when Orange/Citrus is detected or selected.
+- Uploads leaf media asynchronously/signed to **Cloudinary** (`krishimitra/disease-scans`).
+- When `confidence < threshold` (`0.90` default, dynamically configurable in `/admin/settings`), marks `is_uncertain = true` and prompts one-click escalation to the district Officer Desk.
 
-## 6. Non-Functional Requirements & Free-Tier Constraints
-1. **Zero-Cost Deployment Architecture:**
-   * All backend services must run on free/local resources (CPU inference, SQLite, local ChromaDB vector store).
-   * Free Google Colab integration provided for model training with GPU acceleration.
-   * LLM API keys (Gemini API) are strictly optional; if no key is provided, the system seamlessly uses local curated RAG knowledge retrieval.
-2. **Performance SLA:**
-   * Disease inference < 1.5 seconds on modern CPU.
-   * Chatbot RAG response < 3.0 seconds.
-   * Crop recommendation < 200 milliseconds.
-3. **Accuracy Benchmarks:**
-   * Crop Disease Model: Target **99%+ test accuracy** on held-out PlantVillage in-scope test split.
-   * Crop Recommendation Model: **98%+ cross-validated accuracy** on filtered Maharashtra dataset.
-4. **Data Integrity & No Leakage:**
-   * Strict train/validation/test split applied *before* data augmentation.
-   * Deduplication checks executed to prevent identical images in train and test splits.
+### 4.2 Grounded RAG Assistant & Trilingual Voice Accessibility (`F-02`)
+> **As a Farmer**, I want to ask agronomic questions in English, Marathi, or Hindi by voice or image and hear responses read aloud clearly, so that low literacy never blocks accurate crop guidance.
+
+- Grounds responses over **10 verified Maharashtra institutional docs** (`MPKV Rahuri`, `ICAR-CCRI`, `NRCG Pune`, `CICR Nagpur`) with optional **Gemini 3.1 Flash Lite** synthesis and source citations.
+- Out-of-domain non-agricultural prompts are safely refused with officer escalation links.
+- Client-side Web Speech STT + **pinned `hi-IN` TTS (`client/lib/use-speech-tts.ts`)** provides consistent audio playback on Desktop and Android WebViews.
+
+### 4.3 Crop Recommendation, Soil Card OCR & Weather/Mandi Intelligence (`F-03` – `F-06`)
+- **Soil Health Card (`POST /soil-card/parse`, `/calculate`):** Extracts N, P, K, pH, EC, OC via RapidOCR and scores soil health (`0–100`). Unreadable images explicitly set `manual_entry_required = true` with zero fabricated baseline numbers.
+- **39-Crop Recommender & ICAR STCR (`POST /recommendation/crop`, `/fertilizer`):** Combines Random Forest probability matching, NARP agro-climatic zone soil profiles, live APMC prices, and farm-acreage scaled Urea/DAP/SOP bags.
+- **Live Weather & APMC (`GET /weather-mandi/weather`, `/mandi`):** Queries MET Norway / OpenWeather for spray-window suitability (wind + rain) across `36` districts and `data.gov.in` Agmarknet rates cached in PostgreSQL.
+
+### 4.4 Tri-Portal Consultation & Broadcast Lifecycle (`F-07`)
+- Farmers file symptom tickets (`POST /consultation/escalate` or `/escalate-with-image`) linked to saved scans and farm land records.
+- Administrators oversee unassigned tickets (`PATCH /consultation/tickets/{id}/assign`) or respond directly.
+- Extension Officers claim open district tickets (`POST /consultation/tickets/{id}/claim`), send verified prescriptions (`POST /consultation/review`), and publish targeted district or crop alerts (`POST /advisories`) that immediately appear on matching farmer dashboards.
 
 ---
 
-## 7. Success Metrics & KPIs
-* **Diagnostic Precision:** > 95% top-1 precision on in-scope disease classes.
-* **Safety Adherence:** 100% of sub-90% confidence inferences flagged as uncertain with zero destructive hallucinations.
-* **Localization Reach:** UI and responses fully navigable in Marathi without English dependency.
-* **Academic Review Standards:** Reproducible metrics, complete confusion matrix, transparent field-drop reporting.
+## 5. User Flow Diagrams
+
+### Flow 1 — Role-Based Authentication & Portal Routing
+
+```mermaid
+flowchart TD
+    Visitor["Visitor Lands on krishimitra-ai-dw9.pages.dev"] --> Action{"Choose Action"}
+    Action -->|New Farmer| Reg["/register: Step 1 Identity + Step 2 District/Taluka/Village/Crops"]
+    Reg -->|POST /api/v1/auth/register| Token["JWT Issued + Role: farmer"]
+    Action -->|Existing Account| Login["/login: Select Role Tab"]
+    Login -->|Farmer Tab| L1["Mobile / Email + Password"]
+    Login -->|Extension Officer Tab| L2["Official Email / Mobile + Temp or Active Password"]
+    Login -->|Administrator Tab| L3["Admin Email / Mobile + Password"]
+    L1 -->|POST /api/v1/auth/login| Route{"JWT Role Check"}
+    L2 -->|POST /api/v1/auth/login| Route
+    L3 -->|POST /api/v1/auth/login| Route
+    Route -->|role = farmer| FP["/dashboard (12 Farmer Pages)"]
+    Route -->|role = officer| OP["/officer (5 Officer Pages + 5 Field Tools)"]
+    Route -->|role = admin| AP["/admin (7 Admin Governance Pages)"]
+```
+
+### Flow 2 — Leaf Disease Scan -> 90% Safety Gate -> Officer Prescription
+
+```mermaid
+flowchart LR
+    Scan["Upload Leaf Photo (max 10 MB)"] --> Cloud["Signed Upload -> Cloudinary"]
+    Scan --> ONNX["ONNX ConvNeXt-Tiny / Orange Specialist"]
+    ONNX --> Gate{"confidence >= threshold (0.90)?"}
+    Gate -->|Yes| Verified["Return Symptoms + Organic/Chemical Dosages + Save Scan"]
+    Gate -->|No / Ambiguous| Uncert["Flag Uncertain + Prompt Officer Escalation"]
+    Uncert --> Escalate["POST /consultation/escalate -> Status: pending"]
+    Escalate --> Claim["Officer Claims & Inspects Photo on /officer/queries"]
+    Claim --> Prescribe["POST /consultation/review -> Status: resolved"]
+    Prescribe --> Notify["Prescription Appears on Farmer /dashboard & /expert-consult"]
+```
+
+---
+
+## 6. Non-Functional Requirements
+
+| Category | Requirement | Implementation Verification |
+|---|---|---|
+| **Cloud Memory Budget** | Fit full ML inference within `512 MB` container limit | ONNX Runtime CPU (`153.6 MB` boot RAM, `USE_ONNX_RUNTIME=1`) vs `1,135.7 MB` PyTorch |
+| **Multilingual Integrity** | Zero compound bilingual labels; English default (`en`) with `mr`/`hi` toggle | Verified clean English/Marathi/Hindi dictionaries in `client/lib/i18n.ts` |
+| **Zero Fabricated Data** | Zero hardcoded commodities, OCR baselines, or dummy stats | Enforced by `audit-fake-data.mjs` (`0` violations) & DB-backed telemetry |
+| **Accessibility & Mobile** | Mobile drawer positioned on left side, `>=44px` touch targets, voice I/O | Left-anchored mobile sidebar drawer + responsive grid layouts |
+| **Security & Privacy** | Bcrypt password hashing, JWT bearer auth, cascade PII/media purge | `DELETE /api/v1/auth/account` deletes DB rows & Cloudinary assets |

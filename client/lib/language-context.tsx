@@ -19,7 +19,7 @@ interface LanguageContextType {
 const LanguageContext = createContext<LanguageContextType | undefined>(undefined)
 
 export function LanguageProvider({ children }: { children: React.ReactNode }) {
-  const [lang, setLangState] = useState<Language>("mr")
+  const [lang, setLangState] = useState<Language>("en")
   const [isInitialized, setIsInitialized] = useState(false)
 
   useEffect(() => {
@@ -29,9 +29,9 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
         setLangState(stored)
         document.documentElement.lang = stored
       } else {
-        // Default to Marathi
-        localStorage.setItem("krishimitra_lang", "mr")
-        document.documentElement.lang = "mr"
+        // Default to English for new visitors
+        localStorage.setItem("krishimitra_lang", "en")
+        document.documentElement.lang = "en"
       }
       setIsInitialized(true)
     }
@@ -89,7 +89,7 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     lang,
     language: lang,
     isInitialized,
-    locale: LOCALES[lang] || LOCALES.mr,
+    locale: LOCALES[lang] || LOCALES.en,
     setLanguage,
     setLang: setLanguage,
     t,
@@ -109,12 +109,12 @@ export function useLanguage() {
   const context = useContext(LanguageContext)
   if (!context) {
     // Graceful fallback for components outside of provider (e.g. testing or static builds)
-    const fallbackLang: Language = "mr"
+    const fallbackLang: Language = "en"
     return {
       lang: fallbackLang,
       language: fallbackLang,
       isInitialized: true,
-      locale: LOCALES.mr,
+      locale: LOCALES.en,
       setLanguage: () => {},
       setLang: () => {},
       t: (key: string, fallback?: string) => translate(fallbackLang, key, fallback),

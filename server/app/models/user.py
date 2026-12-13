@@ -18,7 +18,7 @@ class User(Base):
     district = Column(String(50), default="Pune")
     taluka = Column(String(50), default="Haveli")
     village = Column(String(80), nullable=True)
-    preferred_language = Column(String(10), default="mr")  # mr, hi, en
+    preferred_language = Column(String(10), default="en")  # mr, hi, en
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
     farms = relationship("Farm", back_populates="owner", cascade="all, delete-orphan")

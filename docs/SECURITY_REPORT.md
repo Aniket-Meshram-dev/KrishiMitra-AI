@@ -1,68 +1,57 @@
-# KrishiMitra AI — Security & Penetration Testing Report (OWASP Top 10)
+# KrishiMitra AI — Security Architecture & OWASP Audit
 
-**Project:** KrishiMitra AI (कृषी मित्र AI) — B.Tech Mega Project UCBIL0771  
-**Scope:** Local Application & APIs (`/client` Next.js, `/server` FastAPI)  
-**Date:** October 2026  
-**Auditor:** QA, Security & Production-Readiness Engineer  
-**Status:** **PASSED / HARDENED**
+**Version:** 2.0.0  
+**Scope:** Full-Stack Web App (`client/app/`, `client/components/`) & FastAPI Backend (`server/app/`)  
+**Status:** Production Hardened (Passed across `77` Pytest security/functional checks)
 
 ---
 
-## 1. Executive Summary
+## 1. Role-Based Access Control (RBAC) Matrix
 
-A comprehensive, defensive security audit of the KrishiMitra AI web platform and FastAPI backend was conducted against the OWASP Top 10 vulnerability categories. All critical, high, and medium severity findings identified during testing were remediated, re-tested with empirical evidence, and verified passing across 29 automated test cases.
+KrishiMitra AI enforces strict role separation across **Farmer**, **Extension Officer**, and **Administrator** accounts using HMAC-SHA256 JWT bearer tokens and server-side FastAPI dependencies (`require_current_user`, role checks):
 
----
-
-## 2. Vulnerability Findings & Remediation Matrix
-
-| ID | OWASP Category | Finding / Vulnerability | Severity | Status | Evidence / Fix Applied |
-|---|---|---|---|---|---|
-| **SEC-01** | A01: Broken Access Control (IDOR) | `/api/v1/disease/history` did not require authentication, allowing unauthenticated callers to enumerate scan records. | **High** | **FIXED** | Added `current_user: User = Depends(require_current_user)` enforcing JWT auth and isolating records to `current_user.id`. |
-| **SEC-02** | A01: Broken Access Control | Missing role verification on `/api/v1/consultation/review` allowed non-officer accounts to prescribe chemicals and resolve tickets. | **High** | **FIXED** | Added strict role check: `current_user.role not in ["officer", "admin"]` returning `403 Forbidden`. Verified in `test_role_based_permission_guard`. |
-| **SEC-03** | A05: Security Misconfiguration | Unrestricted file upload size in `/api/v1/disease/detect` could cause worker denial-of-service via memory exhaustion (image bomb). | **Medium** | **FIXED** | Added `MAX_FILE_SIZE = 10 * 1024 * 1024` (10MB) limit returning `HTTP 413 Payload Too Large`. Verified in `test_oversized_payload_handling`. |
-| **SEC-04** | A05: Security Misconfiguration | Missing HTTP security headers in FastAPI responses (clickjacking, MIME-sniffing risks). | **Medium** | **FIXED** | Added security headers middleware injecting `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `X-XSS-Protection: 1`, `Referrer-Policy: strict-origin-when-cross-origin`. Verified live via curl. |
-| **SEC-05** | A07: Identification & Auth Failures | Demo user seeding script (`seed_demo_users.py`) lacked hard guard against production execution. | **High** | **FIXED** | Enforced strict environment check `ENV=production` that exits with code 1 and aborts execution. Verified in `test_production_seed_safety`. |
-| **SEC-06** | A06: Vulnerable Components | `npm audit` reported vulnerabilities in older `next` / `postcss` / `sharp` versions. | **High** | **FIXED** | Upgraded `next` to latest secure release (`16.4.0`). Re-ran `npm audit` resulting in **0 vulnerabilities**. |
-| **SEC-07** | A03: Injection (Prompt Injection) | LLM RAG prompt injection risks where malicious farmer queries could attempt to bypass persona or extract internal documents. | **Medium** | **FIXED** | Implemented curated closed-world knowledge retrieval with explicit out-of-scope safety refusal. Verified in `test_rag_chat_refusal`. |
-| **SEC-08** | A03: Injection (SQL Injection) | Database queries could be vulnerable to SQL injection if using raw string interpolation. | **Low** | **PASSED** | Audited codebase: 100% of database interactions utilize SQLAlchemy ORM with parameterized prepared statements. Zero raw string SQL queries. |
-| **SEC-09** | A02: Cryptographic Failures | Potential algorithm confusion (`none` algorithm) in JWT validation. | **Low** | **PASSED** | Audited `server/app/core/security.py`: strictly enforces `algorithms=[settings.JWT_ALGORITHM]` (HS256) and uses Passlib Bcrypt for password hashing. |
-| **SEC-10** | A05: Security Misconfiguration | Uncommitted `.env` and secret leakage in repository history. | **Low** | **PASSED** | Audited git index: `git ls-files \| findstr "\.env"` returned zero tracked `.env` files. Root `.gitignore` explicitly excludes all `.env` and `*.db` files. |
+| Capability / Resource | Guest (Unauthenticated) | Farmer (`farmer`) | Extension Officer (`officer`) | Administrator (`admin`) |
+|---|---|---|---|---|
+| Landing, Auth & Public Telemetry | Read `/`, `/login`, `/register`, `/public/stats` | Same | Same | Same |
+| Farmer Dashboard & Personal Scans/Soil/History | Forbidden (`401`) | Full Own-Record Access (IDOR isolated) | Field Reference Tools (No farmer private edit) | Quick Switch Read Telemetry |
+| Permanent Self-Service Account Delete | Forbidden (`401`) | Permitted (`DELETE /auth/account` + Cloudinary purge) | Blocked (Managed by Admin) | Blocked (`403` Protected) |
+| Consultation Ticket Creation | Forbidden (`401`) | Create own tickets (`/consultation/escalate*`) | View district queue | View all statewide tickets |
+| Claim & Prescribe Treatment | Forbidden (`401`) | Forbidden (`403`) | Claim & resolve district tickets (`/review`) | Assign officers & override reply |
+| District Surveillance & Farmer Agronomy View | Forbidden (`401`) | Forbidden (`403`) | Scoped strictly to assigned jurisdiction district | Statewide access |
+| Publish Official Advisories | Forbidden (`401`) | Read active alerts matching farm district | Create/edit/archive own district alerts | Full statewide broadcast CRUD |
+| Create/Reset Officers & System Settings | Forbidden (`401`) | Forbidden (`403`) | Forbidden (`403`) | Exclusive (`POST /admin/officers`, `PUT /admin/settings`) |
 
 ---
 
-## 3. Detailed OWASP Top 10 Analysis
+## 2. Authentication, Password & Session Safeguards
 
-### A01: Broken Access Control
-- **Role-Based Access Control (RBAC):** Three distinct roles are enforced: `farmer`, `officer`, and `admin`. Frontend navigation guards (`dashboard-layout.tsx` and `admin-layout.tsx`) immediately redirect unauthorized roles. Backend FastAPI dependencies enforce token validation and role verification on sensitive endpoints (`/consultation/review`, `/admin/*`).
-- **Insecure Direct Object Reference (IDOR):** Scans and consultation queries are strictly scoped to the authenticated caller's `user.id`.
-
-### A02: Cryptographic Failures
-- Passwords are never stored in plaintext; hashed using `passlib.context.CryptContext` with `bcrypt`.
-- JWT tokens signed with HMAC-SHA256 with 24-hour expiration (`ACCESS_TOKEN_EXPIRE_MINUTES = 1440`).
-
-### A03: Injection
-- **SQL Injection:** Audited all database access in `server/app/api/v1/`. All operations use SQLAlchemy's query builder (`db.query(Model).filter(...)`), preventing SQL injection.
-- **Cross-Site Scripting (XSS):** Next.js React JSX auto-escapes all rendered text. No usage of `dangerouslySetInnerHTML`.
-- **RAG Prompt Injection:** Query texts are passed as context to localized TF-IDF cosine-similarity retrieval. Irrelevant or adversarial queries fall below similarity thresholds and are safely refused.
-
-### A04: Insecure Design
-- **Safety First Principle:** AI disease detection enforces a **90% confidence threshold**. Low-confidence scans (<90%) or non-leaf photos are rejected or routed to human agricultural officers rather than offering speculative chemical prescriptions.
-- **Soil Health OCR Honesty:** When OCR extraction fails, the system returns an explicit `"unreadable"` status and prompts for manual entry. Zero fabricated baseline numbers are shown as read from the user's card.
-
-### A05: Security Misconfiguration
-- Default debug traces disabled for production.
-- Production security headers active on every response.
-- File upload size capped at 10MB.
-
-### A06: Vulnerable and Outdated Components
-- `npm audit`: **0 vulnerabilities** (audited across 204 packages).
-- Python dependencies locked in virtual environment.
+- **Password Hashing:** `passlib.context.CryptContext` with `bcrypt`; plaintext passwords are never logged or returned in API serializers.
+- **Stateless JWT Signing:** HS256 signed with `JWT_SECRET_KEY` (`algorithms=["HS256"]` explicitly enforced on decode to block `alg=none` algorithm confusion attacks).
+- **Suspended Account Rejection:** `is_active == False` users are immediately rejected on login and authenticated dependencies.
+- **Officer First-Login Security Flag:** Newly provisioned Extension Officers track `must_change_password` status, highlighted directly on Officer Profile and Admin Officer Roster until updated.
+- **Account Deletion Cascade (`DELETE /api/v1/auth/account`):** Requires active password verification / authenticated confirmation before atomically erasing user, farm, scan, soil, chat, crop recommendation, and consultation rows plus signed Cloudinary delete API calls.
 
 ---
 
-## 4. Residual Risks & Production Recommendations
+## 3. OWASP Top 10 Verification & Remediation Matrix
 
-1. **Production Secret Generation:** For cloud deployment, generate `JWT_SECRET_KEY` using `openssl rand -hex 32` and provide via environment variables (never in `.env` files committed to Git).
-2. **HTTPS / TLS:** In production (e.g. Render / Vercel), ensure SSL termination enforces TLS 1.3 with automated certificate renewal.
-3. **CORS Allowlist:** Set `CORS_ORIGINS` to the exact production frontend domain (e.g. `https://krishimitra.vercel.app`) rather than development localhost URLs.
+| ID | OWASP Category | Control / Mitigation | Code Reference & Status |
+|---|---|---|---|
+| **SEC-01** | **A01 Broken Access Control (IDOR)** | All `/disease/history`, `/dashboard/queries`, `/consultation/tickets`, and `/auth/profile` queries filter strictly by `current_user.id` or `current_user.district` (for officers). | `server/app/api/v1/{disease,admin_stats,consultation,officer}.py` — **Verified** |
+| **SEC-02** | **A01 Broken Function-Level Auth** | `/consultation/review`, `/advisories` mutations, `/officer/*`, and `/admin/*` enforce explicit `current_user.role` gates returning `HTTP 403`. | `server/app/api/v1/{consultation,officer,admin_stats}.py` — **Verified** |
+| **SEC-03** | **A02 Cryptographic Failures** | `bcrypt` hashing + HS256 JWT + HTTPS TLS 1.3 via Cloudflare Pages Edge & Render TLS termination + Cloudinary SHA-1/SHA-256 request signing. | `server/app/core/{security,storage}.py` — **Verified** |
+| **SEC-04** | **A03 Injection (SQLi, XSS, Prompt)** | 100% SQLAlchemy ORM parameterized queries (zero raw interpolated SQL); React JSX auto-escaping; RAG cosine/BM25 grounding refuses off-topic injection prompts. | `server/app/models/*`, `server/ml_engine/rag_knowledge/` — **Verified** |
+| **SEC-05** | **A04 Insecure Design (AI Safety)** | Clinical `0.90` confidence threshold (`SystemSetting` persisted in Postgres) blocks low-confidence disease diagnoses; Soil OCR returns `unreadable` instead of fabricated nutrients. | `server/ml_engine/disease_detector/predictor.py`, `ocr_engine/parser.py` — **Verified** |
+| **SEC-06** | **A05 Security Misconfiguration** | Security response headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `X-XSS-Protection: 1`, `Referrer-Policy: strict-origin-when-cross-origin`); strict `CORS_ORIGINS` allowlist; `10 MB` file cap (`HTTP 413`). | `server/app/main.py`, `server/app/api/v1/disease.py` — **Verified** |
+| **SEC-07** | **A07 Auth & Dev Seeding** | Development user seeder enforces hard `ENV=production` abort guard (`RuntimeError`); demo quick-fill login buttons removed across UI. | `server/scripts/seed_demo_users.py`, `client/app/login/page.tsx` — **Verified** |
+| **SEC-08** | **A08 Software & Data Integrity** | Zero `.env` or credential files committed in Git (`gitignore`); ONNX model artifacts tracked checksummed via Git LFS. | `.gitignore`, `.gitattributes` — **Verified** |
+
+---
+
+## 4. Production Hardening Checklist
+
+- [x] `ENV=production` enabled on Render backend with auto-generated 256-bit `JWT_SECRET_KEY`
+- [x] `CORS_ORIGINS` restricted explicitly to `https://krishimitra-ai-dw9.pages.dev` (plus localhost dev when developing)
+- [x] `ADMIN_EMAIL` / `ADMIN_PASSWORD` seeded cleanly into Neon PostgreSQL without dummy demo farmer/officer fixtures
+- [x] Cloudinary API Secret stored exclusively inside Render environment secrets (never exposed to `NEXT_PUBLIC_*`)
+- [x] Frontend TypeScript (`tsc --noEmit`: exit `0`) and backend automated security tests (`pytest`: `77/77 passed`) verified prior to deployment

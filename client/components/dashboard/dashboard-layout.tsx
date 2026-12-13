@@ -422,20 +422,15 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
       </aside>
 
       {/* Mobile Header */}
-      <header className="lg:hidden fixed top-0 left-0 right-0 z-50 h-16 bg-background/80 backdrop-blur-xl border-b border-border flex items-center justify-between px-4 print:hidden">
-        <Link href="/" className="hover:opacity-90 transition-opacity">
-          <BrandLogo size="sm" />
-        </Link>
-
-        <div className="flex items-center gap-2">
-          <LanguageSwitcher lang={lang} setLang={setLang} />
+      <header className="lg:hidden fixed top-0 left-0 right-0 z-50 h-16 bg-background/80 backdrop-blur-xl border-b border-border flex items-center justify-between px-3 sm:px-4 gap-2 print:hidden">
+        <div className="flex items-center gap-2 min-w-0">
           <Sheet open={isMobileOpen} onOpenChange={setIsMobileOpen}>
             <SheetTrigger asChild>
-              <Button variant="ghost" size="icon">
+              <Button variant="ghost" size="icon" aria-label="Open navigation sidebar" className="-ml-1 shrink-0">
                 <Menu className="w-6 h-6" />
               </Button>
             </SheetTrigger>
-            <SheetContent side="left" className="w-72 p-0">
+            <SheetContent side="left" className="w-72 p-0 bg-sidebar border-r border-sidebar-border">
               <SheetTitle className="sr-only">Dashboard Menu</SheetTitle>
               <SheetDescription className="sr-only">Navigation sidebar</SheetDescription>
               <SidebarContent
@@ -454,6 +449,14 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
               />
             </SheetContent>
           </Sheet>
+
+          <Link href="/" className="hover:opacity-90 transition-opacity shrink-0">
+            <BrandLogo size="sm" />
+          </Link>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <LanguageSwitcher lang={lang} setLang={setLang} />
         </div>
       </header>
 
