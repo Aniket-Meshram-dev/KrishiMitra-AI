@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Header, UploadFile, File, Form, status
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session, joinedload
 from typing import List, Optional, Dict, Any
 from server.app.core.database import get_db
@@ -205,34 +206,43 @@ async def create_consultation_ticket_with_image(
     current_user: User = Depends(require_current_user),
     db: Session = Depends(get_db),
 ):
-    cloud_url: Optional[str] = None
+    image_bytes: Optional[bytes] = None
+    filename: Optional[str] = None
+    content_type: Optional[str] = None
     if file is not None:
         if not file.content_type or not file.content_type.startswith("image/"):
             raise HTTPException(status_code=400, detail="Please upload a valid image file (JPEG, PNG, WEBP).")
         image_bytes = await file.read()
         if len(image_bytes) > 10 * 1024 * 1024:
             raise HTTPException(status_code=400, detail="Image size must be under 10 MB.")
+        filename = file.filename
+        content_type = file.content_type
+
+    def _create_ticket_sync():
+        cloud_url: Optional[str] = None
         if image_bytes:
-            ext = file.filename.rsplit(".", 1)[-1] if file.filename and "." in file.filename else "jpg"
+            ext = filename.rsplit(".", 1)[-1] if filename and "." in filename else "jpg"
             cloud_url = upload_image_to_cloud(
                 image_bytes,
                 folder="consultations",
                 extension=ext,
-                content_type=file.content_type,
+                content_type=content_type or "image/jpeg",
             )
 
-    ticket = ConsultationTicket(
-        farmer_id=current_user.id,
-        crop=crop.strip() or "Orange",
-        subject=subject.strip(),
-        description=description.strip(),
-        image_url=cloud_url,
-        status="pending",
-    )
-    db.add(ticket)
-    db.commit()
-    db.refresh(ticket)
-    return _serialize_ticket(ticket, fallback_district=district or current_user.district)
+        ticket = ConsultationTicket(
+            farmer_id=current_user.id,
+            crop=crop.strip() or "Orange",
+            subject=subject.strip(),
+            description=description.strip(),
+            image_url=cloud_url,
+            status="pending",
+        )
+        db.add(ticket)
+        db.commit()
+        db.refresh(ticket)
+        return _serialize_ticket(ticket, fallback_district=district or current_user.district)
+
+    return await run_in_threadpool(_create_ticket_sync)
 
 
 @router.get("/tickets", response_model=List[ConsultationResponse])

@@ -101,7 +101,7 @@ app.include_router(api_v1_router, prefix=settings.API_V1_STR)
 
 
 @app.get("/")
-def root():
+async def root():
     return {
         "project": "KrishiMitra AI - कृषी मित्र AI",
         "region": "Maharashtra, India (All 36 Districts)",
@@ -121,7 +121,7 @@ def root():
 
 
 @app.get("/health")
-def health_check():
+async def health_check():
     from server.ml_engine.disease_detector.predictor import disease_predictor
     from server.ml_engine.crop_recommender.dataset import SUPPORTED_CROPS
 

@@ -1,5 +1,6 @@
 import json
 from fastapi import APIRouter, UploadFile, File, Form, Depends, HTTPException, Header, Query
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 from typing import Any, Dict, Optional
 from server.app.core.database import get_db
@@ -116,38 +117,44 @@ async def parse_soil_health_card(
         raise HTTPException(status_code=413, detail="Image too large. Max 10MB allowed.")
 
     resolved_lang = _resolve_lang(accept_language, lang)
-    result = soil_card_parser.parse_image(image_bytes, lang=resolved_lang, district=district or "Nashik")
-    vals = result.get("extracted_values") or {}
+    filename = file.filename
+    content_type = file.content_type
 
-    cloud_url = None
-    if result.get("status") == "success" and vals:
-        ext = (file.filename.rsplit(".", 1)[-1] if file.filename and "." in file.filename else "jpg")
-        cloud_url = upload_image_to_cloud(
-            image_bytes, folder="soil-cards", extension=ext, content_type=file.content_type
-        )
-        result["image_url"] = cloud_url
+    def _process_soil_card() -> Dict[str, Any]:
+        result = soil_card_parser.parse_image(image_bytes, lang=resolved_lang, district=district or "Nashik")
+        vals = result.get("extracted_values") or {}
 
-        record = SoilHealthRecord(
-            user_id=current_user.id if current_user else None,
-            card_identifier=result["card_number"],
-            nitrogen_kg_ha=vals.get("nitrogen_kg_ha"),
-            phosphorus_kg_ha=vals.get("phosphorus_kg_ha"),
-            potassium_kg_ha=vals.get("potassium_kg_ha"),
-            ph_level=vals.get("ph"),
-            organic_carbon_pct=vals.get("organic_carbon_percent"),
-            electrical_conductivity=vals.get("ec"),
-            sulphur_ppm=vals.get("sulphur_ppm"),
-            zinc_ppm=vals.get("zinc_ppm"),
-            iron_ppm=vals.get("iron_ppm"),
-            boron_ppm=vals.get("boron_ppm"),
-            soil_health_score=result.get("soil_health_score"),
-            image_url=cloud_url,
-            recommendation_notes=_serialize_soil_notes(result, district or "Nashik", "ocr", resolved_lang),
-        )
-        db.add(record)
-        db.commit()
+        cloud_url = None
+        if result.get("status") == "success" and vals:
+            ext = filename.rsplit(".", 1)[-1] if filename and "." in filename else "jpg"
+            cloud_url = upload_image_to_cloud(
+                image_bytes, folder="soil-cards", extension=ext, content_type=content_type
+            )
+            result["image_url"] = cloud_url
 
-    return result
+            record = SoilHealthRecord(
+                user_id=current_user.id if current_user else None,
+                card_identifier=result["card_number"],
+                nitrogen_kg_ha=vals.get("nitrogen_kg_ha"),
+                phosphorus_kg_ha=vals.get("phosphorus_kg_ha"),
+                potassium_kg_ha=vals.get("potassium_kg_ha"),
+                ph_level=vals.get("ph"),
+                organic_carbon_pct=vals.get("organic_carbon_percent"),
+                electrical_conductivity=vals.get("ec"),
+                sulphur_ppm=vals.get("sulphur_ppm"),
+                zinc_ppm=vals.get("zinc_ppm"),
+                iron_ppm=vals.get("iron_ppm"),
+                boron_ppm=vals.get("boron_ppm"),
+                soil_health_score=result.get("soil_health_score"),
+                image_url=cloud_url,
+                recommendation_notes=_serialize_soil_notes(result, district or "Nashik", "ocr", resolved_lang),
+            )
+            db.add(record)
+            db.commit()
+
+        return result
+
+    return await run_in_threadpool(_process_soil_card)
 
 
 @router.post("/calculate", response_model=SoilCardParseResponse)

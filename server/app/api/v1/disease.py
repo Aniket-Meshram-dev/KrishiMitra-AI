@@ -1,5 +1,6 @@
 import json
 from fastapi import APIRouter, UploadFile, File, Form, Depends, HTTPException, Header, Query
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 from typing import Optional
 from server.app.core.database import get_db
@@ -51,70 +52,75 @@ async def detect_crop_disease(
         raise HTTPException(status_code=413, detail="File too large. Maximum allowed image size is 10MB.")
 
     resolved_lang = _resolve_lang(accept_language, lang)
+    filename = file.filename
+    content_type = file.content_type
 
-    # Sync runtime threshold & escalation flag from Admin Settings in PostgreSQL
-    sys_map = {s.key: s.value for s in db.query(SystemSetting).all()}
-    saved_thresh = sys_map.get("disease_confidence_threshold")
-    if saved_thresh:
-        try:
-            t_val = float(saved_thresh)
-            if 0.5 <= t_val <= 0.99:
-                settings.DISEASE_CONFIDENCE_THRESHOLD = t_val
-        except Exception:
-            pass
-    auto_escalate = sys_map.get("auto_escalate_uncertain", "true").lower() == "true"
+    def _process_disease_scan() -> dict:
+        # Sync runtime threshold & escalation flag from Admin Settings in PostgreSQL
+        sys_map = {s.key: s.value for s in db.query(SystemSetting).all()}
+        saved_thresh = sys_map.get("disease_confidence_threshold")
+        if saved_thresh:
+            try:
+                t_val = float(saved_thresh)
+                if 0.5 <= t_val <= 0.99:
+                    settings.DISEASE_CONFIDENCE_THRESHOLD = t_val
+            except Exception:
+                pass
+        auto_escalate = sys_map.get("auto_escalate_uncertain", "true").lower() == "true"
 
-    result = disease_predictor.predict_image(image_bytes, crop_hint=crop_hint, lang=resolved_lang)
-    result["escalation_available"] = auto_escalate
+        result = disease_predictor.predict_image(image_bytes, crop_hint=crop_hint, lang=resolved_lang)
+        result["escalation_available"] = auto_escalate
 
-    if result.get("status") == "error":
-        raise HTTPException(
-            status_code=503,
-            detail=result.get("message", "Model unavailable. Trained PyTorch weights are missing or invalid."),
+        if result.get("status") == "error":
+            raise HTTPException(
+                status_code=503,
+                detail=result.get("message", "Model unavailable. Trained PyTorch weights are missing or invalid."),
+            )
+
+        # Upload only valid/uncertain leaf scans to Cloud Object Storage (skip rejected non-leaf junk)
+        cloud_url = None
+        if result.get("status") != "rejected":
+            ext = filename.rsplit(".", 1)[-1] if filename and "." in filename else "jpg"
+            cloud_url = upload_image_to_cloud(
+                image_bytes,
+                folder="disease-scans",
+                extension=ext,
+                content_type=content_type,
+            )
+        result["image_url"] = cloud_url
+
+        treatment_payload = {
+            "crop": result.get("crop"),
+            "crop_raw": result.get("crop_raw"),
+            "disease_name": result.get("disease_name"),
+            "disease_raw": result.get("disease_raw"),
+            "severity": result.get("severity"),
+            "affected_area_pct": result.get("affected_area_pct"),
+            "symptoms": result.get("symptoms") or [],
+            "causes": result.get("causes") or [],
+            "organic_treatment": result.get("organic_treatment") or [],
+            "chemical_treatment": result.get("chemical_treatment") or [],
+            "prevention": result.get("prevention") or [],
+            "message": result.get("message"),
+            "source": result.get("source"),
+            "lang": resolved_lang,
+        }
+
+        scan_record = DiseaseScan(
+            user_id=current_user.id if current_user else None,
+            crop=result.get("crop_raw") or result.get("crop", "Unknown"),
+            disease_predicted=result.get("disease_raw") or result.get("disease_name", "Unknown"),
+            confidence=result.get("confidence", 0.0),
+            is_uncertain=result.get("is_uncertain", False),
+            image_path=cloud_url,
+            recommended_treatment_json=json.dumps(treatment_payload, ensure_ascii=False),
         )
+        db.add(scan_record)
+        db.commit()
 
-    # Upload only valid/uncertain leaf scans to Cloud Object Storage (skip rejected non-leaf junk)
-    cloud_url = None
-    if result.get("status") != "rejected":
-        ext = file.filename.rsplit(".", 1)[-1] if file.filename and "." in file.filename else "jpg"
-        cloud_url = upload_image_to_cloud(
-            image_bytes,
-            folder="disease-scans",
-            extension=ext,
-            content_type=file.content_type,
-        )
-    result["image_url"] = cloud_url
+        return result
 
-    treatment_payload = {
-        "crop": result.get("crop"),
-        "crop_raw": result.get("crop_raw"),
-        "disease_name": result.get("disease_name"),
-        "disease_raw": result.get("disease_raw"),
-        "severity": result.get("severity"),
-        "affected_area_pct": result.get("affected_area_pct"),
-        "symptoms": result.get("symptoms") or [],
-        "causes": result.get("causes") or [],
-        "organic_treatment": result.get("organic_treatment") or [],
-        "chemical_treatment": result.get("chemical_treatment") or [],
-        "prevention": result.get("prevention") or [],
-        "message": result.get("message"),
-        "source": result.get("source"),
-        "lang": resolved_lang,
-    }
-
-    scan_record = DiseaseScan(
-        user_id=current_user.id if current_user else None,
-        crop=result.get("crop_raw") or result.get("crop", "Unknown"),
-        disease_predicted=result.get("disease_raw") or result.get("disease_name", "Unknown"),
-        confidence=result.get("confidence", 0.0),
-        is_uncertain=result.get("is_uncertain", False),
-        image_path=cloud_url,
-        recommended_treatment_json=json.dumps(treatment_payload, ensure_ascii=False),
-    )
-    db.add(scan_record)
-    db.commit()
-
-    return result
+    return await run_in_threadpool(_process_disease_scan)
 
 
 def localize_scan_fields(crop_raw: Optional[str], disease_raw: Optional[str], lang: str):

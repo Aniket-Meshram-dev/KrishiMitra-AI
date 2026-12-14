@@ -102,14 +102,14 @@ class SoilCardParser:
                     pil_img.thumbnail((960, 960), Image.Resampling.BILINEAR)
                     img = np.array(pil_img)[:, :, ::-1]
 
-                # Normalize resolution to [900, 960] max dimension: sharp enough for digits, bounded DBNet RAM
+                # Normalize resolution to [640, 800] max dimension: sharp enough for digits, fast on 0.1 vCPU
                 h, w = img.shape[:2]
                 max_dim = max(h, w)
-                if max_dim > 960:
-                    scale = 960.0 / max_dim
+                if max_dim > 800:
+                    scale = 800.0 / max_dim
                     img = cv2.resize(img, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
-                elif max_dim < 900:
-                    scale = 900.0 / max_dim
+                elif max_dim < 640:
+                    scale = 640.0 / max_dim
                     img = cv2.resize(img, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_CUBIC)
 
                 result, _ = ocr(img)
@@ -125,16 +125,30 @@ class SoilCardParser:
                     self._ocr_init_attempted = False
                     _trim_process_memory()
 
+    @staticmethod
+    def _is_non_blank_image(image_bytes: bytes) -> bool:
+        try:
+            thumb = Image.open(io.BytesIO(image_bytes))
+            thumb.draft("RGB", (256, 256))
+            thumb = thumb.convert("RGB")
+            thumb.thumbnail((256, 256), Image.Resampling.BILINEAR)
+            arr = np.asarray(thumb, dtype=np.float32)
+            return float(np.std(arr)) >= 12.0
+        except Exception:
+            return False
+
     def _run_gemini_vision_ocr(self, image_bytes: bytes) -> Dict[str, Any]:
         api_key = settings.GEMINI_API_KEY
         if not api_key:
             return {}
         try:
             import httpx
-            img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-            img.thumbnail((1280, 1280))
+            img = Image.open(io.BytesIO(image_bytes))
+            img.draft("RGB", (1024, 1024))
+            img = img.convert("RGB")
+            img.thumbnail((1024, 1024), Image.Resampling.BILINEAR)
             buf = io.BytesIO()
-            img.save(buf, format="JPEG", quality=88)
+            img.save(buf, format="JPEG", quality=85)
             b64 = base64.b64encode(buf.getvalue()).decode("utf-8")
 
             prompt = (
@@ -159,7 +173,7 @@ class SoilCardParser:
                 ],
                 "generationConfig": {"temperature": 0.0, "responseMimeType": "application/json"},
             }
-            resp = httpx.post(url, json=payload, timeout=12.0)
+            resp = httpx.post(url, json=payload, timeout=9.0)
             if resp.status_code != 200:
                 return {}
             data = resp.json()
@@ -167,7 +181,11 @@ class SoilCardParser:
             parsed = json.loads(text)
             if isinstance(parsed, list) and parsed:
                 parsed = parsed[0]
-            if not isinstance(parsed, dict) or not parsed.get("is_soil_card"):
+            if not isinstance(parsed, dict):
+                return {}
+            if parsed.get("is_soil_card") is False:
+                return {"_not_soil_card": True}
+            if not parsed.get("is_soil_card"):
                 return {}
             return parsed
         except Exception:
@@ -175,73 +193,73 @@ class SoilCardParser:
 
     def parse_image(self, image_bytes: bytes, lang: str = "mr", district: str = "Nashik") -> Dict[str, Any]:
         """
-        Parses Soil Health Card image using RapidOCR (ONNX, offline) + Gemini Vision fallback.
+        Parses Soil Health Card image using Gemini Vision OCR first (fast, zero local CPU/RAM spike
+        on tabular cards) with RapidOCR (ONNX, offline) fallback.
         Never fabricates baseline readings for unreadable/blank images.
         """
-        ocr_available, raw_text = self._run_rapid_ocr(image_bytes)
-        extracted = self._extract_from_text(raw_text)
-        detected_card_no = self._extract_card_number(raw_text)
         smart_reader_lbl = (
             "स्मार्ट मृदा कार्ड वाचन"
             if lang == "mr"
             else ("स्मार्ट मृदा कार्ड रीडर" if lang == "hi" else "Smart Soil Card Scan")
         )
         ocr_engine_used = smart_reader_lbl
+        extracted: Dict[str, float] = {}
+        detected_card_no: Optional[str] = None
+        ocr_available = False
+        explicit_non_card = False
 
-        has_essential = (
-            (
-                extracted.get("nitrogen_kg_ha") is not None
-                or extracted.get("phosphorus_kg_ha") is not None
-                or extracted.get("potassium_kg_ha") is not None
+        def _has_essential(vals: Dict[str, float]) -> bool:
+            return (
+                (
+                    vals.get("nitrogen_kg_ha") is not None
+                    or vals.get("phosphorus_kg_ha") is not None
+                    or vals.get("potassium_kg_ha") is not None
+                )
+                and vals.get("ph") is not None
             )
-            and extracted.get("ph") is not None
-        )
 
-        # Fallback to Gemini Vision only if RapidOCR couldn't extract essential fields
-        # and image is not a flat monochromatic canvas
-        if not has_essential and settings.GEMINI_API_KEY:
-            try:
-                thumb = Image.open(io.BytesIO(image_bytes))
-                thumb.draft("RGB", (256, 256))
-                thumb = thumb.convert("RGB")
-                thumb.thumbnail((256, 256), Image.Resampling.BILINEAR)
-                arr = np.asarray(thumb, dtype=np.float32)
-                is_non_blank = float(np.std(arr)) >= 12.0
-            except Exception:
-                is_non_blank = False
+        is_non_blank = self._is_non_blank_image(image_bytes)
 
-            if is_non_blank:
-                gem = self._run_gemini_vision_ocr(image_bytes)
-                if gem:
-                    for key in (
-                        "nitrogen_kg_ha",
-                        "phosphorus_kg_ha",
-                        "potassium_kg_ha",
-                        "ph",
-                        "ec",
-                        "organic_carbon_percent",
-                        "sulphur_ppm",
-                        "zinc_ppm",
-                        "iron_ppm",
-                        "boron_ppm",
-                    ):
-                        if gem.get(key) is not None:
-                            try:
-                                extracted[key] = float(gem[key])
-                            except (ValueError, TypeError):
-                                pass
-                    if gem.get("card_number"):
-                        detected_card_no = str(gem["card_number"])
-                    ocr_engine_used = smart_reader_lbl
-                    ocr_available = True
-                    has_essential = (
-                        (
-                            extracted.get("nitrogen_kg_ha") is not None
-                            or extracted.get("phosphorus_kg_ha") is not None
-                            or extracted.get("potassium_kg_ha") is not None
-                        )
-                        and extracted.get("ph") is not None
-                    )
+        # 1. Primary cloud path: Gemini Vision OCR (handles multi-column tabular cards in ~1-2s without CPU spikes)
+        if is_non_blank and settings.GEMINI_API_KEY:
+            gem = self._run_gemini_vision_ocr(image_bytes)
+            if gem.get("_not_soil_card"):
+                explicit_non_card = True
+                ocr_available = True
+            elif gem:
+                for key in (
+                    "nitrogen_kg_ha",
+                    "phosphorus_kg_ha",
+                    "potassium_kg_ha",
+                    "ph",
+                    "ec",
+                    "organic_carbon_percent",
+                    "sulphur_ppm",
+                    "zinc_ppm",
+                    "iron_ppm",
+                    "boron_ppm",
+                ):
+                    if gem.get(key) is not None:
+                        try:
+                            extracted[key] = float(gem[key])
+                        except (ValueError, TypeError):
+                            pass
+                if gem.get("card_number"):
+                    detected_card_no = str(gem["card_number"])
+                ocr_available = True
+
+        has_essential = _has_essential(extracted)
+
+        # 2. Offline / API-fallback path: RapidOCR ONNX
+        if is_non_blank and not has_essential and not explicit_non_card:
+            rapid_ok, raw_text = self._run_rapid_ocr(image_bytes)
+            ocr_available = ocr_available or rapid_ok
+            rapid_vals = self._extract_from_text(raw_text)
+            for key, val in rapid_vals.items():
+                extracted.setdefault(key, val)
+            if not detected_card_no:
+                detected_card_no = self._extract_card_number(raw_text)
+            has_essential = _has_essential(extracted)
 
         if not has_essential:
             msg = (

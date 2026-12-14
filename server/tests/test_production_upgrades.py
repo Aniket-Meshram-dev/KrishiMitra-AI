@@ -2347,3 +2347,89 @@ def test_compact_numpy_crop_model_parity_and_bounded_caches():
         _loc_cache_set(c2, f"l{i}", i, max_entries=3)
     assert len(c2) == 3
     assert "l0" not in c2 and "l9" in c2
+
+
+def test_health_nonblocking_during_soil_ocr_and_gemini_first(monkeypatch):
+    import asyncio
+    import io
+    import time
+    import httpx
+    from PIL import Image
+    from server.app.main import app
+    from server.app.core.config import settings
+    from server.ml_engine.ocr_engine.parser import SoilCardParser, soil_card_parser
+
+    # 1. Verify Gemini-first OCR avoids RapidOCR when Gemini succeeds
+    parser = SoilCardParser()
+    rapid_called = {"count": 0}
+
+    def fake_rapid(_bytes):
+        rapid_called["count"] += 1
+        return True, ""
+
+    def fake_gem(_bytes):
+        return {
+            "is_soil_card": True,
+            "card_number": "KA-BGK-001",
+            "nitrogen_kg_ha": 200.63,
+            "phosphorus_kg_ha": 4.19,
+            "potassium_kg_ha": 122.85,
+            "ph": 7.70,
+        }
+
+    buf = io.BytesIO()
+    arr = Image.new("RGB", (300, 300), (240, 240, 200))
+    for x in range(20, 280, 10):
+        for y in range(20, 280, 10):
+            arr.putpixel((x, y), (30, 30, 30))
+    arr.save(buf, format="JPEG")
+    card_bytes = buf.getvalue()
+
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "test_key")
+    monkeypatch.setattr(parser, "_run_rapid_ocr", fake_rapid)
+    monkeypatch.setattr(parser, "_run_gemini_vision_ocr", fake_gem)
+    res = parser.parse_image(card_bytes, lang="en", district="Amravati")
+    assert res["status"] == "success"
+    assert res["extracted_values"]["nitrogen_kg_ha"] == 200.63
+    assert rapid_called["count"] == 0
+
+    # 2. Verify /health stays fast (<0.3s) while /soil-card/parse blocks in threadpool (0.6s)
+    def slow_parse(*args, **kwargs):
+        time.sleep(0.6)
+        return {
+            "status": "unreadable",
+            "card_number": "Not detected",
+            "message": "Could not read the card.",
+            "manual_entry_required": True,
+            "ocr_available": False,
+            "ocr_engine": "Smart Soil Card Scan",
+            "soil_health_score": None,
+            "health_grade": None,
+            "extracted_values": {},
+            "example_values": None,
+            "soil_rating": {},
+            "micronutrient_status": {},
+            "recommended_amendments": [],
+            "suggested_crops": [],
+            "crop_reco_prefill": None,
+        }
+
+    monkeypatch.setattr(soil_card_parser, "parse_image", slow_parse)
+
+    async def _run_concurrent():
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as ac:
+            ocr_task = asyncio.create_task(
+                ac.post("/api/v1/soil-card/parse", files={"file": ("card.jpg", card_bytes, "image/jpeg")})
+            )
+            await asyncio.sleep(0.05)
+            t0 = time.perf_counter()
+            health_resp = await ac.get("/health")
+            health_elapsed = time.perf_counter() - t0
+            ocr_resp = await ocr_task
+            return health_resp, health_elapsed, ocr_resp
+
+    h_resp, h_elapsed, o_resp = asyncio.run(_run_concurrent())
+    assert h_resp.status_code == 200
+    assert h_elapsed < 0.3, f"/health was blocked by OCR ({h_elapsed:.3f}s)"
+    assert o_resp.status_code == 200
