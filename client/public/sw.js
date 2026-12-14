@@ -1,4 +1,4 @@
-const CACHE_NAME = 'krishimitra-v3';
+const CACHE_NAME = 'krishimitra-v4';
 const OFFLINE_URL = '/offline.html';
 
 const STATIC_ASSETS = [
@@ -41,8 +41,8 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(event.request.url);
 
-  // Bypass API calls to avoid stale backend responses
-  if (url.pathname.startsWith('/api/')) {
+  // Bypass API calls and Digital Asset Links to avoid stale responses
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/.well-known/')) {
     return;
   }
 

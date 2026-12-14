@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "dev.pages.krishimitra_ai_dw9.twa",
+      "sha256_cert_fingerprints": [
+        "C5:54:31:80:26:19:F0:5F:72:F4:FB:57:9B:7F:0F:CE:BD:97:DF:65:51:91:B0:45:08:AC:2C:E5:B5:D0:BA:2C"
+      ]
+    }
+  }
+]
