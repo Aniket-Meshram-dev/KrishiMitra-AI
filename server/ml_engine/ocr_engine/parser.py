@@ -1,6 +1,9 @@
 import base64
+import ctypes
+import gc
 import io
 import json
+import os
 import re
 import threading
 import time
@@ -10,6 +13,16 @@ from PIL import Image
 from server.app.core.config import settings
 from server.app.core.maharashtra_districts import get_district_meta
 from server.ml_engine.crop_recommender.predictor import crop_predictor
+
+_LOW_MEM_CLOUD = os.getenv("USE_ONNX_RUNTIME", "").lower() in ("1", "true", "yes")
+
+
+def _trim_process_memory() -> None:
+    gc.collect()
+    try:
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except Exception:
+        pass
 
 
 _DISTRICT_WEATHER_CACHE: Dict[str, Tuple[float, float, float]] = {}
@@ -58,42 +71,59 @@ class SoilCardParser:
     def __init__(self):
         self._rapid_ocr = None
         self._ocr_init_attempted = False
+        self._ocr_lock = threading.Lock()
 
     def _get_rapid_ocr(self):
         if not self._ocr_init_attempted:
             self._ocr_init_attempted = True
             try:
                 from rapidocr_onnxruntime import RapidOCR
-                self._rapid_ocr = RapidOCR()
+                self._rapid_ocr = RapidOCR(
+                    intra_op_num_threads=1,
+                    inter_op_num_threads=1,
+                    use_cls=False,
+                    rec_batch_num=1,
+                )
             except Exception:
                 self._rapid_ocr = None
         return self._rapid_ocr
 
     def _run_rapid_ocr(self, image_bytes: bytes) -> Tuple[bool, str]:
-        ocr = self._get_rapid_ocr()
-        if ocr is None:
-            return False, ""
-        try:
-            import cv2
-            np_arr = np.frombuffer(image_bytes, dtype=np.uint8)
-            img = cv2.imdecode(np_arr, cv2.IMREAD_COLOR)
-            if img is None:
-                pil_img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-                img = np.array(pil_img)[:, :, ::-1]
+        with self._ocr_lock:
+            ocr = self._get_rapid_ocr()
+            if ocr is None:
+                return False, ""
+            try:
+                import cv2
+                np_arr = np.frombuffer(image_bytes, dtype=np.uint8)
+                img = cv2.imdecode(np_arr, cv2.IMREAD_COLOR)
+                if img is None:
+                    pil_img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+                    pil_img.thumbnail((960, 960), Image.Resampling.BILINEAR)
+                    img = np.array(pil_img)[:, :, ::-1]
 
-            # Upscale small cards for sharper table digit recognition
-            h, w = img.shape[:2]
-            if max(h, w) < 900:
-                scale = 900.0 / max(h, w)
-                img = cv2.resize(img, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_CUBIC)
+                # Normalize resolution to [900, 960] max dimension: sharp enough for digits, bounded DBNet RAM
+                h, w = img.shape[:2]
+                max_dim = max(h, w)
+                if max_dim > 960:
+                    scale = 960.0 / max_dim
+                    img = cv2.resize(img, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
+                elif max_dim < 900:
+                    scale = 900.0 / max_dim
+                    img = cv2.resize(img, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_CUBIC)
 
-            result, _ = ocr(img)
-            if not result:
-                return True, ""
-            lines = [item[1] for item in result if len(item) >= 2 and item[1]]
-            return True, "\n".join(lines)
-        except Exception:
-            return False, ""
+                result, _ = ocr(img)
+                if not result:
+                    return True, ""
+                lines = [item[1] for item in result if len(item) >= 2 and item[1]]
+                return True, "\n".join(lines)
+            except Exception:
+                return False, ""
+            finally:
+                if _LOW_MEM_CLOUD and self._rapid_ocr is not None:
+                    self._rapid_ocr = None
+                    self._ocr_init_attempted = False
+                    _trim_process_memory()
 
     def _run_gemini_vision_ocr(self, image_bytes: bytes) -> Dict[str, Any]:
         api_key = settings.GEMINI_API_KEY
@@ -171,7 +201,11 @@ class SoilCardParser:
         # and image is not a flat monochromatic canvas
         if not has_essential and settings.GEMINI_API_KEY:
             try:
-                arr = np.array(Image.open(io.BytesIO(image_bytes)).convert("RGB"), dtype=np.float32)
+                thumb = Image.open(io.BytesIO(image_bytes))
+                thumb.draft("RGB", (256, 256))
+                thumb = thumb.convert("RGB")
+                thumb.thumbnail((256, 256), Image.Resampling.BILINEAR)
+                arr = np.asarray(thumb, dtype=np.float32)
                 is_non_blank = float(np.std(arr)) >= 12.0
             except Exception:
                 is_non_blank = False

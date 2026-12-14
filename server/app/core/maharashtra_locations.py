@@ -33,6 +33,15 @@ _LAST_FETCH_ATTEMPT_TS: float = 0.0
 _VILLAGE_LIST_CACHE: Dict[str, Tuple[float, List[Dict]]] = {}
 _PLACE_GEO_CACHE: Dict[str, Tuple[float, float, str]] = {}
 _REV_GEO_CACHE: Dict[str, Tuple[float, Dict[str, str]]] = {}
+_MAX_LOC_CACHE_ENTRIES = 128
+
+
+def _loc_cache_set(cache: Dict, key: str, value: object, max_entries: int = _MAX_LOC_CACHE_ENTRIES) -> None:
+    if key in cache:
+        del cache[key]
+    while len(cache) >= max_entries:
+        cache.pop(next(iter(cache)))
+    cache[key] = value
 
 # Complete verified directory of Maharashtra's 36 Districts -> Official Talukas (Tahsils)
 MAHARASHTRA_TALUKAS: Dict[str, List[str]] = {
@@ -544,7 +553,7 @@ def list_villages_for_taluka(district: str, taluka: str, query: Optional[str] = 
                 villages = sorted(t_map[matched_t], key=lambda v: v["name"].lower())
 
         if villages:
-            _VILLAGE_LIST_CACHE[cache_k] = (now, villages)
+            _loc_cache_set(_VILLAGE_LIST_CACHE, cache_k, (now, villages), max_entries=64)
             _persist_taluka_villages_to_disk(key, t_clean, villages)
 
     if query and query.strip():
@@ -578,7 +587,7 @@ def geocode_maharashtra_place(
                 for item in _VILLAGE_LIST_CACHE[v_key][1]:
                     if item["name"].lower() == v_clean.lower() and item.get("lat") and item.get("lon"):
                         res = (float(item["lat"]), float(item["lon"]), item["name"])
-                        _PLACE_GEO_CACHE[cache_k] = res
+                        _loc_cache_set(_PLACE_GEO_CACHE, cache_k, res)
                         return res
         hierarchy = _ensure_hierarchy_loaded()
         for t_name, items in (hierarchy.get(d_key) or {}).items():
@@ -586,7 +595,7 @@ def geocode_maharashtra_place(
                 for item in items:
                     if item.get("name", "").lower() == v_clean.lower() and item.get("lat") and item.get("lon"):
                         res = (float(item["lat"]), float(item["lon"]), item["name"])
-                        _PLACE_GEO_CACHE[cache_k] = res
+                        _loc_cache_set(_PLACE_GEO_CACHE, cache_k, res)
                         return res
 
     def _within_district(clat: float, clon: float) -> bool:
@@ -659,7 +668,7 @@ def geocode_maharashtra_place(
                 try:
                     res = fut.result()
                     if res:
-                        _PLACE_GEO_CACHE[cache_k] = res
+                        _loc_cache_set(_PLACE_GEO_CACHE, cache_k, res)
                         return res
                 except Exception:
                     pass
@@ -677,7 +686,7 @@ def geocode_maharashtra_place(
                 try:
                     res = fut.result()
                     if res:
-                        _PLACE_GEO_CACHE[cache_k] = res
+                        _loc_cache_set(_PLACE_GEO_CACHE, cache_k, res)
                         return res
                 except Exception:
                     pass
@@ -796,5 +805,5 @@ def reverse_geocode_maharashtra_gps(
             parts.append(p)
     label = ", ".join(parts[:3]) if parts else dist_loc
     result = {"label": label, "taluka": taluka, "village": village}
-    _REV_GEO_CACHE[cache_k] = (now, result)
+    _loc_cache_set(_REV_GEO_CACHE, cache_k, (now, result))
     return result

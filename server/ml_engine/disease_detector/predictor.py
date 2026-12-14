@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import base64
+import ctypes
+import gc
 import io
 import json
 import os
@@ -8,6 +10,15 @@ import threading
 from typing import Dict, Any, Optional, List, Tuple
 import numpy as np
 from PIL import Image, ImageEnhance
+
+
+def _trim_process_memory() -> None:
+    """Reclaim Python cyclic garbage and ask Linux glibc to return freed heap arenas to OS."""
+    gc.collect()
+    try:
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except Exception:
+        pass
 
 _FORCE_ONNX = os.getenv("USE_ONNX_RUNTIME", "").lower() in ("1", "true", "yes")
 if not _FORCE_ONNX:
@@ -168,7 +179,11 @@ class DiseasePredictor:
         opts.intra_op_num_threads = 1
         opts.inter_op_num_threads = 1
         opts.enable_mem_pattern = True
-        opts.enable_cpu_mem_arena = True
+        opts.enable_cpu_mem_arena = False
+        try:
+            opts.add_session_config_entry("session.intra_op.allow_spinning", "0")
+        except Exception:
+            pass
         return ort.InferenceSession(onnx_path, sess_options=opts, providers=["CPUExecutionProvider"])
 
     def _resolve_onnx_path(self, path: str) -> str:
@@ -265,7 +280,11 @@ class DiseasePredictor:
         threshold = float(settings.DISEASE_CONFIDENCE_THRESHOLD)
 
         try:
-            img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+            img = Image.open(io.BytesIO(image_bytes))
+            img.draft("RGB", (768, 768))
+            img = img.convert("RGB")
+            # Cap high-MP camera photos (e.g. 4000x3000) before numpy/OpenCV ops to prevent 200+ MB spikes
+            img.thumbnail((768, 768), Image.Resampling.BILINEAR)
         except Exception as exc:
             return {
                 "status": "error",
@@ -309,42 +328,49 @@ class DiseasePredictor:
                 "top_predictions": [],
             }
 
-        is_leaf_sane, sanity_reason = self._check_leaf_sanity(img)
-        if not is_leaf_sane:
-            return self._reject_ood_image(
-                reason=sanity_reason,
-                top_conf=0.0,
+        try:
+            is_leaf_sane, sanity_reason = self._check_leaf_sanity(img)
+            if not is_leaf_sane:
+                return self._reject_ood_image(
+                    reason=sanity_reason,
+                    top_conf=0.0,
+                    threshold=threshold,
+                    lang=lang,
+                )
+
+            roi_img, affected_pct = self._extract_leaf_roi_and_severity(img)
+            return self._predict_torch(
+                img=img,
+                roi_img=roi_img,
+                affected_pct=affected_pct,
+                image_bytes=image_bytes,
                 threshold=threshold,
+                crop_hint=crop_hint,
                 lang=lang,
             )
-
-        roi_img, affected_pct = self._extract_leaf_roi_and_severity(img)
-        return self._predict_torch(
-            img=img,
-            roi_img=roi_img,
-            affected_pct=affected_pct,
-            image_bytes=image_bytes,
-            threshold=threshold,
-            crop_hint=crop_hint,
-            lang=lang,
-        )
+        finally:
+            # In 512 MB cloud ONNX mode, release the secondary Orange Specialist session after use
+            if _FORCE_ONNX and self.orange_onnx_session is not None:
+                with self._orange_lock:
+                    self.orange_onnx_session = None
+                _trim_process_memory()
 
     def _check_leaf_sanity(self, img: Image.Image) -> Tuple[bool, str]:
-        arr = np.array(img, dtype=np.float32)
+        thumb = img.copy()
+        thumb.thumbnail((384, 384), Image.Resampling.BILINEAR)
+        arr = np.asarray(thumb, dtype=np.float32)
         if float(np.std(arr)) < 12.0:
             return False, "monochromatic or flat canvas"
 
-        hsv = np.array(img.convert("HSV"))
+        hsv = np.asarray(thumb.convert("HSV"))
         v_mean = float(np.mean(hsv[:, :, 2]))
         if v_mean < 22.0 or v_mean > 248.0:
             return False, f"extreme lighting (brightness {v_mean:.0f}/255)"
 
-        # Check blurriness on a normalized 384px thumbnail so high-res DSLR/phone photos aren't falsely flagged
+        # Check blurriness on the normalized 384px thumbnail so high-res DSLR/phone photos aren't falsely flagged
         try:
             import cv2
-            thumb = img.copy()
-            thumb.thumbnail((384, 384))
-            gray = cv2.cvtColor(np.array(thumb), cv2.COLOR_RGB2GRAY)
+            gray = cv2.cvtColor(np.asarray(thumb), cv2.COLOR_RGB2GRAY)
             if min(gray.shape[:2]) >= 120:
                 lap_var = float(cv2.Laplacian(gray, cv2.CV_64F).var())
                 if lap_var < 5.0:
@@ -899,6 +925,15 @@ class DiseasePredictor:
         exp_val = np.exp(shifted)
         return exp_val / np.sum(exp_val, axis=1, keepdims=True)
 
+    @staticmethod
+    def _run_ort_sequential(session: Any, batch_np: np.ndarray) -> np.ndarray:
+        """Run ONNX inference one sample at a time to cap intermediate ConvNeXt activation memory."""
+        inp_name = session.get_inputs()[0].name
+        if batch_np.shape[0] <= 1:
+            return session.run(None, {inp_name: batch_np})[0]
+        chunks = [session.run(None, {inp_name: batch_np[i : i + 1]})[0] for i in range(batch_np.shape[0])]
+        return np.vstack(chunks)
+
     def _infer_probs_batch(self, slot: str, batch_np: np.ndarray) -> np.ndarray:
         """Run either ONNX Runtime or PyTorch inference for primary ('main') or Citrus ('orange') models."""
         if slot == "orange":
@@ -912,8 +947,7 @@ class DiseasePredictor:
                     if self.orange_onnx_session is None and self._orange_onnx_path:
                         self.orange_onnx_session = self._create_ort_session(self._orange_onnx_path)
             if self.orange_onnx_session is not None:
-                inp_name = self.orange_onnx_session.get_inputs()[0].name
-                logits = self.orange_onnx_session.run(None, {inp_name: batch_np})[0]
+                logits = self._run_ort_sequential(self.orange_onnx_session, batch_np)
                 return self._softmax_np(logits, self.orange_temp)
             raise RuntimeError("Orange specialist model is not initialized.")
 
@@ -923,8 +957,7 @@ class DiseasePredictor:
                 out = self.torch_model(t_in) / max(self.temperature, 0.05)
                 return torch.softmax(out, dim=1).cpu().numpy()
         if self.onnx_session is not None:
-            inp_name = self.onnx_session.get_inputs()[0].name
-            logits = self.onnx_session.run(None, {inp_name: batch_np})[0]
+            logits = self._run_ort_sequential(self.onnx_session, batch_np)
             return self._softmax_np(logits, self.temperature)
         raise RuntimeError("Primary disease model is not initialized.")
 

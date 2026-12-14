@@ -2314,3 +2314,36 @@ def test_onnx_runtime_disease_parity_and_lazy_orange():
     assert onnx_predictor.orange_onnx_session is not None
     assert int(np.argmax(pt_orange_p)) == int(np.argmax(ox_orange_p))
     assert float(np.max(np.abs(pt_orange_p - ox_orange_p))) < 0.08
+
+
+def test_compact_numpy_crop_model_parity_and_bounded_caches():
+    import os
+    import joblib
+    import numpy as np
+    from server.ml_engine.crop_recommender.predictor import CropPredictor, _NumpyForestModel
+    from server.app.api.v1.weather_mandi import _bounded_cache_set
+    from server.app.core.maharashtra_locations import _loc_cache_set
+
+    cp = CropPredictor()
+    cp._load_model()
+    assert isinstance(cp.model, _NumpyForestModel), "CropPredictor must load lightweight crop_model.npz"
+    assert os.path.exists(cp.model_path)
+
+    sk_model = joblib.load(cp.model_path)
+    sample = np.array([[90, 42, 43, 24, 80, 6.5, 180], [25, 65, 70, 22, 45, 7.2, 60]], dtype=np.float32)
+    np_probs = cp.model.predict_proba(sample)
+    sk_probs = sk_model.predict_proba(sample)
+    assert list(cp.model.classes_) == list(sk_model.classes_)
+    assert float(np.max(np.abs(np_probs - sk_probs))) < 1e-5
+
+    c1 = {}
+    for i in range(10):
+        _bounded_cache_set(c1, f"k{i}", i, max_entries=4)
+    assert len(c1) == 4
+    assert "k0" not in c1 and "k9" in c1
+
+    c2 = {}
+    for i in range(10):
+        _loc_cache_set(c2, f"l{i}", i, max_entries=3)
+    assert len(c2) == 3
+    assert "l0" not in c2 and "l9" in c2

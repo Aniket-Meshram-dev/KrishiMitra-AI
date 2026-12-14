@@ -21,8 +21,12 @@ def train_and_benchmark_models():
     )
 
     models = {
-        "Random Forest (n=150)": RandomForestClassifier(n_estimators=150, max_depth=16, random_state=42, n_jobs=-1),
-        "Extra Trees (n=150)": ExtraTreesClassifier(n_estimators=150, max_depth=18, random_state=42, n_jobs=-1),
+        "Random Forest (n=40, compact)": RandomForestClassifier(
+            n_estimators=40, max_depth=11, min_samples_leaf=2, random_state=42, n_jobs=-1
+        ),
+        "Extra Trees (n=45, compact)": ExtraTreesClassifier(
+            n_estimators=45, max_depth=12, min_samples_leaf=2, random_state=42, n_jobs=-1
+        ),
         "Gradient Boosting (GBDT)": GradientBoostingClassifier(n_estimators=80, learning_rate=0.1, random_state=42),
     }
 
@@ -83,9 +87,42 @@ def train_and_benchmark_models():
         json.dump(full_report, f, indent=2)
 
     model_path = os.path.join(os.path.dirname(__file__), "crop_model.joblib")
-    joblib.dump(best_model, model_path)
+    joblib.dump(best_model, model_path, compress=3)
     print(f"Saved best model ({best_name}) to {model_path}")
+
+    if hasattr(best_model, "estimators_"):
+        export_forest_to_npz(best_model, os.path.join(os.path.dirname(__file__), "crop_model.npz"))
+
     return best_model, full_report
+
+
+def export_forest_to_npz(forest_model, npz_path: str) -> None:
+    """Export a scikit-learn tree ensemble into a compact pure-NumPy float32 .npz bundle."""
+    offsets = [0]
+    children_left, children_right, feature, threshold, leaf_probs = [], [], [], [], []
+    for est in forest_model.estimators_:
+        t = est.tree_
+        children_left.append(t.children_left.astype(np.int32))
+        children_right.append(t.children_right.astype(np.int32))
+        feature.append(t.feature.astype(np.int8))
+        threshold.append(t.threshold.astype(np.float32))
+        vals = t.value[:, 0, :]
+        probs = (vals / np.maximum(vals.sum(axis=1, keepdims=True), 1e-12)).astype(np.float32)
+        leaf_probs.append(probs)
+        offsets.append(offsets[-1] + t.node_count)
+
+    np.savez_compressed(
+        npz_path,
+        offsets=np.array(offsets[:-1], dtype=np.int32),
+        children_left=np.concatenate(children_left),
+        children_right=np.concatenate(children_right),
+        feature=np.concatenate(feature),
+        threshold=np.concatenate(threshold),
+        leaf_probs=np.concatenate(leaf_probs, axis=0),
+        classes=np.array(forest_model.classes_),
+    )
+    size_kb = os.path.getsize(npz_path) / 1024.0
+    print(f"Exported pure-NumPy forest bundle to {npz_path} ({size_kb:.1f} KB)")
 
 
 if __name__ == "__main__":

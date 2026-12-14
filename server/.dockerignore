@@ -8,3 +8,4 @@ tests/
 .env.*
 !.env.example
 ml_engine/disease_detector/*.pth
+ml_engine/crop_recommender/crop_model.joblib

@@ -38,13 +38,23 @@ from server.app.schemas.weather_mandi import (
 
 router = APIRouter(prefix="/weather-mandi", tags=["Weather & Mandi Advisory"])
 
-# In-memory caches (short 3m TTL for live weather, 5m TTL for live mandi rates)
+# Bounded in-memory caches (short 3m TTL for live weather, 5m TTL for live mandi rates)
 _WEATHER_CACHE: Dict[str, Dict] = {}
 _MANDI_CACHE: Dict[str, Dict] = {}
 _GEOCODE_CACHE: Dict[str, Tuple[float, str]] = {}
 _TALUKA_GEO_CACHE: Dict[str, Tuple[float, float, str]] = {}
 WEATHER_CACHE_TTL_SECONDS = 180
 CACHE_TTL_SECONDS = 300
+_MAX_CACHE_ENTRIES = 128
+
+
+def _bounded_cache_set(cache: Dict, key: str, value: object, max_entries: int = _MAX_CACHE_ENTRIES) -> None:
+    """Insert into cache while keeping size bounded to prevent unbounded memory growth."""
+    if key in cache:
+        del cache[key]
+    while len(cache) >= max_entries:
+        cache.pop(next(iter(cache)))
+    cache[key] = value
 
 
 def _resolve_lang(accept_language: Optional[str] = None, lang: Optional[str] = None) -> str:
@@ -1538,7 +1548,7 @@ def _reverse_geocode_locality(lat: float, lon: float, dist_loc: str, lang: str) 
             if not any(p.lower() in existing.lower() or existing.lower() in p.lower() for existing in clean_parts):
                 clean_parts.append(p)
         label = ", ".join(clean_parts[:2]) if clean_parts else dist_loc
-        _GEOCODE_CACHE[cache_key] = (now_ts, label)
+        _bounded_cache_set(_GEOCODE_CACHE, cache_key, (now_ts, label))
         return label
     except Exception:
         return dist_loc
@@ -1581,7 +1591,7 @@ def _geocode_maharashtra_taluka(
                 if abs(cand_lat - district_meta["lat"]) <= 1.3 and abs(cand_lon - district_meta["lon"]) <= 1.3:
                     label = clean_taluka if cand_name == parts[0] else (item.get("name") or cand_name).strip()
                     resolved = (cand_lat, cand_lon, label)
-                    _TALUKA_GEO_CACHE[cache_key] = resolved
+                    _bounded_cache_set(_TALUKA_GEO_CACHE, cache_key, resolved)
                     return resolved
         except Exception:
             pass
@@ -1604,7 +1614,7 @@ def _geocode_maharashtra_taluka(
                 cand_lon = float(item["lon"])
                 if abs(cand_lat - district_meta["lat"]) <= 1.3 and abs(cand_lon - district_meta["lon"]) <= 1.3:
                     resolved = (cand_lat, cand_lon, parts[0] if parts else clean_taluka)
-                    _TALUKA_GEO_CACHE[cache_key] = resolved
+                    _bounded_cache_set(_TALUKA_GEO_CACHE, cache_key, resolved)
                     return resolved
         except Exception:
             pass
@@ -1742,7 +1752,7 @@ def get_district_weather(
     if live_res:
         live_res.detected_taluka = detected_taluka
         live_res.detected_village = detected_village
-        _WEATHER_CACHE[cache_key] = {"timestamp": now_ts, "data": live_res}
+        _bounded_cache_set(_WEATHER_CACHE, cache_key, {"timestamp": now_ts, "data": live_res})
         return live_res
 
     # 2. Secondary: MET Norway ECMWF Live Forecast (zero API key)
@@ -1758,7 +1768,7 @@ def get_district_weather(
         if met_res:
             met_res.detected_taluka = detected_taluka
             met_res.detected_village = detected_village
-            _WEATHER_CACHE[cache_key] = {"timestamp": now_ts, "data": met_res}
+            _bounded_cache_set(_WEATHER_CACHE, cache_key, {"timestamp": now_ts, "data": met_res})
             return met_res
     except Exception:
         pass
@@ -1776,7 +1786,7 @@ def get_district_weather(
         if ow_res:
             ow_res.detected_taluka = detected_taluka
             ow_res.detected_village = detected_village
-            _WEATHER_CACHE[cache_key] = {"timestamp": now_ts, "data": ow_res}
+            _bounded_cache_set(_WEATHER_CACHE, cache_key, {"timestamp": now_ts, "data": ow_res})
             return ow_res
     except Exception:
         pass
@@ -1833,7 +1843,7 @@ def get_mandi_prices(
     try:
         mandi_res = _fetch_agmarknet_mandi(district, db=db, lang=resolved_lang, market_filter=market)
         if mandi_res.is_live and len(mandi_res.commodities) > 0:
-            _MANDI_CACHE[cache_key] = {"timestamp": now_ts, "data": mandi_res}
+            _bounded_cache_set(_MANDI_CACHE, cache_key, {"timestamp": now_ts, "data": mandi_res})
         return mandi_res
     except Exception as e:
         _, meta = get_district_meta(district)

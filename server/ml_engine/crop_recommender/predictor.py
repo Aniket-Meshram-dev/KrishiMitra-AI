@@ -60,12 +60,54 @@ def _get_crop_field(crop_key: str, field: str, lang: str, default: str = "") -> 
     return str(val) if val else default
 
 
+class _NumpyForestModel:
+    """Zero-dependency pure-NumPy tree ensemble evaluator (~3 MB RAM vs ~115 MB scikit-learn + joblib)."""
+
+    def __init__(self, npz_path: str):
+        with np.load(npz_path, allow_pickle=False) as data:
+            self.offsets = data["offsets"]
+            self.children_left = data["children_left"]
+            self.children_right = data["children_right"]
+            self.feature = data["feature"]
+            self.threshold = data["threshold"]
+            self.leaf_probs = data["leaf_probs"]
+            self.classes_ = data["classes"]
+
+    def predict_proba(self, X: np.ndarray) -> np.ndarray:
+        n_samples = X.shape[0]
+        n_classes = len(self.classes_)
+        n_trees = len(self.offsets)
+        out = np.zeros((n_samples, n_classes), dtype=np.float64)
+        for row_idx in range(n_samples):
+            row = X[row_idx]
+            acc = out[row_idx]
+            for offset in self.offsets:
+                o = int(offset)
+                idx = o
+                while True:
+                    f = int(self.feature[idx])
+                    if f < 0:
+                        acc += self.leaf_probs[idx]
+                        break
+                    if row[f] <= self.threshold[idx]:
+                        idx = o + int(self.children_left[idx])
+                    else:
+                        idx = o + int(self.children_right[idx])
+            acc /= max(1, n_trees)
+        return out
+
+
 class CropPredictor:
     def __init__(self, model_path: str = None):
         if model_path is None:
             base_dir = os.path.dirname(__file__)
             model_path = os.path.join(base_dir, "crop_model.joblib")
         self.model_path = model_path
+        self.npz_path = (
+            f"{model_path[:-7]}.npz"
+            if model_path.endswith(".joblib")
+            else os.path.join(os.path.dirname(model_path), "crop_model.npz")
+        )
         self.model = None
         self._load_attempted = False
         self._load_lock = threading.Lock()
@@ -77,6 +119,13 @@ class CropPredictor:
             if self._load_attempted:
                 return
             self._load_attempted = True
+            if os.path.exists(self.npz_path):
+                try:
+                    self.model = _NumpyForestModel(self.npz_path)
+                    return
+                except Exception as e:
+                    print(f"Warning: Failed to load compact crop NPZ model: {e}")
+                    self.model = None
             if os.path.exists(self.model_path):
                 try:
                     import joblib
